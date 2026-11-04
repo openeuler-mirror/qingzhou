@@ -22,13 +22,14 @@ class ConnectionFactory {
         return instance;
     }
 
-    // 未显式调用 trustAllCertificates 时使用：信任所有证书且不校验主机名
+    // 显式调用 trustAllCertificates 时使用：信任所有证书且不校验主机名
     private volatile SSLSocketFactory trustAllFactory;
     // 自定义信任证书的 SSLSocketFactory 缓存（按证书集内容缓存）：高频内网调用避免每次重建 KeyStore/SSLContext
     private final Map<List<X509Certificate>, SSLSocketFactory> trustFactories = new ConcurrentHashMap<>();
     private volatile boolean trustAllWarned;
 
-    HttpURLConnection getConnection(String url, int connectTimeout, int readTimeout, X509Certificate[] trustedCertificates, boolean trustAll) throws Exception {
+    HttpURLConnection getConnection(String url, int connectTimeout, int readTimeout, X509Certificate[] trustedCertificates,
+                                    boolean trustAll, SSLSocketFactory defaultSslSocketFactory) throws Exception {
         if (url == null || url.trim().isEmpty()) throw new IllegalArgumentException("url is missing");
 
         URL http = new URL(url);
@@ -39,7 +40,7 @@ class ConnectionFactory {
 
         HttpURLConnection conn = (HttpURLConnection) http.openConnection();
         if (protocol.equals("https")) {
-            configSsl((HttpsURLConnection) conn, trustedCertificates, trustAll);
+            configSsl((HttpsURLConnection) conn, trustedCertificates, trustAll, defaultSslSocketFactory);
         }
 
         setDefaultConfig(conn);
@@ -49,7 +50,8 @@ class ConnectionFactory {
         return conn;
     }
 
-    private void configSsl(HttpsURLConnection httpsConn, X509Certificate[] trustedCertificates, boolean trustAll) throws Exception {
+    private void configSsl(HttpsURLConnection httpsConn, X509Certificate[] trustedCertificates, boolean trustAll,
+                           SSLSocketFactory defaultSslSocketFactory) throws Exception {
         if (trustAll) {
             // 信任所有证书且不校验主机名，存在中间人攻击风险，仅在受控环境使用
             if (!trustAllWarned) {
@@ -60,6 +62,8 @@ class ConnectionFactory {
             httpsConn.setHostnameVerifier((hostname, session) -> true);
         } else if (trustedCertificates != null && trustedCertificates.length > 0) {
             httpsConn.setSSLSocketFactory(getTrustFactory(trustedCertificates));
+        } else if (defaultSslSocketFactory != null) {
+            httpsConn.setSSLSocketFactory(defaultSslSocketFactory);
         }
         // 其余情况使用 JVM 默认 CA 信任库校验
     }

@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.net.ssl.SSLSocketFactory;
 
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -23,6 +24,7 @@ public class HttpClientImpl implements HttpClient {
     private static final int MAX_STREAM_THREADS = 200;
 
     private boolean allowSslTrustAll;
+    private SSLSocketFactory defaultSslSocketFactory;
     private ExecutorService executor;
 
     @Activate
@@ -36,6 +38,8 @@ public class HttpClientImpl implements HttpClient {
         } else {
             throw new IllegalArgumentException("qingzhou-http-client.allow_ssl_trust_all must be 'true' or 'false', got: " + trustAll);
         }
+
+        defaultSslSocketFactory = CertificateTrust.load(config);
 
         // 有界线程池：每个流式响应独占一个线程直至读毕，无上限会在海量并发流式响应时耗尽线程资源
         executor = new ThreadPoolExecutor(0, MAX_STREAM_THREADS, 60L, TimeUnit.SECONDS,
@@ -80,7 +84,8 @@ public class HttpClientImpl implements HttpClient {
             requestUrl = appendQuery(req.url, req.params);
         }
 
-        HttpURLConnection conn = ConnectionFactory.getInstance().getConnection(requestUrl, req.connectTimeout, req.readTimeout, req.trustedCertificates, req.trustAll);
+        HttpURLConnection conn = ConnectionFactory.getInstance().getConnection(requestUrl, req.connectTimeout,
+                req.readTimeout, req.trustedCertificates, req.trustAll, defaultSslSocketFactory);
 
         if (req.method != null) {
             conn.setRequestMethod(req.method.name());
