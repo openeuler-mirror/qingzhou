@@ -98,7 +98,10 @@ class OpenAiChatModel implements ChatModel {
                 return;
             }
             LlmMetrics.failure(String.valueOf(response.getStatus()));
-            chatListener.onError("API error " + response.getStatus() + ": " + Utils.truncate(new String(response.getBody(), StandardCharsets.UTF_8), 200));
+            // 上游错误体可能含账号/路由等内部信息：只入服务端日志，客户端仅收通用文案
+            Utils.println("llm api error " + response.getStatus() + ": "
+                    + Utils.truncate(new String(response.getBody(), StandardCharsets.UTF_8), 200));
+            chatListener.onError("模型服务返回错误（HTTP " + response.getStatus() + "）");
         } catch (Exception e) {
             // 网络异常（连接失败/超时等）同样属于瞬时故障，参与指数退避重试
             if (attempt < builder.getMaxRetries()) {
@@ -125,6 +128,7 @@ class OpenAiChatModel implements ChatModel {
         private final AtomicReference<String> reasoningField = new AtomicReference<>();
         private final Map<Integer, ToolCallInfo> toolCalls = new TreeMap<>();
         private boolean streamRetried; // 流式读取中断后是否已重发过（仅允许一次，避免重复输出）
+        private boolean parseFailureLogged; // 畸形 chunk 只记录首次，避免整条流刷屏
         private String finishReason; // 最后一个 chunk 的 finish_reason（stop / length / tool_calls ...）
         private Map<String, Object> usage; // 流式末尾 usage chunk（依赖 stream_options.include_usage）
 
@@ -201,8 +205,12 @@ class OpenAiChatModel implements ChatModel {
                         }
                     }
                 }
-            } catch (Exception ignored) {
-                // 单行解析失败不影响流式输出
+            } catch (Exception e) {
+                // 单行解析失败不影响流式输出；仅首次记录，避免畸形流刷屏
+                if (!parseFailureLogged) {
+                    parseFailureLogged = true;
+                    Utils.println("failed to parse stream chunk: " + Utils.errorMessage(e));
+                }
             }
         }
 

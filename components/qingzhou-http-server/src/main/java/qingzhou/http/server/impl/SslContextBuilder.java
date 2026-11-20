@@ -1,19 +1,19 @@
 package qingzhou.http.server.impl;
 
-import io.netty.handler.ssl.SslContext;
-import qingzhou.common.Configs;
-import qingzhou.crypto.Cipher;
-import qingzhou.crypto.Crypto;
-import qingzhou.logger.Logger;
-
-import javax.net.ssl.KeyManagerFactory;
-import javax.net.ssl.SSLContext;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.security.KeyStore;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+
+import io.netty.handler.ssl.SslContext;
+import qingzhou.common.Configs;
+import qingzhou.crypto.Cipher;
+import qingzhou.crypto.Crypto;
+import qingzhou.logger.Logger;
 
 final class SslContextBuilder { // 仅本包使用，不对外暴露
     // 不指定时继承 JDK 默认，部分环境仍会启用 TLSv1.0/1.1 与 3DES 等弱套件，故显式收敛
@@ -47,27 +47,32 @@ final class SslContextBuilder { // 仅本包使用，不对外暴露
         boolean hasKeyPassword = configuredKeyPassword != null && !configuredKeyPassword.trim().isEmpty();
         // 两个口令用途不同：KeyStore.load 校验库口令，KeyManagerFactory.init 解私钥用 key 口令。
         // 独立配置时若统一用 key 口令去 load，会因库口令不匹配而加载失败，故必须分别解析
-        char[] storePassword = resolvePassword(keystorePassword, "qingzhou-http-server.ssl_keystore_password", crypto);
-        char[] keyPassword = hasKeyPassword
-                ? resolvePassword(configuredKeyPassword, "qingzhou-http-server.ssl_key_password", crypto)
-                : storePassword;
+        char[] storePassword = null;
+        char[] keyPassword = null;
+        // 口令解析自身也可能失败，须纳入 finally 覆盖范围，避免已分配的口令数组不被清零
+        try {
+            storePassword = resolvePassword(keystorePassword, "qingzhou-http-server.ssl_keystore_password", crypto);
+            keyPassword = hasKeyPassword
+                    ? resolvePassword(configuredKeyPassword, "qingzhou-http-server.ssl_key_password", crypto)
+                    : storePassword;
 
-        try (InputStream in = Files.newInputStream(keystoreFile.toPath())) {
-            KeyStore keyStore = KeyStore.getInstance(type);
-            keyStore.load(in, storePassword);
+            try (InputStream in = Files.newInputStream(keystoreFile.toPath())) {
+                KeyStore keyStore = KeyStore.getInstance(type);
+                keyStore.load(in, storePassword);
 
-            KeyManagerFactory keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-            keyManagerFactory.init(keyStore, keyPassword);
-            // 显式收敛协议与套件：不指定时继承 JDK 默认，部分环境仍会启用 TLSv1.0/1.1 与弱套件
-            return io.netty.handler.ssl.SslContextBuilder.forServer(keyManagerFactory)
-                    .protocols(tlsProtocols())
-                    .ciphers(supportedCiphers(logger))
-                    .build();
-        } catch (Exception e) {
-            throw new IllegalStateException("failed to load ssl keystore: " + keystoreFile, e);
+                KeyManagerFactory keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+                keyManagerFactory.init(keyStore, keyPassword);
+                // 显式收敛协议与套件：不指定时继承 JDK 默认，部分环境仍会启用 TLSv1.0/1.1 与弱套件
+                return io.netty.handler.ssl.SslContextBuilder.forServer(keyManagerFactory)
+                        .protocols(tlsProtocols())
+                        .ciphers(supportedCiphers(logger))
+                        .build();
+            } catch (Exception e) {
+                throw new IllegalStateException("failed to load ssl keystore: " + keystoreFile, e);
+            }
         } finally {
-            Arrays.fill(storePassword, '\0');
-            if (keyPassword != storePassword) Arrays.fill(keyPassword, '\0');
+            if (storePassword != null) Arrays.fill(storePassword, '\0');
+            if (keyPassword != null) Arrays.fill(keyPassword, '\0');
         }
     }
 

@@ -155,8 +155,9 @@ public class TokenService {
         String user = (String) map.get(USER);
         String[] roles = toRoles(map.get(ROLES));
 
-        // 滑动续期：活跃会话剩余寿命不足一半时重签令牌
-        if (left < tokenExpireMillis / 2) {
+        // 滑动续期：仅对 Cookie 来源的会话重签（令牌等于 Cookie 值即来自 Cookie）；
+        // Bearer 客户端不消费 Set-Cookie，避免把有效令牌扩散到无需该凭据的响应头
+        if (left < tokenExpireMillis / 2 && token.equals(request.getCookie(TOKEN_COOKIE_NAME))) {
             sendToken(user, roles, request, response);
         }
 

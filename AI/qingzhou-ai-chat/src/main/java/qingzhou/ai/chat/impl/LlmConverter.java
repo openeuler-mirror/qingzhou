@@ -20,7 +20,7 @@ public class LlmConverter {
      * 不让一处笔误导致整个 AI 能力不可用。
      */
     Collection<Skill> convertSkills(Map<SkillService, Map<String, Object>> aiSkills, Logger logger) {
-        Collection<Skill> skills = new HashSet<>();
+        Collection<Skill> skills = new LinkedHashSet<>(); // 保序：技能/工具列表顺序影响模型筛选结果，须可复现
         Map<String, String> toolOwners = new HashMap<>(); // 工具名 -> 声明它的类，用于跨模块重名检测
         for (Map.Entry<SkillService, Map<String, Object>> entry : aiSkills.entrySet()) {
             try {
@@ -51,7 +51,7 @@ public class LlmConverter {
                                           Map<String, String> toolOwners, Logger logger) {
         if (aiTools == null) return Collections.emptySet();
 
-        Collection<Tool> tools = new HashSet<>();
+        Collection<Tool> tools = new LinkedHashSet<>(); // 同上：工具声明顺序须稳定
         for (Map.Entry<ToolService, Map<String, Object>> entry : aiTools.entrySet()) {
             String toolTypeName = typeName(entry.getKey());
             try {

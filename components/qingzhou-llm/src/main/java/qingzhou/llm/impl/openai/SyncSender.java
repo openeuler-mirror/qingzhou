@@ -63,7 +63,8 @@ class SyncSender {
             String content = builder.extractText(msg.get("content"));
             return content != null ? content : "";
         } catch (Exception e) {
-            Utils.println("Chat failed: " + Utils.errorMessage(e));
+            // errorMessage 不带异常类型，补上类型便于定位失败原因
+            Utils.println("Chat failed: " + e.getClass().getSimpleName() + ": " + Utils.errorMessage(e));
             return null;
         }
     }

@@ -11,7 +11,7 @@ import qingzhou.logger.Logger;
 class SseChatListener implements ChatListener {
     private static final String PERSIST_FAILED = "failed to persist assistant message";
 
-    private final Set<SseEvent.Type> CONTENT_EVENT_TYPES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+    private static final Set<SseEvent.Type> CONTENT_EVENT_TYPES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             SseEvent.Type.REASONING_START, SseEvent.Type.REASONING_CONTENT, SseEvent.Type.REASONING_PAUSE,
             SseEvent.Type.TEXT_MESSAGE_START, SseEvent.Type.TEXT_MESSAGE_CONTENT,
             SseEvent.Type.TOOL_CALL, SseEvent.Type.USAGE)));

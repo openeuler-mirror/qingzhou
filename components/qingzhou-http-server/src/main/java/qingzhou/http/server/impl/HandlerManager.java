@@ -71,8 +71,9 @@ public class HandlerManager {
                 throw new IllegalArgumentException(HttpHandler.HANDLE_PATH + " of [" + component
                         + "] is relative but the source bundle is unknown; declare it absolute or fix the registration");
             }
-            String prefix = reference.getBundle().getSymbolicName();
-            prefix = prefix.replace("qingzhou-", "");
+            String bundleName = reference.getBundle().getSymbolicName();
+            // 仅剥首个前缀：replace 会剥离名字中所有出现处，导致前缀推导与预期不符
+            String prefix = bundleName.startsWith("qingzhou-") ? bundleName.substring("qingzhou-".length()) : bundleName;
             path = "/" + prefix + path;
         }
         if (path.equals("/")) {

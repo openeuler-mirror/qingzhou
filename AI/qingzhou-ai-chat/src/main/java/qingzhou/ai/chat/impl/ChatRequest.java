@@ -11,6 +11,8 @@ import qingzhou.logger.Logger;
 
 public class ChatRequest {
     private static final int MAX_QUESTION_CHARS = 10_000;
+    // app 名称直接拼入提示词：限长防止单个请求借 app 放大 prompt
+    private static final int MAX_APP_CHARS = 200;
     // 会话标识由前端生成；只限长度：标识直接成为存储 key，超长值在内存后端会放大堆占用与列表响应
     private static final int MAX_CONVERSATION_ID_CHARS = 64;
 
@@ -51,6 +53,9 @@ public class ChatRequest {
         } else if (appValue instanceof String) {
             app = (String) appValue;
         } else {
+            return null;
+        }
+        if (app.length() > MAX_APP_CHARS) {
             return null;
         }
         if (!app.isEmpty()) {

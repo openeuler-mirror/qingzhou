@@ -15,6 +15,8 @@ import qingzhou.logger.Logger;
  */
 class McpMethods {
     private static final String PROTOCOL_VERSION = "2025-03-26";
+    // 工具输出直接进入响应体，须封顶（与 LLM 侧工具结果上限一致）
+    private static final int MAX_RESULT_CHARS = 20_000;
 
     private final ToolRegistry registry;
     private final ToolCallInterceptionService interceptionService;
@@ -102,12 +104,17 @@ class McpMethods {
 
         Map<String, Object> content = new LinkedHashMap<>();
         content.put("type", "text");
-        content.put("text", result == null ? "" : result); // 契约适配：text 必为 string，不输出 null
+        content.put("text", result == null ? "" : truncate(result)); // 契约适配：text 必为 string，不输出 null
 
         Map<String, Object> reply = new LinkedHashMap<>();
         reply.put("content", Collections.singletonList(content));
         reply.put("isError", isError);
         return reply;
+    }
+
+    private static String truncate(String text) {
+        return text.length() <= MAX_RESULT_CHARS ? text
+                : text.substring(0, MAX_RESULT_CHARS) + "\n…（内容过长已截断，原长度 " + text.length() + " 字符）";
     }
 
     // 契约适配：inputSchema 参数声明为 string，标量统一转字符串，避免工具侧 (String) 强转失败

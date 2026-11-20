@@ -58,8 +58,9 @@ public class PlatformKnowledgeSkill implements SkillService {
                 if (!Files.isRegularFile(file)) continue;
 
                 // 跳过突破总量上限的文件
-                if (Files.size(file) > maxTotalDocBytes - appendedBytes) {
-                    logger.warn("skip non-regular or too large file: " + file.getFileName() + " size: " + Files.size(file) / 1024 + "KB!");
+                long size = Files.size(file);
+                if (size > maxTotalDocBytes - appendedBytes) {
+                    logger.warn("skip too large file: " + file.getFileName() + " size: " + size / 1024 + "KB");
                     continue;
                 }
 
@@ -71,9 +72,9 @@ public class PlatformKnowledgeSkill implements SkillService {
                 }
 
                 msg.append("\n\n[参考附件] ").append(file.getFileName()).append(" \n").append(content);
-                appendedBytes += Files.size(file);
+                appendedBytes += size;
 
-                logger.info("read knowledge file: " + file.getFileName() + " size: " + Files.size(file) / 1024 + "KB");
+                logger.info("read knowledge file: " + file.getFileName() + " size: " + size / 1024 + "KB");
             }
         } catch (Exception e) {
             logger.warn("failed to read knowledge", e);

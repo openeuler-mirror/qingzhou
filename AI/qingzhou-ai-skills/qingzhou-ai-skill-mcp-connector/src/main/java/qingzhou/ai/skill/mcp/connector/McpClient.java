@@ -174,8 +174,10 @@ final class McpClient {
         request.body(json.toJson(envelope).getBytes(StandardCharsets.UTF_8));
 
         Response response = httpClient.send(request, listener); // listener 为 null 即同步整读
-        String session = response.getHeader(SESSION_HEADER); // 会话 id 仅由服务端在 initialize 响应下发
-        if (session != null) sessionId = session;
+        if ("initialize".equals(method)) { // 会话 id 仅由服务端在 initialize 响应下发，其余响应不得改写当前会话
+            String session = response.getHeader(SESSION_HEADER);
+            if (session != null) sessionId = session;
+        }
         return response;
     }
 
