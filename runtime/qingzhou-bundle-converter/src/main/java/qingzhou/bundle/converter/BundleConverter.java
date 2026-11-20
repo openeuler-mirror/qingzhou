@@ -1,18 +1,12 @@
 package qingzhou.bundle.converter;
 
-import java.io.ByteArrayInputStream;
-import java.io.File;
-import java.io.OutputStream;
+import java.io.*;
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.nio.file.*;
+import java.util.*;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 import java.util.stream.Collectors;
@@ -20,14 +14,13 @@ import java.util.stream.Stream;
 
 import javassist.*;
 import org.osgi.framework.Constants;
-import qingzhou.api.*;
+import qingzhou.api.annotations.*;
 import qingzhou.app.driver.DefaultAction;
 import qingzhou.common.FileUtil;
 import qingzhou.json.impl.JsonImpl;
 
 public class BundleConverter {
     private ClassPool classPool;
-    private final Map<String, qingzhou.dto.meta.annotation.ModelAction> defaultActionMetaCache = new HashMap<>();
     private String appDynamicPackages;
 
     public void build(File sourceJar, File targetJar, String libDir) throws Exception {
@@ -37,7 +30,8 @@ public class BundleConverter {
             throw new IllegalStateException("cannot create temp dir: " + appTmpDir);
         }
         try {
-            FileUtil.unZipToDir(sourceJar, appTmpDir, false); // 应用解压跳过已存在项
+            // overwrite=true 覆盖同名 class（防应用遮蔽驱动实现）；false 跳过已存在项（保留应用侧自定义文件）
+            FileUtil.unZipToDir(sourceJar, appTmpDir, false);
 
             // 生成注解文件
             if (classPool == null) {
@@ -100,7 +94,7 @@ public class BundleConverter {
         // 此处配置的导入须是 qingzhou-app-driver 直接依赖的，并且与 -Dqingzhou.osgi.packages.import.app 配置不冲突
         attributes.putValue(Constants.IMPORT_PACKAGE, "org.osgi.framework,org.osgi.service.cm," + // osgi
                 "qingzhou.api,qingzhou.api.action," +
-                "qingzhou.dto,qingzhou.dto.meta,qingzhou.dto.meta.annotation," +
+                "qingzhou.dto,qingzhou.dto.meta," +
                 "qingzhou.common," +
                 "qingzhou.registry," +
                 "qingzhou.logger," +
@@ -131,7 +125,9 @@ public class BundleConverter {
             throw new IllegalStateException("app-driver directory not found under: " + libDir);
         }
         for (File driverJarFile : driverJarFiles) {
-            FileUtil.unZipToDir(driverJarFile, appTmpDir, true); // driver 覆盖应用同名类，防止应用遮蔽驱动实现
+            // overwrite=true 覆盖同名 class（防应用遮蔽驱动实现）；false 跳过已存在项（保留应用侧自定义文件）
+            // driver 覆盖解压也不能碰 MANIFEST.MF：应用可能在 manifest 中声明 Qingzhou-Detection-Enabled 等自定义 headers
+            FileUtil.unZipToDir(driverJarFile, appTmpDir, true, "META-INF/MANIFEST.MF");
         }
     }
 
@@ -155,7 +151,7 @@ public class BundleConverter {
             jarNameDefaultCode = jarNameDefaultCode.substring(0, jarNameDefaultCode.length() - ".jar".length());
         }
 
-        qingzhou.dto.meta.annotation.App app = new qingzhou.dto.meta.annotation.App();
+        qingzhou.dto.meta.App app = new qingzhou.dto.meta.App();
         for (String cls : allClassNames) {
             CtClass ctClass = classPool.get(cls);
             try {
@@ -172,11 +168,42 @@ public class BundleConverter {
         jsonPath.toFile().getParentFile().mkdirs();
         JsonImpl jsonImpl = new JsonImpl();
         jsonImpl.init();
-        String json = jsonImpl.toJson(app);
+        // 仅写入非默认值：缺省字段由 AppDriver 反序列化时按 DTO 初值（与注解默认值一致）补齐
+        String json = jsonImpl.toJson(toSparseMeta(app));
         Files.write(jsonPath, json.getBytes(StandardCharsets.UTF_8));
     }
 
-    private void parseAnnotations(CtClass ctClass, qingzhou.dto.meta.annotation.App metaApp, String defaultCode) throws Exception {
+    private static final Map<Class<?>, Object> DEFAULT_META_INSTANCES = new HashMap<>();
+
+    /**
+     * DTO 默认实例即注解默认值：作为精简基准，只输出非默认值，缺省字段由 AppDriver 反序列化时按 DTO 初值补齐
+     */
+    private static Map<String, Object> toSparseMeta(Object meta) throws Exception {
+        Class<?> metaType = meta.getClass();
+        Object defaultInstance = DEFAULT_META_INSTANCES.get(metaType);
+        if (defaultInstance == null) {
+            DEFAULT_META_INSTANCES.put(metaType, defaultInstance = metaType.getDeclaredConstructor().newInstance());
+        }
+
+        Map<String, Object> sparse = new LinkedHashMap<>();
+        for (Field field : metaType.getFields()) {
+            Object value = field.get(meta);
+            if (Objects.deepEquals(value, field.get(defaultInstance))) continue; // 默认值（含空集合）一律省略
+
+            if (value instanceof Collection) { // 集合按声明顺序展开为精简后的元素
+                List<Object> items = new ArrayList<>();
+                for (Object item : (Collection<?>) value) {
+                    items.add(toSparseMeta(item));
+                }
+                value = items;
+            }
+
+            sparse.put(field.getName(), value);
+        }
+        return sparse;
+    }
+
+    private void parseAnnotations(CtClass ctClass, qingzhou.dto.meta.App metaApp, String defaultCode) throws Exception {
         App app = (App) ctClass.getAnnotation(App.class);
         if (app != null) {
             if (metaApp.className != null) {
@@ -197,49 +224,44 @@ public class BundleConverter {
             parseModelAnnotations(model, ctClass, metaApp);
         }
 
-        // Process single @Menu
-        Menu singleMenu = (Menu) ctClass.getAnnotation(Menu.class);
-        if (singleMenu != null) {
-            addMenu(singleMenu, metaApp);
-        }
-
-        // Process @Menus (multiple @Menu)
+        // 可重复注解在 class 文件里有两种形态：单次使用为裸注解，多次使用为编译器合成的容器注解
+        // 按类型定向读取：getAnnotations() 会解析类上全部注解，应用侧 OSGi 等注解不在转换器 classpath 中
+        Menu menu = (Menu) ctClass.getAnnotation(Menu.class);
         Menus menus = (Menus) ctClass.getAnnotation(Menus.class);
+        I18n i18n = (I18n) ctClass.getAnnotation(I18n.class);
+        I18ns i18ns = (I18ns) ctClass.getAnnotation(I18ns.class);
+        if (menu != null) {
+            addMenu(menu, metaApp);
+        }
         if (menus != null) {
-            for (Menu menu : menus.value()) {
-                addMenu(menu, metaApp);
+            for (Menu item : menus.value()) {
+                addMenu(item, metaApp);
             }
         }
-
-        // single @I18n is @Repeatable)
-        I18n singleI18n = (I18n) ctClass.getAnnotation(I18n.class);
-        if (singleI18n != null) {
-            addI18n(singleI18n, metaApp);
+        if (i18n != null) {
+            addI18n(i18n, metaApp);
         }
-
-        // @I18ns contains multiple @I18n
-        I18ns i18ns = (I18ns) ctClass.getAnnotation(I18ns.class);
         if (i18ns != null) {
-            for (I18n i18n : i18ns.value()) {
-                addI18n(i18n, metaApp);
+            for (I18n item : i18ns.value()) {
+                addI18n(item, metaApp);
             }
         }
     }
 
-    private void addMenu(Menu menu, qingzhou.dto.meta.annotation.App metaApp) throws Exception {
-        qingzhou.dto.meta.annotation.Menu dtoMenu = new qingzhou.dto.meta.annotation.Menu();
+    private void addMenu(Menu menu, qingzhou.dto.meta.App metaApp) throws Exception {
+        qingzhou.dto.meta.Menu dtoMenu = new qingzhou.dto.meta.Menu();
         setObjAnnotation(dtoMenu, menu);
         metaApp.menus.add(dtoMenu);
     }
 
-    private void addI18n(I18n i18n, qingzhou.dto.meta.annotation.App metaApp) throws Exception {
-        qingzhou.dto.meta.annotation.I18n dtoI18n = new qingzhou.dto.meta.annotation.I18n();
+    private void addI18n(I18n i18n, qingzhou.dto.meta.App metaApp) throws Exception {
+        qingzhou.dto.meta.I18n dtoI18n = new qingzhou.dto.meta.I18n();
         setObjAnnotation(dtoI18n, i18n);
         metaApp.i18ns.add(dtoI18n);
     }
 
-    private void parseModelAnnotations(Model model, CtClass ctClass, qingzhou.dto.meta.annotation.App metaApp) throws Exception {
-        qingzhou.dto.meta.annotation.Model dtoModel = new qingzhou.dto.meta.annotation.Model();
+    private void parseModelAnnotations(Model model, CtClass ctClass, qingzhou.dto.meta.App metaApp) throws Exception {
+        qingzhou.dto.meta.Model dtoModel = new qingzhou.dto.meta.Model();
         dtoModel.className = ctClass.getName();
         setObjAnnotation(dtoModel, model);
         if (dtoModel.code == null || dtoModel.code.isEmpty()) {
@@ -249,32 +271,41 @@ public class BundleConverter {
             throw new IllegalStateException("Duplicate annotation @Model:" + dtoModel.code);
         }
 
-        // 添加默认的 Action
-        for (CtClass ctInterface : ctClass.getInterfaces()) {
-            if (ctInterface.subtypeOf(classPool.get(QingzhouModel.class.getName()))) {
-                for (CtField ctField : ctInterface.getFields()) {
-                    String fieldName = ctField.getName();
-                    if (fieldName.startsWith("ACTION_CODE_")) {
-                        String fieldVal = (String) ctField.getConstantValue();
-                        qingzhou.dto.meta.annotation.ModelAction modelAction = parseDefaultActionMeta(fieldVal);
-                        if (modelAction != null) {
-                            dtoModel.actions.add(modelAction);
-                        }
-                    }
-                }
+        // 默认 Action 以 DefaultAction 方法签名为唯一来源：模型实现首参能力接口即注入
+        for (CtMethod ctMethod : classPool.get(DefaultAction.class.getName()).getMethods()) {
+            ModelAction methodAnnotation = (ModelAction) ctMethod.getAnnotation(ModelAction.class);
+            if (methodAnnotation == null) continue;
+            CtClass[] parameterTypes = ctMethod.getParameterTypes();
+            if (parameterTypes.length != 2 || !ctClass.subtypeOf(parameterTypes[0])) continue;
+
+            qingzhou.dto.meta.ModelAction dtoModelAction = new qingzhou.dto.meta.ModelAction();
+            dtoModelAction.isDefaultAction = true;
+            dtoModelAction.methodName = ctMethod.getName();
+            setObjAnnotation(dtoModelAction, methodAnnotation);
+            if (dtoModelAction.code == null || dtoModelAction.code.isEmpty()) {
+                dtoModelAction.code = ctMethod.getName();
             }
+            dtoModel.actions.add(dtoModelAction);
+        }
+
+        // 类级别 @ModelAction 仅覆盖默认 action 的元数据，执行逻辑仍走 DefaultAction
+        for (ModelAction a : getOverrideDefaultActions(ctClass)) {
+            applyClassAction(a, dtoModel.actions);
         }
 
         for (CtMethod ctMethod : ctClass.getMethods()) {
             ModelAction modelAction = (ModelAction) ctMethod.getAnnotation(ModelAction.class);
             if (modelAction != null) {
-                qingzhou.dto.meta.annotation.ModelAction dtoModelAction = new qingzhou.dto.meta.annotation.ModelAction();
+                qingzhou.dto.meta.ModelAction dtoModelAction = new qingzhou.dto.meta.ModelAction();
                 dtoModelAction.methodName = ctMethod.getName();
                 setObjAnnotation(dtoModelAction, modelAction);
                 if (dtoModelAction.code == null || dtoModelAction.code.isEmpty()) {
                     dtoModelAction.code = ctMethod.getName();
                 }
-                dtoModel.actions.remove(dtoModelAction); // 若已经添加了默认的 Action，允许应用自定义覆盖
+                boolean removed = dtoModel.actions.remove(dtoModelAction);
+                if (removed) { // 只有默认的 Action 会返回 true，允许应用自定义覆盖
+                    dtoModelAction.isDefaultAction = true; // 重新设回 isDefaultAction 为 true，否则会导致查找 action 404
+                }
                 dtoModel.actions.add(dtoModelAction);
             }
         }
@@ -282,7 +313,7 @@ public class BundleConverter {
         for (CtField ctField : ctClass.getFields()) {
             ModelField modelField = (ModelField) ctField.getAnnotation(ModelField.class);
             if (modelField != null) {
-                qingzhou.dto.meta.annotation.ModelField dtoModelField = new qingzhou.dto.meta.annotation.ModelField();
+                qingzhou.dto.meta.ModelField dtoModelField = new qingzhou.dto.meta.ModelField();
                 dtoModelField.fieldName = ctField.getName();
                 setObjAnnotation(dtoModelField, modelField);
                 if (dtoModelField.code == null || dtoModelField.code.isEmpty()) {
@@ -296,54 +327,38 @@ public class BundleConverter {
         }
     }
 
-    private qingzhou.dto.meta.annotation.ModelAction parseDefaultActionMeta(String actionName) {
-        return defaultActionMetaCache.computeIfAbsent(actionName, s -> {
-            CtClass ctClassForDefaultAction = null;
-            try {
-                ctClassForDefaultAction = classPool.get(DefaultAction.class.getName());
-                for (CtMethod ctMethod : ctClassForDefaultAction.getMethods()) {
-                    ModelAction methodAnnotation = (ModelAction) ctMethod.getAnnotation(ModelAction.class);
-                    if (methodAnnotation != null) {
-                        // 默认操作的方法名与对外 code 可能不一致（如 SwitchSpace switchSpace 方法对外 code 为 switchspace，大小写有差别），
-                        // 因此按注解声明的 code 或方法名匹配，且 methodName 必须取真实方法名以便反射调用。
-                        if (methodAnnotation.code().equals(actionName)
-                                || ctMethod.getName().equals(actionName)) {
-                            qingzhou.dto.meta.annotation.ModelAction dtoModelAction = new qingzhou.dto.meta.annotation.ModelAction();
-                            dtoModelAction.isDefaultAction = true;
-                            dtoModelAction.methodName = ctMethod.getName();
-                            setObjAnnotation(dtoModelAction, methodAnnotation);
-                            if (dtoModelAction.code == null || dtoModelAction.code.isEmpty()) {
-                                dtoModelAction.code = actionName;
-                            }
-                            return dtoModelAction;
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                throw new IllegalStateException(e);
-            } finally {
-                if (ctClassForDefaultAction != null) {
-                    ctClassForDefaultAction.detach();
-                }
-            }
-            return null;
-        });
+    private void setObjAnnotation(Object object, Annotation annotation) throws Exception {
+        setObjAnnotation(object, annotation, true);
     }
 
-    private void setObjAnnotation(Object object, Annotation annotation) throws Exception {
-        Method[] methods = annotation.annotationType().getDeclaredMethods();
-        for (Method method : methods) {
-            String fieldName = method.getName(); // 方法名 = 注解属性名
-            Object fieldValue;
-            try {
-                fieldValue = method.invoke(annotation); // 注解实例的属性值经方法调用获取
-            } catch (Exception e) {
-                // 反射调用失败（如代理被外部干预）时回退注解声明的默认值，避免中断注解解析
-                fieldValue = method.getDefaultValue();
+    // 方法名 = 注解属性名 = DTO 字段名；declaredOnly 时跳过仍为注解默认值的字段
+    private void setObjAnnotation(Object object, Annotation annotation, boolean force) throws Exception {
+        for (Method method : annotation.annotationType().getDeclaredMethods()) {
+            Object value = method.invoke(annotation);
+            if (Objects.deepEquals(value, method.getDefaultValue()) && !force) {
+                continue;
             }
-            object.getClass().getField(fieldName)
-                    .set(object, fieldValue);
+            object.getClass().getField(method.getName()).set(object, value);
         }
     }
 
+    // 编译器对单个 @ModelAction 直接存储，多个打包成 @OverrideDefaultActions 容器
+    private static List<ModelAction> getOverrideDefaultActions(CtClass ctClass) throws Exception {
+        List<ModelAction> actions = new ArrayList<>();
+        ModelAction single = (ModelAction) ctClass.getAnnotation(ModelAction.class);
+        if (single != null) actions.add(single);
+        OverrideDefaultActions container = (OverrideDefaultActions) ctClass.getAnnotation(OverrideDefaultActions.class);
+        if (container != null) actions.addAll(Arrays.asList(container.value()));
+        return actions;
+    }
+
+    private void applyClassAction(ModelAction classAction, Set<qingzhou.dto.meta.ModelAction> defaultActions) throws Exception {
+        for (qingzhou.dto.meta.ModelAction dto : defaultActions) {
+            if (dto.isDefaultAction && dto.code.equals(classAction.code())) {
+                // 仅覆盖注解中显式声明（非默认值）的字段，保留 DTO 已有值
+                setObjAnnotation(dto, classAction, false);
+                return;
+            }
+        }
+    }
 }

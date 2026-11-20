@@ -7,9 +7,8 @@
         <artifactId>modules</artifactId>
         <version>${revision}</version>
     </parent>
-
-    <packaging>bundle</packaging>
     <artifactId>qingzhou-registry</artifactId>
+    <packaging>bundle</packaging>
 
     <dependencies>
         <dependency>
@@ -23,27 +22,22 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <artifactId>qingzhou-dto</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <artifactId>qingzhou-logger</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <artifactId>qingzhou-crypto</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
             <artifactId>qingzhou-json</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <artifactId>qingzhou-dto</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <artifactId>qingzhou-ai</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-monitor-api</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
@@ -61,14 +55,15 @@
                             org.osgi.framework,org.osgi.service.component,
                             org.osgi.service.cm,
                             qingzhou.api,qingzhou.api.action,
-                            qingzhou.dto,qingzhou.dto.meta,qingzhou.dto.meta.annotation,
+                            qingzhou.dto,qingzhou.dto.meta,
                             qingzhou.http.server,
                             qingzhou.http.client,
                             qingzhou.logger,qingzhou.logger.util,
                             qingzhou.json,
                             qingzhou.common,
                             qingzhou.crypto,
-                            qingzhou.ai
+                            qingzhou.ai,
+                            qingzhou.monitor.api
                         </Import-Package>
                     </instructions>
                 </configuration>

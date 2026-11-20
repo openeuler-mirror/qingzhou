@@ -35,7 +35,8 @@ class AppStubRemoteImpl implements AppStubRemote {
         this.appMeta = appMeta;
 
         String protocol = instanceInfo.isSslEnabled() ? "https" : "http";
-        String agentBaseUrl = protocol + "://" + instanceInfo.getHost() + ":" + instanceInfo.getPort() + "/agent";
+        String agentBaseUrl = protocol + "://" + instanceInfo.getHost() + ":" + instanceInfo.getPort()
+                + instanceInfo.getContextPath() + "/agent";
         invokeUrl = agentBaseUrl + Constants.REMOTE_INVOKE_URI;
         uploadUrl = agentBaseUrl + Constants.REMOTE_UPLOAD_URI;
     }
@@ -104,7 +105,7 @@ class AppStubRemoteImpl implements AppStubRemote {
                 String remoteKey = uploadFileToRemoteAgent(file, cipher);
                 remotePaths.add(remoteKey + Constants.REMOTE_UPLOAD_TEMP_KEY_FILE_SP + file.getName());
             }
-            request.getParameters().put(field, String.join(Constants.REMOTE_UPLOAD_MULTIPLE_FILE_SP, remotePaths));
+            request.setParameter(field, String.join(Constants.REMOTE_UPLOAD_MULTIPLE_FILE_SP, remotePaths));
         }
     }
 

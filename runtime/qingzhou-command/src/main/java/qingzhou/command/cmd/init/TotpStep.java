@@ -2,13 +2,18 @@ package qingzhou.command.cmd.init;
 
 import java.nio.charset.Charset;
 
+import qingzhou.command.ConsoleInput;
 import qingzhou.command.Processor;
 import qingzhou.image.impl.QrCodeImpl;
 
 final class TotpStep {
     void init(Init init) throws Exception {
         String props = init.readProps();
-        if (Init.hasValue(props, "qingzhou-auth.totp_secret")) return; // 已有值则静默跳过
+
+        boolean hasKey = Init.value(props, "qingzhou-http-server.auth_password") != null;
+        if (!hasKey) return;
+
+        if (Init.hasValue(props, "qingzhou-http-server.auth_totp_secret")) return; // 已有值则静默跳过
 
         if (!init.confirm("Enable TOTP two-factor login? (optional, needs an authenticator app) [y/N] ")) return;
 
@@ -27,9 +32,9 @@ final class TotpStep {
             return;
         }
 
-        props = Init.putValue(props, "qingzhou-auth.totp_secret",
+        props = Init.putValue(props, "qingzhou-http-server.auth_totp_secret",
                 init.getCrypto().getGlobalCipher().encrypt(secret));
-        props = Init.putValue(props, "qingzhou-auth.totp_enabled", "true");
+        props = Init.putValue(props, "qingzhou-http-server.auth_totp_enabled", "true");
         init.writeProps(props);
         init.log("TOTP two-factor login enabled.");
     }
@@ -59,7 +64,7 @@ final class TotpStep {
     // 按 TOTP 的 30 秒窗口，三次足够覆盖用户输入期间的换窗
     private static boolean confirm(Init init, String secret) throws Exception {
         for (int i = 0; i < 3; i++) {
-            String code = init.readLine("Code from the authenticator app: ");
+            String code = ConsoleInput.readLine("Code from the authenticator app: ");
             if (code != null && init.getCrypto().getTotp().verifyCodeWithReplayGuard(secret, code.trim())) return true;
         }
         return false;

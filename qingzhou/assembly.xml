@@ -10,25 +10,26 @@
 
     <fileSets>
         <fileSet>
+            <directory>${project.basedir}/frame</directory>
+            <excludes>
+                <exclude>**/.gitkeep</exclude>
+            </excludes>
+            <outputDirectory>/</outputDirectory>
+        </fileSet>
+        <fileSet>
             <directory>${project.basedir}/..</directory>
             <includes>
                 <include>README.md</include>
             </includes>
-            <outputDirectory>lib/version/docs</outputDirectory>
+            <outputDirectory>/lib/version/docs</outputDirectory>
         </fileSet>
         <fileSet>
             <directory>${project.basedir}/../docs</directory>
             <includes>
                 <include>**/*.md</include>
+                <include>**/*.readme</include>
             </includes>
-            <outputDirectory>lib/version/docs</outputDirectory>
-        </fileSet>
-        <fileSet>
-            <directory>${project.basedir}/../modules/qingzhou-api/src/main/java</directory>
-            <includes>
-                <include>**/*.java</include>
-            </includes>
-            <outputDirectory>lib/version/docs/qingzhou-api</outputDirectory>
+            <outputDirectory>/lib/version/docs</outputDirectory>
         </fileSet>
     </fileSets>
 
@@ -51,7 +52,7 @@
             <useProjectArtifact>false</useProjectArtifact>
             <useProjectAttachments>false</useProjectAttachments>
             <useTransitiveDependencies>false</useTransitiveDependencies>
-            <outputDirectory>lib/version/command</outputDirectory>
+            <outputDirectory>/lib/version/command</outputDirectory>
         </dependencySet>
         <dependencySet>
             <includes>
@@ -62,7 +63,7 @@
             <useProjectArtifact>false</useProjectArtifact>
             <useProjectAttachments>false</useProjectAttachments>
             <useTransitiveDependencies>false</useTransitiveDependencies>
-            <outputDirectory>lib/version/runtime</outputDirectory>
+            <outputDirectory>/lib/version/runtime</outputDirectory>
         </dependencySet>
         <dependencySet>
             <includes>
@@ -72,7 +73,7 @@
             <useProjectArtifact>false</useProjectArtifact>
             <useProjectAttachments>false</useProjectAttachments>
             <useTransitiveDependencies>false</useTransitiveDependencies>
-            <outputDirectory>lib/version/runtime/app-driver</outputDirectory>
+            <outputDirectory>/lib/version/runtime/app-driver</outputDirectory>
         </dependencySet>
         <dependencySet>
             <includes>
@@ -83,7 +84,7 @@
             <useProjectArtifact>false</useProjectArtifact>
             <useProjectAttachments>false</useProjectAttachments>
             <useTransitiveDependencies>false</useTransitiveDependencies>
-            <outputDirectory>lib/version/runtime/bundle-converter</outputDirectory>
+            <outputDirectory>/lib/version/runtime/bundle-converter</outputDirectory>
         </dependencySet>
         <dependencySet>
             <includes>
@@ -96,7 +97,7 @@
             <useProjectArtifact>false</useProjectArtifact>
             <useProjectAttachments>false</useProjectAttachments>
             <useTransitiveDependencies>false</useTransitiveDependencies>
-            <outputDirectory>lib/version/runtime/features/scr</outputDirectory>
+            <outputDirectory>/lib/version/runtime/features/scr</outputDirectory>
         </dependencySet>
         <dependencySet>
             <includes>
@@ -106,7 +107,7 @@
             <useProjectArtifact>false</useProjectArtifact>
             <useProjectAttachments>false</useProjectAttachments>
             <useTransitiveDependencies>false</useTransitiveDependencies>
-            <outputDirectory>lib/version/runtime/features/cm</outputDirectory>
+            <outputDirectory>/lib/version/runtime/features/cm</outputDirectory>
         </dependencySet>
         <dependencySet>
             <includes>
@@ -116,30 +117,43 @@
             <useProjectArtifact>false</useProjectArtifact>
             <useProjectAttachments>false</useProjectAttachments>
             <useTransitiveDependencies>false</useTransitiveDependencies>
-            <outputDirectory>lib/version/runtime/features/log</outputDirectory>
+            <outputDirectory>/lib/version/runtime/features/log</outputDirectory>
         </dependencySet>
 
         <dependencySet>
             <includes>
-                <include>${project.groupId}:qingzhou-config</include>
                 <include>${project.groupId}:qingzhou-api</include>
                 <include>${project.groupId}:qingzhou-dto</include>
                 <include>${project.groupId}:qingzhou-registry</include>
                 <include>${project.groupId}:qingzhou-agent</include>
                 <include>${project.groupId}:qingzhou-web</include>
-                <include>${project.groupId}:qingzhou-auth</include>
-                <include>${project.groupId}:qingzhou-ai</include>
                 <include>${project.groupId}:qingzhou-monitor</include>
             </includes>
             <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>
             <useProjectArtifact>false</useProjectArtifact>
             <useProjectAttachments>false</useProjectAttachments>
             <useTransitiveDependencies>false</useTransitiveDependencies>
-            <outputDirectory>lib/version/modules</outputDirectory>
+            <outputDirectory>/lib/version/modules</outputDirectory>
         </dependencySet>
         <dependencySet>
             <includes>
-                <include>${project.groupId}:qingzhou-common</include>
+                <include>${project.groupId}:qingzhou-ai</include>
+                <include>${project.groupId}:qingzhou-ai-mcp</include>
+                <include>${project.groupId}:qingzhou-ai-chat</include>
+                <include>${project.groupId}:qingzhou-ai-memory</include>
+                <include>${project.groupId}:qingzhou-ai-skill-health-check</include>
+                <include>${project.groupId}:qingzhou-ai-skill-mcp-connector</include>
+                <include>${project.groupId}:qingzhou-ai-skill-platform-knowledge</include>
+                <include>${project.groupId}:qingzhou-ai-skill-registry</include>
+            </includes>
+            <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>
+            <useProjectArtifact>false</useProjectArtifact>
+            <useProjectAttachments>false</useProjectAttachments>
+            <useTransitiveDependencies>false</useTransitiveDependencies>
+            <outputDirectory>/lib/version/AI</outputDirectory>
+        </dependencySet>
+        <dependencySet>
+            <includes>
                 <include>${project.groupId}:qingzhou-logger</include>
                 <include>${project.groupId}:qingzhou-json</include>
                 <include>${project.groupId}:qingzhou-xml</include>
@@ -155,18 +169,30 @@
             <useProjectArtifact>false</useProjectArtifact>
             <useProjectAttachments>false</useProjectAttachments>
             <useTransitiveDependencies>false</useTransitiveDependencies>
-            <outputDirectory>lib/version/components</outputDirectory>
+            <outputDirectory>/lib/version/components</outputDirectory>
+        </dependencySet>
+        <dependencySet>
+            <includes>
+                <include>${project.groupId}:qingzhou-common</include>
+                <include>${project.groupId}:qingzhou-config</include>
+                <include>${project.groupId}:qingzhou-monitor-api</include>
+            </includes>
+            <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>
+            <useProjectArtifact>false</useProjectArtifact>
+            <useProjectAttachments>false</useProjectAttachments>
+            <useTransitiveDependencies>false</useTransitiveDependencies>
+            <outputDirectory>/lib/version/common</outputDirectory>
         </dependencySet>
 
         <dependencySet>
             <includes>
-                <include>${project.groupId}:qingzhou-app-library</include>
                 <include>${project.groupId}:qingzhou-app-demo</include>
                 <include>${project.groupId}:qingzhou-app-redis</include>
                 <include>${project.groupId}:qingzhou-app-tomcat</include>
                 <include>${project.groupId}:qingzhou-app-nacos</include>
                 <include>${project.groupId}:qingzhou-app-zookeeper</include>
-                <include>${project.groupId}:qingzhou-app-oauth2</include>
+                <include>${project.groupId}:qingzhou-app-oauth</include>
+                <include>${project.groupId}:qingzhou-app-nginx</include>
             </includes>
             <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>
             <useProjectArtifact>false</useProjectArtifact>

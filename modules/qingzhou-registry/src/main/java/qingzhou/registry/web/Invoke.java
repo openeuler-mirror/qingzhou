@@ -5,24 +5,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.*;
 
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.*;
 import qingzhou.api.InputType;
-import qingzhou.common.TempFiles;
+import qingzhou.common.ExpiredFileCleaner;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
-import qingzhou.dto.meta.annotation.Model;
-import qingzhou.dto.meta.annotation.ModelField;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.dto.meta.Model;
+import qingzhou.dto.meta.ModelField;
+import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
-import qingzhou.registry.AppStub;
-import qingzhou.registry.Constants;
-import qingzhou.registry.Registry;
+import qingzhou.registry.*;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST"})
@@ -41,18 +34,20 @@ public class Invoke implements HttpHandler {
     private Json json;
     @Reference
     private Logger logger;
+    @Reference
+    private PermissionChecker permissionChecker;
 
     private File uploadBase;
 
     @Activate
     public void init(Map<String, String> config) {
         uploadBase = Paths.get(config.get("qingzhou.instance"), "temp", UPLOAD_TEMP_NAME).toFile();
-        TempFiles.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS); // 只清过期残留：配置刷新重激活不得删除在途上传
+        ExpiredFileCleaner.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS); // 只清过期残留：配置刷新重激活不得删除在途上传
     }
 
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) {
-        TempFiles.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS);
+        ExpiredFileCleaner.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS);
 
         Prepared prepared = prepare(httpRequest, httpResponse);
         if (prepared == null) return;
@@ -101,7 +96,7 @@ public class Invoke implements HttpHandler {
 
     private boolean permissionForbidReq(HttpRequest httpRequest, HttpResponse httpResponse, AppStub appStub, RequestImpl request) {
         String[] roles = httpRequest.getRoles();
-        if (PermissionChecker.isAllowed(appStub.getAppMeta().getApp(), request.getModel(), request.getAction(), roles)) {
+        if (permissionChecker.isAllowed(appStub.getAppMeta().getApp(), request.getModel(), request.getAction(), roles)) {
             return false;
         } else {
             logger.warn("forbidden: app=" + forLog(request.getApp()) + ", model=" + forLog(request.getModel())
@@ -142,7 +137,7 @@ public class Invoke implements HttpHandler {
                 logger.warn("invoke parameter too long, rejected: " + forLog(entry.getKey()));
                 return null;
             }
-            request.getParameters().put(entry.getKey(), value);
+            request.setParameter(entry.getKey(), value);
         }
         return request;
     }
@@ -168,7 +163,7 @@ public class Invoke implements HttpHandler {
                                     + ", app=" + forLog(request.getApp()));
                             return false;
                         }
-                        parameters.put(String.valueOf(entry.getKey()), value);
+                        request.setParameter(String.valueOf(entry.getKey()), value);
                     }
                 }
             } catch (Exception e) {
@@ -348,7 +343,7 @@ public class Invoke implements HttpHandler {
         }
 
         void applyParserResults(MultipartStreamParser parser, RequestImpl request) {
-            request.getParameters().putAll(parser.getParameters());
+            parser.getParameters().forEach(request::setParameter);
             Map<String, List<String>> uploadFileMap = parser.getUploadFileMap();
             for (Map.Entry<String, List<String>> entry : uploadFileMap.entrySet()) {
                 String fieldName = entry.getKey();
@@ -362,7 +357,7 @@ public class Invoke implements HttpHandler {
                     if (combined.length() > 0) combined.append(Constants.REMOTE_UPLOAD_MULTIPLE_FILE_SP);
                     combined.append(path);
                 }
-                request.getParameters().put(fieldName, combined.toString());
+                request.setParameter(fieldName, combined.toString());
             }
             request.getUploadFileFields().addAll(parser.getUploadFileFields());
         }

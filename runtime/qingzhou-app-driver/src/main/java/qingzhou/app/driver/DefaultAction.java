@@ -1,32 +1,36 @@
 package qingzhou.app.driver;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.RandomAccessFile;
+import java.io.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.function.Predicate;
 
 import qingzhou.api.*;
 import qingzhou.api.action.*;
+import qingzhou.api.annotations.ModelAction;
 import qingzhou.common.FileUtil;
 import qingzhou.crypto.Base64Coder;
 import qingzhou.crypto.Crypto;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
-import qingzhou.dto.meta.annotation.Model;
-import qingzhou.dto.meta.annotation.ModelField;
+import qingzhou.dto.meta.Model;
+import qingzhou.dto.meta.ModelField;
 import qingzhou.registry.Constants;
 
 /**
  * 被 AppStubLocalImpl#invokeAction 方法反射调用
  */
 public class DefaultAction {
+    private static final String REQUEST_PARAMETER_SERIAL_KEY = "download_serial_key";
+    private static final String REQUEST_PARAMETER_FILE_NAMES = "download_file_names";
+    private static final String REQUEST_PARAMETER_OFFSET = "download_offset";
+    private static final String REQUEST_PARAMETER_BYTES = "download_bytes";
+
     private DefaultAction() {
     }
 
     @ModelAction(
-            code = Add.ACTION_CODE_ADD, icon = "Check", order = 1,
+            code = Constants.ACTION_CODE_ADD, icon = "Check", order = 1,
             name = {"保存", "en:Add"}, add = true,
             info = {"保存新建的记录。", "en:Save the newly created record."})
     public static void add(Add add, Request request) throws Exception {
@@ -35,7 +39,7 @@ public class DefaultAction {
     }
 
     @ModelAction(
-            code = Update.ACTION_CODE_UPDATE, icon = "Check", order = 1,
+            code = Constants.ACTION_CODE_UPDATE, icon = "Check", order = 1,
             name = {"更新", "en:Update"}, update = true,
             info = {"更新这个模块的配置信息。", "en:Update the configuration information for this module."})
     public static void update(Update update, Request request) throws Exception {
@@ -49,7 +53,7 @@ public class DefaultAction {
     }
 
     @ModelAction(
-            code = Show.ACTION_CODE_SHOW, icon = "Document",
+            code = Constants.ACTION_CODE_SHOW, icon = "Document",
             name = {"查看", "en:Show"}, list = true, show = true,
             info = {"查看该组件的相关信息。", "en:View the information of this model."})
     public static void show(Show show, Request request) throws Exception {
@@ -62,7 +66,7 @@ public class DefaultAction {
     }
 
     @ModelAction(
-            code = Monitor.ACTION_CODE_MONITOR, icon = "TrendCharts",
+            code = Constants.ACTION_CODE_MONITOR, icon = "TrendCharts",
             name = {"监视", "en:Monitor"},
             info = {"查看该组件的相关信息。", "en:View the information of this model."})
     public static void monitor(Monitor monitor, Request request) throws Exception {
@@ -75,7 +79,7 @@ public class DefaultAction {
     }
 
     @ModelAction(
-            code = Page.ACTION_CODE_PAGE, icon = "List",
+            code = Constants.ACTION_CODE_PAGE, icon = "List",
             name = {"列表", "en:List"},
             info = {"展示该类型的所有组件数据或界面。", "en:Show all component data or interfaces of this type."})
     public static void page(Page page, Request request) throws Exception {
@@ -106,13 +110,13 @@ public class DefaultAction {
             finalResult.put(Constants.WEB_RESPONSE_PARAMETER_PAGE_NUM, pageNum);
             finalResult.put(Constants.WEB_RESPONSE_PARAMETER_PAGE_SIZE, pageSize);
             // response.getData() == null 时，结果会被丢弃（response 已有数据），放在此处可跳过非必要的 totalSize 的后端查询
-            finalResult.put(Constants.WEB_RESPONSE_PARAMETER_TOTAL_SIZE, page.totalSize(query));
+            finalResult.put(Constants.WEB_RESPONSE_PARAMETER_TOTAL_SIZE, page.total(query));
             response.data(finalResult);
         }
     }
 
     @ModelAction(
-            code = Delete.ACTION_CODE_DELETE, icon = "Delete", order = 99,
+            code = Constants.ACTION_CODE_DELETE, icon = "Delete", order = 99,
             name = {"删除", "en:Delete"}, list = true, batch = true,
             confirm = {"确认删除该记录？此操作不可恢复。", "en:Confirm delete this record? This action cannot be undone."},
             info = {"删除该模块。", "en:Delete this module."})
@@ -120,48 +124,52 @@ public class DefaultAction {
         String id = request.getId();
         if (id != null && !id.isEmpty()) {
             delete.delete(id);
+            return;
         }
 
+        // 批量删除
         String ids = request.getParameter("ids");
-        if (ids != null && !ids.isEmpty()) {
-            String[] idArray = ids.split(",");
-            if (idArray.length > 1000) {
-                request.getResponse().error("too many ids");
-                return;
-            }
-            for (String itemId : idArray) {
-                if (itemId != null && !itemId.isEmpty()) {
-                    delete.delete(itemId);
-                }
-            }
+        if (ids == null || ids.isEmpty()) return;
+
+        String[] idArray = ids.split(",");
+        if (idArray.length > 1000) {
+            request.getResponse().error("too many ids");
+            return;
         }
+        List<String> batch = new ArrayList<>(idArray.length);
+        for (String itemId : idArray) {
+            String trimmed = itemId.trim();
+            if (!trimmed.isEmpty()) batch.add(trimmed);
+        }
+        // 整批一次性交给应用：默认实现仍逐条删除，覆写后可单条语句/事务完成
+        if (!batch.isEmpty()) delete.delete(batch);
     }
 
     @ModelAction(
-            code = SwitchSpace.ACTION_CODE_SWITCHSPACE, icon = "Switch",
-            name = {"切换", "en:Switch"},
-            info = {"切换至此空间。", "en:Switch to this space."})
-    public static void switchspace(SwitchSpace switchSpace, Request request) throws Exception {
-        switchSpace.switchSpace(request.getId());
+            code = Constants.ACTION_CODE_NAMESPACE, icon = "Switch",
+            name = {"命名空间", "en:Namespace"},
+            info = {"切换至此命名空间。", "en:Switch to this namespace."})
+    public static void namespace(Namespace namespace, Request request) throws Exception {
+        namespace.namespace(request.getId());
     }
 
     @ModelAction(
-            code = SwitchSpace.ACTION_CODE_CURRENTSPACE,
+            code = Constants.ACTION_CODE_CURRENT,
             name = {"当前空间", "en:Current Space"},
             info = {"显示已切换至的空间。", "en:Displays the currently active space."})
-    public static void currentspace(SwitchSpace switchSpace, Request request) {
-        String currentSpace = switchSpace.currentSpace();
+    public static void current(Namespace aNamespace, Request request) {
+        String currentSpace = aNamespace.current();
         ResponseImpl response = (ResponseImpl) request.getResponse();
         Map<String, String> data = new HashMap<>();
-        data.put(SwitchSpace.ACTION_CODE_CURRENTSPACE, currentSpace != null ? currentSpace : "");
+        data.put("current", currentSpace != null ? currentSpace : "");
         response.data(data);
     }
 
     @ModelAction(
-            code = DownloadFile.ACTION_CODE_FILES, icon = "Download", order = 3,
+            code = "file", icon = "Download", order = 3,
             name = {"下载", "en:Download"}, list_head = true, show = true, update = true,
             info = {"获取可下载的文件列表。", "en:Get the list of downloadable files."})
-    public static void files(DownloadFile downloadFile, Request request) throws Exception {
+    public static void file(Download download, Request request) throws Exception {
         ResponseImpl response = (ResponseImpl) request.getResponse();
         if (response.getData() == null) {
             Map<String, String> map = new TreeMap<>();
@@ -172,7 +180,7 @@ public class DefaultAction {
                 response.error("illegal file name");
                 return;
             }
-            File fileBase = downloadFile.files(id);
+            File fileBase = download.file(id);
             if (fileBase.isDirectory()) {
                 File[] files = fileBase.listFiles();
                 if (files != null) {
@@ -191,11 +199,11 @@ public class DefaultAction {
     }
 
     @ModelAction(
-            code = DownloadFile.ACTION_CODE_DOWNLOAD, icon = "Download",
+            code = "download", icon = "Download",
             name = {"下载", "en:Download"},
-            info = {"下载选择的文件列表。", "en:Download the selected file list."})
-    public static void download(DownloadFile downloadFile, Request request) throws Exception {
-        ModelBase modelBase = (ModelBase) downloadFile;
+            info = {"下载选择的文件。", "en:Download the selected files."})
+    public static void download(Download download, Request request) throws Exception {
+        ModelBase modelBase = (ModelBase) download;
         AppContext appContext = modelBase.getAppContext();
         ResponseImpl response = (ResponseImpl) request.getResponse();
 
@@ -206,12 +214,12 @@ public class DefaultAction {
             response.error("illegal file name");
             return;
         }
-        File fileBase = downloadFile.files(id);
+        File fileBase = download.file(id);
         File tempBase = new File(appContext.getTempDir(), "download");
 
-        String downloadKey = request.getParameter(DownloadFile.REQUEST_PARAMETER_SERIAL_KEY);
+        String downloadKey = request.getParameter(REQUEST_PARAMETER_SERIAL_KEY);
         if (downloadKey == null || downloadKey.isEmpty()) {
-            String downloadFileNames = request.getParameter(DownloadFile.REQUEST_PARAMETER_FILE_NAMES);
+            String downloadFileNames = request.getParameter(REQUEST_PARAMETER_FILE_NAMES);
             if (downloadFileNames == null) {
                 response.error("empty file name");
                 return;
@@ -244,7 +252,7 @@ public class DefaultAction {
         if (downloadKey == null || downloadKey.isEmpty()) return;
 
         long offset = 0;
-        String downloadOffsetParameter = request.getParameter(DownloadFile.REQUEST_PARAMETER_OFFSET);
+        String downloadOffsetParameter = request.getParameter(REQUEST_PARAMETER_OFFSET);
         if (downloadOffsetParameter != null && !downloadOffsetParameter.isEmpty()) {
             try {
                 offset = Long.parseLong(downloadOffsetParameter);
@@ -298,9 +306,9 @@ public class DefaultAction {
         String byteEncoded = base64Coder.encode(byteRead);
 
         Map<String, String> data = new HashMap<>();
-        data.put(DownloadFile.REQUEST_PARAMETER_SERIAL_KEY, downloadKey);
-        data.put(DownloadFile.REQUEST_PARAMETER_OFFSET, String.valueOf(offset));
-        data.put(DownloadFile.REQUEST_PARAMETER_BYTES, byteEncoded);
+        data.put(REQUEST_PARAMETER_SERIAL_KEY, downloadKey);
+        data.put(REQUEST_PARAMETER_OFFSET, String.valueOf(offset));
+        data.put(REQUEST_PARAMETER_BYTES, byteEncoded);
         response.data(data);
     }
 

@@ -8,7 +8,9 @@ import java.util.function.Function;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
-import qingzhou.dto.I18nService;
+import qingzhou.dto.meta.App;
+import qingzhou.dto.meta.ModelAction;
+import qingzhou.registry.I18nService;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.json.Json;
 import qingzhou.registry.AppStub;
@@ -30,20 +32,20 @@ public class AppInfo extends AbstractMetaHandler {
         this.json = json;
     }
 
-    private final Function<RequestParameters, Object> function = (context) -> {
-        String instanceId = context.getParameter(RequestParameters.INSTANCE_ID);
-        String appCode = context.getParameter(RequestParameters.APP_CODE);
+    private final Function<WebParameters, Object> function = (context) -> {
+        String instanceId = context.getParameter(WebParameters.INSTANCE_ID);
+        String appCode = context.getParameter(WebParameters.APP_CODE);
         if (instanceId == null || appCode == null) return null;
 
         AppStub appStub = registry.getAppStub(instanceId, appCode);
         if (appStub == null) return null;
 
-        qingzhou.dto.meta.annotation.App app = appStub.getAppMeta().getApp();
+        App app = appStub.getAppMeta().getApp();
         String lang = context.getParameter("lang");
 
         Map<String, Object> appMetaInfo = new HashMap<>();
-        appMetaInfo.put(RequestParameters.INSTANCE_ID, instanceId);
-        appMetaInfo.put(RequestParameters.APP_CODE, app.code);
+        appMetaInfo.put(WebParameters.INSTANCE_ID, instanceId);
+        appMetaInfo.put(WebParameters.APP_CODE, app.code);
         appMetaInfo.put("icon", app.icon);
         appMetaInfo.put("name", i18nService.getI18n(app.name, lang));
         appMetaInfo.put("info", i18nService.getI18n(app.info, lang));
@@ -51,14 +53,14 @@ public class AppInfo extends AbstractMetaHandler {
         List<Map<String, Object>> models = new ArrayList<>();
         app.models.forEach(model -> {
             Map<String, Object> modelBasicInfo = new HashMap<>();
-            modelBasicInfo.put(RequestParameters.MODEL_CODE, model.code);
+            modelBasicInfo.put(WebParameters.MODEL_CODE, model.code);
             modelBasicInfo.put("icon", model.icon);
             modelBasicInfo.put("menu", model.menu);
             modelBasicInfo.put("order", model.order + "");
             modelBasicInfo.put("name", i18nService.getI18n(model.name, lang));
 
             List<String> actionCodes = new ArrayList<>();
-            for (qingzhou.dto.meta.annotation.ModelAction action : model.actions) {
+            for (ModelAction action : model.actions) {
                 actionCodes.add(action.code);
             }
             modelBasicInfo.put("actions", actionCodes);
@@ -91,7 +93,7 @@ public class AppInfo extends AbstractMetaHandler {
         return appMetaInfo;
     };
 
-    public Function<RequestParameters, Object> getFunction() {
+    public Function<WebParameters, Object> getFunction() {
         return function;
     }
 }

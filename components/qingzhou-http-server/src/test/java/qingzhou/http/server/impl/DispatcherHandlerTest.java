@@ -40,6 +40,51 @@ public class DispatcherHandlerTest extends HttpServerTestBase {
     }
 
     @Test
+    public void contextPathConfigured_onlyPrefixedRequestsRoutedAndStripped() throws Exception {
+        startServer(Collections.singletonMap("context_path", "/qingzhou"));
+        testServer.server.registerHttpHandler((request, response) ->
+                response.send(request.getPath()).finish(), "/test", true);
+
+        // 未挂前缀与仅前缀相似（非其子路径）的请求都不得进入路由
+        Assert.assertEquals(client.send(client.buildRequest("http://localhost:" + testServer.port + "/test")
+                .method(HttpMethod.GET)).getStatus(), 404);
+        Assert.assertEquals(client.send(client.buildRequest("http://localhost:" + testServer.port + "/qingzhoutest")
+                .method(HttpMethod.GET)).getStatus(), 404);
+
+        // 挂前缀后正常路由，handler 经 HttpRequest 看到的是剥离前缀后的路径
+        Response result = client.send(client.buildRequest("http://localhost:" + testServer.port + "/qingzhou/test")
+                .method(HttpMethod.GET));
+        Assert.assertEquals(result.getStatus(), 200);
+        Assert.assertEquals(new String(result.getBody(), StandardCharsets.UTF_8), "/test");
+    }
+
+    @Test
+    public void nestedContextPath_multiSegment_routedAndStripped() throws Exception {
+        startServer(Collections.singletonMap("context_path", "/api/v1"));
+        Assert.assertEquals(testServer.server.getContextPath(), "/api/v1");
+        testServer.server.registerHttpHandler((request, response) ->
+                response.send(request.getPath()).finish(), "/test", true);
+
+        Response result = client.send(client.buildRequest("http://localhost:" + testServer.port + "/api/v1/test")
+                .method(HttpMethod.GET));
+        Assert.assertEquals(result.getStatus(), 200);
+        Assert.assertEquals(new String(result.getBody(), StandardCharsets.UTF_8), "/test");
+    }
+
+    @Test
+    public void contextPathWithTrailingSlash_normalizedAndRouted() throws Exception {
+        startServer(Collections.singletonMap("context_path", "/api/"));
+        Assert.assertEquals(testServer.server.getContextPath(), "/api");
+        testServer.server.registerHttpHandler((request, response) ->
+                response.send(request.getPath()).finish(), "/test", true);
+
+        Response result = client.send(client.buildRequest("http://localhost:" + testServer.port + "/api/test")
+                .method(HttpMethod.GET));
+        Assert.assertEquals(result.getStatus(), 200);
+        Assert.assertEquals(new String(result.getBody(), StandardCharsets.UTF_8), "/test");
+    }
+
+    @Test
     public void registeredPath_getRequest_handlerInvokedWithResponse() throws Exception {
         startServer();
         testServer.server.registerHttpHandler((request, response) ->
@@ -645,6 +690,81 @@ public class DispatcherHandlerTest extends HttpServerTestBase {
         Assert.assertEquals(countStatusLines(response), 1, "pipelined request must not be served: " + response);
     }
 
+    @Test
+    public void singleSend_response_carriesContentLengthWithoutChunked() throws Exception {
+        startServer();
+        testServer.server.registerHttpHandler((request, response) -> response.send(new byte[1024]), "/clSingle", true);
+
+        String response = lower(rawResponse(testServer.port, "GET /clSingle HTTP/1.1\r\n"
+                + "Host: localhost\r\nConnection: close\r\n\r\n"));
+
+        // 单次 send 已是完整实体，须走定长路径，与 Servlet 容器自动定长行为对齐
+        Assert.assertTrue(response.contains("content-length: 1024"), response);
+        Assert.assertFalse(response.contains("transfer-encoding"), response);
+    }
+
+    @Test
+    public void asyncSend_response_staysChunked() throws Exception {
+        startServer();
+        testServer.server.registerHttpHandler((request, response) -> {
+            response.async();
+            response.send(new byte[32]).finish();
+        }, "/clAsync", true);
+
+        String response = lower(rawResponse(testServer.port, "GET /clAsync HTTP/1.1\r\n"
+                + "Host: localhost\r\nConnection: close\r\n\r\n"));
+
+        // 异步场景总长不可知（SSE 等后续仍可能写入），框架不得替 handler 补定长
+        Assert.assertFalse(response.contains("content-length"), response);
+        Assert.assertTrue(response.contains("transfer-encoding: chunked"), response);
+    }
+
+    @Test
+    public void explicitContentLength_response_keepsHandlerValue() throws Exception {
+        startServer();
+        testServer.server.registerHttpHandler((request, response) ->
+                response.header("Content-Length", "5").send("hello"), "/clExplicit", true);
+
+        String response = lower(rawResponse(testServer.port, "GET /clExplicit HTTP/1.1\r\n"
+                + "Host: localhost\r\nConnection: close\r\n\r\n"));
+
+        Assert.assertTrue(response.contains("content-length: 5"), response);
+        Assert.assertEquals(countOccurrences(response, "content-length:"), 1, response);
+    }
+
+    @Test
+    public void emptyResponse_carriesZeroContentLength() throws Exception {
+        startServer();
+        testServer.server.registerHttpHandler((request, response) -> response.finish(), "/clEmpty", true);
+
+        String response = lower(rawResponse(testServer.port, "GET /clEmpty HTTP/1.1\r\n"
+                + "Host: localhost\r\nConnection: close\r\n\r\n"));
+
+        Assert.assertTrue(response.contains("content-length: 0"), response);
+        Assert.assertFalse(response.contains("transfer-encoding"), response);
+    }
+
+    @Test
+    public void redirect_response_hasSingleContentLength() throws Exception {
+        startServer();
+        testServer.server.registerHttpHandler((request, response) -> response.redirect("/target"), "/clRedirect", true);
+
+        String response = lower(rawResponse(testServer.port, "GET /clRedirect HTTP/1.1\r\n"
+                + "Host: localhost\r\nConnection: close\r\n\r\n"));
+
+        // 显式写长度后 finish 不得再补，否则同一响应出现两个 Content-Length
+        Assert.assertTrue(response.contains("content-length: 0"), response);
+        Assert.assertEquals(countOccurrences(response, "content-length:"), 1, response);
+    }
+
+    private static int countOccurrences(String text, String token) {
+        int count = 0;
+        for (int index = text.indexOf(token); index >= 0; index = text.indexOf(token, index + token.length())) {
+            count++;
+        }
+        return count;
+    }
+
     private static int countStatusLines(String response) {
         int count = 0;
         for (String line : response.split("\n")) {
@@ -698,6 +818,33 @@ public class DispatcherHandlerTest extends HttpServerTestBase {
                 + "Host: localhost\r\n"
                 + "Origin: https://evil.example\r\n"
                 + "Connection: close\r\n\r\n"), 403);
+    }
+
+    @Test
+    public void opaqueOrigin_defaultRoute_returns403() throws Exception {
+        startServer();
+        testServer.server.registerHttpHandler((request, response) -> response.send("ok").finish(), "/write", true);
+
+        // 字面量 Origin: null 来自不透明来源，默认不得按同源放行
+        Assert.assertEquals(statusOfRawRequest(testServer.port, "POST /write HTTP/1.1\r\n"
+                + "Host: localhost\r\n"
+                + "Origin: null\r\n"
+                + "Content-Length: 0\r\n"
+                + "Connection: close\r\n\r\n"), 403);
+    }
+
+    @Test
+    public void opaqueOrigin_explicitlyAllowedRoute_returns200() throws Exception {
+        startServer();
+        testServer.server.registerHttpHandler((request, response) -> response.send("ok").finish(),
+                "/opaque-form", true, true);
+
+        // 仅显式 opt-in 的公开表单端点接受不透明来源
+        Assert.assertEquals(statusOfRawRequest(testServer.port, "POST /opaque-form HTTP/1.1\r\n"
+                + "Host: localhost\r\n"
+                + "Origin: null\r\n"
+                + "Content-Length: 0\r\n"
+                + "Connection: close\r\n\r\n"), 200);
     }
 
     @Test

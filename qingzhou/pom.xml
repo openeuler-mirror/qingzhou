@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0"
-         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
@@ -8,7 +7,6 @@
         <artifactId>platform</artifactId>
         <version>${revision}</version>
     </parent>
-
     <artifactId>qingzhou</artifactId>
 
     <packaging>pom</packaging>
@@ -36,40 +34,6 @@
         <finalName>qingzhou</finalName>
 
         <plugins>
-            <plugin>
-                <artifactId>maven-resources-plugin</artifactId>
-                <executions>
-                    <execution>
-                        <id>copy-frame</id>
-                        <phase>prepare-package</phase>
-                        <goals>
-                            <goal>copy-resources</goal>
-                        </goals>
-                        <configuration>
-                            <outputDirectory>${project.build.directory}/${project.build.finalName}</outputDirectory>
-                            <resources>
-                                <resource>
-                                    <directory>frame</directory>
-                                    <filtering>false</filtering>
-                                    <excludes>
-                                        <exclude>**/*.json</exclude>
-                                        <exclude>**/.empty</exclude>
-                                        <exclude>**/.gitkeep</exclude>
-                                    </excludes>
-                                </resource>
-                                <resource>
-                                    <directory>frame</directory>
-                                    <filtering>true</filtering>
-                                    <includes>
-                                        <include>**/*.json</include>
-                                    </includes>
-                                </resource>
-                            </resources>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-
             <plugin>
                 <artifactId>maven-assembly-plugin</artifactId>
                 <executions>
@@ -121,7 +85,6 @@
                         <configuration>
                             <executable>java</executable>
                             <arguments>
-                                <!--<argument>-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=7777</argument>-->
                                 <argument>-classpath</argument>
                                 <argument>${project.basedir}/target/archive-tmp</argument>
                                 <argument>-DDevMode=${DevMode}</argument>
@@ -169,22 +132,6 @@
             <artifactId>org.apache.felix.log</artifactId>
             <version>1.2.6</version>
         </dependency>
-
-        <!--        <dependency>-->
-        <!--            <groupId>org.apache.felix</groupId>-->
-        <!--            <artifactId>org.apache.felix.gogo.runtime</artifactId>-->
-        <!--            <version>1.1.6</version>-->
-        <!--        </dependency>-->
-        <!--        <dependency>-->
-        <!--            <groupId>org.apache.felix</groupId>-->
-        <!--            <artifactId>org.apache.felix.gogo.shell</artifactId>-->
-        <!--            <version>1.1.4</version>-->
-        <!--        </dependency>-->
-        <!--        <dependency>-->
-        <!--            <groupId>org.apache.felix</groupId>-->
-        <!--            <artifactId>org.apache.felix.gogo.command</artifactId>-->
-        <!--            <version>1.1.2</version>-->
-        <!--        </dependency>-->
 
         <dependency>
             <artifactId>qingzhou-launcher</artifactId>
@@ -258,7 +205,52 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <artifactId>qingzhou-ai-chat</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-ai-mcp</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-ai-memory</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-ai-skill-mcp-connector</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-ai-skill-health-check</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-ai-skill-platform-knowledge</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-ai-skill-registry</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <artifactId>qingzhou-monitor</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-app-nginx</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-monitor-api</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
@@ -308,11 +300,6 @@
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
-        <dependency>
-            <artifactId>qingzhou-auth</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
 
         <dependency>
             <groupId>org.javassist</groupId>
@@ -321,18 +308,13 @@
         </dependency>
 
         <dependency>
-            <artifactId>qingzhou-app-library</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
             <artifactId>qingzhou-app-demo</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>qingzhou-app-oauth2</artifactId>
+            <artifactId>qingzhou-app-oauth</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>

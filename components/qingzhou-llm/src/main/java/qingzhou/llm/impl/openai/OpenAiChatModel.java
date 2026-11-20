@@ -5,10 +5,7 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 import qingzhou.crypto.Crypto;
-import qingzhou.http.client.ClientListener;
-import qingzhou.http.client.HttpClient;
-import qingzhou.http.client.Request;
-import qingzhou.http.client.Response;
+import qingzhou.http.client.*;
 import qingzhou.json.Json;
 import qingzhou.llm.*;
 import qingzhou.llm.impl.ToolCallInfo;
@@ -49,7 +46,7 @@ class OpenAiChatModel implements ChatModel {
                 // 技能匹配是同步的 LLM 调用且期间无其它事件，先告知客户端当前阶段，避免误判卡死
                 chatListener.onSkillMatch();
             }
-            List<Skill> activeSkills = Utils.getActiveSkills(builder.getSkills(), message, builder::newSameConfigBuilder);
+            Collection<Skill> activeSkills = Utils.getActiveSkills(builder.getSkills(), message, builder::newSameConfigBuilder);
             Map<String, Tool> activeTools = Utils.getActiveTools(activeSkills, baseTools);
 
             Map<String, Object> systemMessage = builder.buildSystemMessage(activeSkills);
@@ -58,8 +55,7 @@ class OpenAiChatModel implements ChatModel {
 
             List<Object> messages = new ArrayList<>();
             messages.add(systemMessage);
-            // 多轮对话历史：拼接在 system 与本次 user 消息之间，条数/长度由调用方截断
-            builder.addChatMemory(messages);
+            builder.addChatMemory(messages); // 多轮对话历史：拼接在 system 与本次 user 消息之间，条数/长度由调用方截断
             messages.add(userMessage);
             // RUN_STARTED 已由 HTTP 层在受理请求时发出（见 AiChat），LLM 层不再负责会话生命周期
             doChat(messages, toolDefinitions, chatListener, activeTools, 0);
@@ -88,6 +84,7 @@ class OpenAiChatModel implements ChatModel {
      */
     private void sendWithRetry(List<Object> messages, List<Object> toolDefs, ChatListener chatListener,
                                LlmCallingListener llmCallingListener, int attempt) {
+        LlmMetrics.request(); // 每次实际发送计一次，重发由 retries_total 单列
         try {
             Request request = Utils.newLlmRequest(builder.buildLlmRequest(messages, toolDefs, true), true, builder, httpClient, json, crypto);
             Response response = httpClient.send(request, llmCallingListener);
@@ -95,23 +92,27 @@ class OpenAiChatModel implements ChatModel {
             if (response.getStatus() == 200) return;
 
             if (Utils.isRetryableStatus(response.getStatus()) && attempt < builder.getMaxRetries()) {
+                LlmMetrics.retry();
                 Utils.sleepBackoff(attempt);
                 sendWithRetry(messages, toolDefs, chatListener, llmCallingListener, attempt + 1);
                 return;
             }
+            LlmMetrics.failure(String.valueOf(response.getStatus()));
             chatListener.onError("API error " + response.getStatus() + ": " + Utils.truncate(new String(response.getBody(), StandardCharsets.UTF_8), 200));
         } catch (Exception e) {
             // 网络异常（连接失败/超时等）同样属于瞬时故障，参与指数退避重试
             if (attempt < builder.getMaxRetries()) {
+                LlmMetrics.retry();
                 Utils.sleepBackoff(attempt);
                 sendWithRetry(messages, toolDefs, chatListener, llmCallingListener, attempt + 1);
                 return;
             }
+            LlmMetrics.failure("exception");
             chatListener.onError(Utils.errorMessage(e));
         }
     }
 
-    private class LlmCallingListener implements ClientListener {
+    private class LlmCallingListener implements HttpListener {
         private final List<Object> messages;
         private final List<Object> toolDefs;
         private final ChatListener chatListener;
@@ -189,7 +190,8 @@ class OpenAiChatModel implements ChatModel {
                         }
                         Map<String, Object> dfn = (Map<String, Object>) dtc.get("function");
                         if (dfn != null) {
-                            if (dfn.get("name") != null) {
+                            // 空串须忽略：GLM 系流式会用收尾增量发 {id:null, name:"", arguments:"{}"}，覆盖会抹掉已到的工具名
+                            if (dfn.get("name") != null && !String.valueOf(dfn.get("name")).isEmpty()) {
                                 toolCallInfo.setName(String.valueOf(dfn.get("name")));
                             }
                             if (dfn.get("arguments") != null) {
@@ -208,9 +210,10 @@ class OpenAiChatModel implements ChatModel {
         public void onComplete() {
             try {
                 if (usage != null) {
-                    chatListener.onUsage(
-                            ((Number) usage.getOrDefault("prompt_tokens", 0)).intValue(),
-                            ((Number) usage.getOrDefault("completion_tokens", 0)).intValue(),
+                    int promptTokens = ((Number) usage.getOrDefault("prompt_tokens", 0)).intValue();
+                    int completionTokens = ((Number) usage.getOrDefault("completion_tokens", 0)).intValue();
+                    LlmMetrics.usage(promptTokens, completionTokens);
+                    chatListener.onUsage(promptTokens, completionTokens,
                             ((Number) usage.getOrDefault("total_tokens", 0)).intValue());
                 }
 
@@ -238,6 +241,7 @@ class OpenAiChatModel implements ChatModel {
 
         @Override
         public void onError(Throwable t) {
+            LlmMetrics.streamInterruption(); // 无论是否重发都计入：这是上游流式稳定性的直接信号
             // 流式读取中断（如网络抖动）：若尚未输出任何内容（无正文、无工具调用），静默重发一次
             if (!streamRetried && content.length() == 0 && toolCalls.isEmpty()) {
                 streamRetried = true;
