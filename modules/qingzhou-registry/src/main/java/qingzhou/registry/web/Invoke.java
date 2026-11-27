@@ -115,7 +115,7 @@ public class Invoke implements HttpHandler {
         String[] rest = Arrays.stream(requestPath.substring(PATH_PREFIX.length()).split("/"))
                 .filter(segment -> !segment.isEmpty()).toArray(String[]::new);
 
-        int restMinDepth = 4; // instance/app/model/action/[id]
+        int restMinDepth = 4; // instance/app/model/action（id 为可选的第 5 段，不参与深度约束）
         if (rest.length < restMinDepth)
             return null;
 

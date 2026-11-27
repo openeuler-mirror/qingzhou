@@ -202,6 +202,7 @@ public class ModelActionToolsRegistry {
                 } catch (Exception e) {
                     return DATA + " 须为 JSON 对象字符串，形如 {\"字段编码\":\"值\"}";
                 }
+                if (data == null) return DATA + " 须为 JSON 对象字符串，形如 {\"字段编码\":\"值\"}"; // JSON 字面量 null：解析成功但无可写字段
                 for (Map.Entry<String, Object> entry : data.entrySet()) {
                     request.setParameter(entry.getKey(), stringify(entry.getValue()));
                 }

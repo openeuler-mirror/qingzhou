@@ -23,9 +23,9 @@ final class RequestGates {
     // 方法白名单与 Allow 头共用同一份数据：两处各自维护必然在增删方法时不同步
     private static final HttpMethod[] ALLOWED_METHODS = {HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT,
             HttpMethod.DELETE, HttpMethod.PATCH, HttpMethod.HEAD, HttpMethod.OPTIONS};
-    private static final String ALLOW_HEADER = Arrays.stream(ALLOWED_METHODS)
-            .map(HttpMethod::name)
-            .collect(Collectors.joining(", "));
+    private static final Set<String> ALLOWED_METHOD_NAMES = Collections.unmodifiableSet(
+            Arrays.stream(ALLOWED_METHODS).map(HttpMethod::name).collect(Collectors.toSet()));
+    private static final String ALLOW_HEADER = String.join(", ", ALLOWED_METHOD_NAMES);
     private static final long UNKNOWN_BODY_SIZE = -1; // chunked：长度未知
     private static final long INVALID_BODY_SIZE = -2; // 非法 Content-Length 或与 Transfer-Encoding 并存
     private static final int MAX_DECODE_PASSES = 4; // 路径解码层数上限：超出后交由下方危险编码与规范化兜底
@@ -97,18 +97,12 @@ final class RequestGates {
 
     // TRACE 等非业务方法不应进入任何 handler；PATCH 为 qingzhou-ai 会话接口所需
     private boolean isMethodAllowed(HttpMethod method) {
-        for (HttpMethod allowed : ALLOWED_METHODS) {
-            if (allowed == method) return true;
-        }
-        return false;
+        return ALLOWED_METHOD_NAMES.contains(method.name());
     }
 
     // 供路由注册期校验 HANDLE_METHODS：与全站方法白名单共用同一份数据
     static boolean isSupportedMethod(String method) {
-        for (HttpMethod allowed : ALLOWED_METHODS) {
-            if (allowed.name().equals(method)) return true;
-        }
-        return false;
+        return ALLOWED_METHOD_NAMES.contains(method);
     }
 
     // 403：状态变更请求的来源必须与本站同源；否则同站跨源表单可借自动附加的 Cookie 执行写操作。

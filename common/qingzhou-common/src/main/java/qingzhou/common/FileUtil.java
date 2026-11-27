@@ -3,17 +3,25 @@ package qingzhou.common;
 import java.io.*;
 import java.nio.channels.Channels;
 import java.nio.file.*;
-import java.nio.file.attribute.BasicFileAttributeView;
-import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.*;
 import java.util.*;
 import java.util.function.Consumer;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
-import java.util.zip.ZipOutputStream;
+import java.util.zip.*;
 
 public class FileUtil {
+    public static long sizeOf(File dir) {
+        long total = 0;
+        for (File child : FileUtil.childrenOf(dir)) {
+            total += child.length();
+        }
+        return total;
+    }
+
+    public static File[] childrenOf(File dir) {
+        File[] children = dir.listFiles();
+        return children == null ? new File[0] : children;
+    }
+
     // 确保创建一个文件夹
     public static void mkdirs(File directory) throws IOException {
         if (directory.exists()) {
@@ -38,7 +46,7 @@ public class FileUtil {
         if (srcFile == null || desFile == null || !srcFile.exists() || srcFile.getCanonicalFile().equals(desFile.getCanonicalFile()))
             return;
 
-        File desParent = desFile.getParentFile();
+        File desParent = desFile.getAbsoluteFile().getParentFile(); // 相对路径无父目录时 getParentFile 为 null
         mkdirs(desParent);
 
         if (srcFile.isFile()) {
@@ -60,8 +68,9 @@ public class FileUtil {
         if (from.isDirectory()) {
             copyDirectory(from, to);
         } else {
-            if (!to.getParentFile().exists()) {
-                mkdirs(to.getParentFile());
+            File targetParent = to.getAbsoluteFile().getParentFile(); // 相对路径无父目录时 getParentFile 为 null
+            if (!targetParent.exists()) {
+                mkdirs(targetParent);
             }
             Path source = from.toPath();
             Path target = to.toPath();

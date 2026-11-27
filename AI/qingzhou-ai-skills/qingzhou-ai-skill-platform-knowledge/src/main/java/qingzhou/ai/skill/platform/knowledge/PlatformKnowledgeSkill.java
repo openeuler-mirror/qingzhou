@@ -48,7 +48,8 @@ public class PlatformKnowledgeSkill implements SkillService {
 
     private void initDocs() {
         StringBuilder msg = new StringBuilder();
-        // version 直接拼入路径，须先拒绝穿越序列；instance 缺失或层级不足时用 Path 解析避免 NPE
+        // instance/version 取自受信配置（由 Host 从系统属性注入，非请求输入），此处不做穿越校验；
+        // 若后续改为可配外部输入，须在配置解析处一次性校验 version 为版本号白名单
         Path docsDir = Paths.get(instance).resolve("..").resolve("..")
                 .resolve("lib").resolve("version" + version).resolve("docs").normalize();
         long appendedBytes = 0;

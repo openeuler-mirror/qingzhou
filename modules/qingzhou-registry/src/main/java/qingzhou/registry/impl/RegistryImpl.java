@@ -114,7 +114,10 @@ public class RegistryImpl implements Registry {
             localInstanceInfo = new InstanceInfo() {
                 @Override
                 public List<AppMeta> getAppMetas() {
-                    return localApps.values().stream().map(AppStub::getAppMeta).collect(Collectors.toList());
+                    // synchronizedMap 的集合视图遍历须持锁，否则应用动态上下线时会抛 ConcurrentModificationException
+                    synchronized (localApps) {
+                        return localApps.values().stream().map(AppStub::getAppMeta).collect(Collectors.toList());
+                    }
                 }
             };
             localInstanceInfo.setId(LOCAL_INSTANCE_ID);

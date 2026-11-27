@@ -192,19 +192,13 @@ class SseChatListener implements ChatListener {
         synchronized (sendLock) {
             if (finished) return;
             finished = true;
-            ChatMetrics.streamClosed();
-
-            if (watchdogTask != null) {
-                watchdogTask.cancel(false);
-                watchdogTask = null;
-            }
 
             try {
                 httpResponse.send(toSseText(event));
             } catch (Exception e) {
                 // 客户端已断开或缓冲已满，错误事件发不出去
             } finally {
-                httpResponse.finish(); // 未送达也必须终止响应流，否则订阅方悬挂、连接与线程无法回收
+                finishResponse();
             }
         }
     }
@@ -230,8 +224,22 @@ class SseChatListener implements ChatListener {
                 if (subscription != null) {
                     subscription.cancel(); // 客户端断开：通知模型停止拉取
                 }
+
+                // 与 finish() 同口径收尾
+                finishResponse();
             }
         }
+    }
+
+    private void finishResponse() {
+        ChatMetrics.streamClosed();
+
+        if (watchdogTask != null) {
+            watchdogTask.cancel(false);
+            watchdogTask = null;
+        }
+
+        httpResponse.finish(); // 未送达也必须终止响应流，否则订阅方悬挂、连接与线程无法回收
     }
 
     private String toSseText(SseEvent event) {

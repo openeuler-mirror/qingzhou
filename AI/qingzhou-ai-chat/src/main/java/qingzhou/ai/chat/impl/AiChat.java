@@ -74,7 +74,7 @@ public class AiChat implements HttpHandler, MetricProvider {
     public void deactivate() {
         // 刻意停用即关停共享看门狗：在途会话会失去心跳与首字超时（悬挂到客户端超时），
         // 但不关停会让空闲线程经 Worker→Executor→线程工厂持有旧 bundle 的类加载器，导致 bundle 更新后泄漏
-        SseWatchdog.getExecutorService().shutdownNow();
+        SseWatchdog.shutdown();
     }
 
     @Activate

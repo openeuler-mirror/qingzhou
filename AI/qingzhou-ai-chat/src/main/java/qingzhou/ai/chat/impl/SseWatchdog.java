@@ -1,9 +1,6 @@
 package qingzhou.ai.chat.impl;
 
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 
 class SseWatchdog {
     // 连续静默达到该时长后补发一次心跳
@@ -31,8 +28,18 @@ class SseWatchdog {
         return watchdogExecutor;
     }
 
+    // 停用即关闭并置空：只 shutdown 不置空会让组件重激活后的 watch() 直接抛 RejectedExecutionException
+    static void shutdown() {
+        synchronized (SseWatchdog.class) {
+            if (watchdogExecutor != null) {
+                watchdogExecutor.shutdownNow();
+                watchdogExecutor = null;
+            }
+        }
+    }
+
     static ScheduledFuture<?> watch(SseChatListener sseChatListener) {
-        return SseWatchdog.getExecutorService().scheduleWithFixedDelay(
+        return getExecutorService().scheduleWithFixedDelay(
                 () -> watchdogTick(sseChatListener),
                 SEND_INTERVAL_MS, SEND_INTERVAL_MS, TimeUnit.MILLISECONDS);
     }
@@ -57,13 +64,9 @@ class SseWatchdog {
 
         long idleMs = now - sse.lastEventTime;
         if (idleMs > SEND_INTERVAL_MS) {
-            try { // 心跳：告知前端“服务端还活着、仍在处理”，避免其把缓慢当卡死
-                sse.sendEvent(SseEvent.of(SseEvent.Type.STATUS).stage("working"));
-            } catch (RuntimeException e) {
-                // 周期任务抛出即被 ScheduledExecutor 永久取消（异常由 Future 吞掉），心跳与超时兜底会一并失效，须就地收尾
-                sse.logger.warn("sse push failed, session terminated: " + e.getMessage());
-                sse.finishWithError("SERVER_ERROR", "响应推送失败，已终止本次请求");
-            }
+            // 心跳：告知前端“服务端还活着、仍在处理”，避免其把缓慢当卡死。
+            // sendEvent 内部已捕获全部 Throwable 并自行收尾，此处不再包 try/catch
+            sse.sendEvent(SseEvent.of(SseEvent.Type.STATUS).stage("working"));
         }
     }
 }
