@@ -14,9 +14,9 @@ class WorkerPool {
     private final long queueTimeoutNanos;
 
     WorkerPool(Configs configs) {
-        int threads = (int) configs.between("mcp_worker_threads", 1, 64, 16);
-        int capacity = (int) configs.between("mcp_worker_queue", 1, 10_000, 100);
-        queueTimeoutNanos = TimeUnit.SECONDS.toNanos(configs.between("mcp_queue_timeout_seconds", 1, 600, 60));
+        int threads = (int) configs.between("worker_threads", 1, 64, 16);
+        int capacity = (int) configs.between("worker_queue", 1, 10_000, 100);
+        queueTimeoutNanos = TimeUnit.SECONDS.toNanos(configs.between("queue_timeout_seconds", 1, 600, 60));
 
         AtomicInteger seq = new AtomicInteger();
         executor = new ThreadPoolExecutor(threads, threads, 0L, TimeUnit.MILLISECONDS,

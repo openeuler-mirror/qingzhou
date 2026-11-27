@@ -15,7 +15,7 @@ import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
 
-@Component(configurationPid = "qingzhou-ai", configurationPolicy = ConfigurationPolicy.REQUIRE,
+@Component(configurationPid = "qingzhou-ai-chat", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {
                 HttpHandler.HANDLE_PATH + "=/ai/chat/stream",
                 HttpHandler.HANDLE_PATH_ABSOLUTE + "=true",
@@ -80,7 +80,7 @@ public class AiChat implements HttpHandler, MetricProvider {
     @Activate
     public void init(Map<String, String> config) {
         Configs configs = new Configs(config);
-        maxDocChars = Math.toIntExact(configs.between("chat_max_doc_chars", 1, 1_000_000, 50_000));// 主流 API 梯队：普遍在 100 万 token（1M）左右
+        maxDocChars = Math.toIntExact(configs.between("max_doc_chars", 1, 1_000_000, 50_000));// 主流 API 梯队：普遍在 100 万 token（1M）左右
         historyTotalBudget = configs.atLeast("history_total_budget", 1, 20000);
         historyOutputReserve = configs.atLeast("history_output_reserve", 0, 4000);
     }

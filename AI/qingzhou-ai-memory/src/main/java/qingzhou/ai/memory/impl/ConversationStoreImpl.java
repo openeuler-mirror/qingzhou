@@ -19,7 +19,7 @@ import qingzhou.store.StoreFactory;
  * 占用有界靠三层降级而非直接丢弃：先压缩（保留摘要）→ 再归档（只留标题与摘要）→ 最后才删除。
  * KV 仍是唯一正本，{@link ConversationCatalog} 是纯派生索引，可随时从 KV 重建
  */
-@Component(configurationPid = "qingzhou-ai", configurationPolicy = ConfigurationPolicy.REQUIRE,
+@Component(configurationPid = "qingzhou-ai-memory", configurationPolicy = ConfigurationPolicy.REQUIRE,
         service = {ConversationStoreImpl.class, ConversationStore.class})
 public class ConversationStoreImpl implements ConversationStore {
     @Reference
@@ -42,10 +42,10 @@ public class ConversationStoreImpl implements ConversationStore {
     @Activate
     public void init(Map<String, String> config) {
         limits = new MemoryLimits(config);
-        boolean persistent = config != null && "file".equalsIgnoreCase(config.get("memory_store"));
+        boolean persistent = config != null && "file".equalsIgnoreCase(config.get("store"));
         Store kvStore;
         if (persistent) {
-            String dir = config.get("memory_store_dir");
+            String dir = config.get("store_dir");
             if (dir == null || dir.trim().isEmpty()) dir = "data/ai-conversations";
             kvStore = storeFactory.buildFileStore(Paths.get(config.get("qingzhou.instance"), dir).toFile());
         } else {

@@ -9,7 +9,7 @@ import qingzhou.ai.SkillService;
 import qingzhou.common.Configs;
 import qingzhou.logger.Logger;
 
-@Component(configurationPid = "qingzhou-ai", configurationPolicy = ConfigurationPolicy.REQUIRE,
+@Component(configurationPid = "qingzhou-ai-skill-platform-knowledge", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {
                 SkillService.SKILL_NAME + "=平台知识",
                 SkillService.SKILL_DESCRIPTION + "=当用户意图涉及轻舟平台的理解与使用时，激活本技能。适用场景包括但不限于：" +
@@ -28,7 +28,7 @@ public class PlatformKnowledgeSkill implements SkillService {
     @Activate
     public void init(Map<String, String> config) {
         Configs configs = new Configs(config);
-        maxTotalDocBytes = configs.between("knowledge_doc_max_bytes", 1, 10 * 1024 * 1024, 1024 * 1024);
+        maxTotalDocBytes = configs.between("doc_max_bytes", 1, 10 * 1024 * 1024, 1024 * 1024);
         instance = configs.get("qingzhou.instance");
         version = configs.get("qingzhou.version");
     }

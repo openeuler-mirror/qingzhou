@@ -24,7 +24,7 @@ import qingzhou.monitor.api.MetricProvider;
  * MCP over Streamable HTTP（POST /mcp）：OSGi 生命周期、工具注册与异步响应收尾。
  * 协议收发见 {@link JsonRpc}，方法语义见 {@link McpMethods}，执行线程见 {@link WorkerPool}。
  */
-@Component(configurationPid = "qingzhou-ai", configurationPolicy = ConfigurationPolicy.REQUIRE,
+@Component(configurationPid = "qingzhou-ai-mcp", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {
                 HttpHandler.HANDLE_PATH + "=/ai/mcp",
                 HttpHandler.HANDLE_PATH_ABSOLUTE + "=true",

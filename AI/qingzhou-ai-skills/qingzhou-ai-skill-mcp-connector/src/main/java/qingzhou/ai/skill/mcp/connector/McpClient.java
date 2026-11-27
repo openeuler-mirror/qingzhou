@@ -11,7 +11,6 @@ import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 
 final class McpClient {
-    static final int READ_TIMEOUT = 60_000;
     private static final String FALLBACK_VERSION = "2025-03-26";
     private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
     private static final String SESSION_HEADER = "Mcp-Session-Id";
@@ -24,17 +23,19 @@ final class McpClient {
     private final Json json;
     private final Logger logger;
     private final String qzVersion;
+    private final int readTimeoutMs;
 
     private final AtomicLong requestIds = new AtomicLong();
     private volatile String protocolVersion; // 非 null 即已完成 initialize
     private volatile String sessionId;
 
-    McpClient(McpConfig config, HttpClient httpClient, Json json, Logger logger, String qzVersion) {
+    McpClient(McpConfig config, HttpClient httpClient, Json json, Logger logger, String qzVersion, int readTimeoutMs) {
         this.config = config;
         this.httpClient = httpClient;
         this.json = json;
         this.logger = logger;
         this.qzVersion = qzVersion;
+        this.readTimeoutMs = readTimeoutMs;
     }
 
     List<Map<String, Object>> listTools() throws Exception {
@@ -137,7 +138,8 @@ final class McpClient {
 
     private Map<String, Object> request(String method, Map<String, Object> params) throws Exception {
         long id = requestIds.incrementAndGet();
-        McpResponse mcpResponse = new McpResponse(json, config, id);
+        // 等待上限略长于读超时：读超时先触发由 HttpListener 报错收口，此处只兜住彻底无响应的场景
+        McpResponse mcpResponse = new McpResponse(json, config, id, readTimeoutMs + 5_000);
         Response response = send(method, params, id, mcpResponse);
         try {
             int status = response.getStatus();
@@ -165,7 +167,7 @@ final class McpClient {
                 .method(HttpMethod.POST)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream")
-                .readTimeout(READ_TIMEOUT)
+                .readTimeout(readTimeoutMs)
                 .trustAllCertificates() // 受控内网降级：需 allow_ssl_trust_all=true
                 .maxBodySize(MAX_RESPONSE_BYTES);
         config.headers.forEach(request::header);

@@ -28,11 +28,11 @@ final class MemoryLimits {
         Configs configs = new Configs(config);
         // Configs 在解析时同步做下界与取值范围校验，激活期 fail-fast：
         // 非法容量若放行到运行期，会表现为静默降级或死循环（如负 hard 值令 remove(0) 持续执行）
-        maxBytes = configs.atLeast("memory_max_bytes", 1, 209715200L);
-        maxConversations = configs.atLeast("memory_max_conversations", 1, 1000);
-        maxPerUser = configs.atLeast("memory_max_conversations_per_user", 1, 50);
-        maxAnonymous = configs.atLeast("memory_max_conversations_anonymous", 1, 20);
-        maxArchived = configs.atLeast("memory_max_archived", 1, 2000);
+        maxBytes = configs.atLeast("max_bytes", 1, 209715200L);
+        maxConversations = configs.atLeast("max_conversations", 1, 1000);
+        maxPerUser = configs.atLeast("max_conversations_per_user", 1, 50);
+        maxAnonymous = configs.atLeast("max_conversations_anonymous", 1, 20);
+        maxArchived = configs.atLeast("max_archived", 1, 2000);
         messageMaxChars = configs.atLeast("message_max_chars", 1, 8000);
         summaryMaxChars = configs.atLeast("summary_max_chars", 1, 2000);
         titleMaxChars = Math.toIntExact(configs.between("conversation_title_max_chars", 1L, 1000L, 200L));

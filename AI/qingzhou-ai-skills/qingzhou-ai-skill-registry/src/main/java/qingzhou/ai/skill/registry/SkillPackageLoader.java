@@ -15,7 +15,7 @@ import qingzhou.logger.Logger;
 /**
  * 按 conf/skills 下的技能包动态注册技能：投放 zip 即可上线
  */
-@Component(configurationPid = "qingzhou-ai", configurationPolicy = ConfigurationPolicy.REQUIRE,
+@Component(configurationPid = "qingzhou-ai-skill-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         immediate = true)
 public class SkillPackageLoader {
     @Reference
@@ -26,7 +26,7 @@ public class SkillPackageLoader {
     @Activate
     public void init(ComponentContext context, Map<String, String> config) throws IOException {
         Configs configs = new Configs(config);
-        int maxBytes = (int) configs.between("skill_doc_max_bytes", 1024, 1024 * 1024, 96 * 1024);
+        int maxBytes = (int) configs.between("doc_max_bytes", 1024, 1024 * 1024, 96 * 1024);
         Path skillsDir = Paths.get(configs.notBlank("qingzhou.instance"), "conf", "skills");
         if (!Files.isDirectory(skillsDir)) {
             logger.info("no skill packages: " + skillsDir);
