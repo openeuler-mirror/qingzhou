@@ -134,6 +134,11 @@ qingzhou-ai.chat_max_doc_chars=单次对话可携带的文档内容字符上限�
 qingzhou-ai.knowledge_doc_max_bytes=知识库单实例文档总字节上限，默认 1048576（1MB），范围 1~10485760
 qingzhou-ai.skill_doc_max_bytes=技能包 SKILL.md 的字节上限，超出则跳过该技能包，默认 98304（96KB），范围 1024~1048576
 
+# ai-agent
+qingzhou-ai-agent.worker_threads=Agent 任务执行线程数，即同时执行的任务数上限，默认 4
+qingzhou-ai-agent.worker_queue=Agent 任务等待队列容量，默认 64，池满时任务置为失败
+qingzhou-ai-agent.task_timeout_seconds=Agent 单任务最长执行时间，单位秒，默认 600，超时置为失败
+
 # config
 qingzhou-config.remote.enabled=是否启用远程配置中心，启用后远程配置覆盖同名本地配置
 qingzhou-config.remote.type=远程配置中心类型，目前仅支持 etcd
