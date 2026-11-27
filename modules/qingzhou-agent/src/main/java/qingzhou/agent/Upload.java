@@ -1,6 +1,8 @@
 package qingzhou.agent;
 
-import java.io.*;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.*;
@@ -9,7 +11,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-import org.osgi.service.component.annotations.*;
+import org.osgi.service.component.annotations.Activate;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Reference;
 import qingzhou.common.ExpiredFileCleaner;
 import qingzhou.common.FileUtil;
 import qingzhou.http.server.HttpHandler;
@@ -113,7 +118,6 @@ public class Upload extends AbstractAgentHandler implements MetricProvider {
 
     @Override
     protected String doProcess(byte[] requestData, HttpRequest httpRequest) throws Throwable {
-        // 参数合法性检查
         long offset = Long.parseLong(fileOffset(httpRequest));
         String uploadId = fileKey(httpRequest);
         File dir = uploadId.isEmpty() ? null : uploadDir(uploadId);
@@ -136,10 +140,13 @@ public class Upload extends AbstractAgentHandler implements MetricProvider {
         // 配额预留：目录数/单文件/聚合总量原子判超限，失败即回退并删目录；句柄在写入失败时经 try-with-resources 自动回退
         try (QuotaReservation reservation = reserveQuota(requestData.length, offset, newUpload, dir)) {
             // 分片追加：O_APPEND 下每次写入对文件偏移原子，同键并发分片不会互相覆盖；创建即收紧为 0600
-            try (OutputStream out = FileUtil.newOwnerOnlyFile(
-                    Objects.requireNonNull(data).toPath(),
-                    StandardOpenOption.APPEND)) {
+            try (OutputStream out = FileUtil.newOwnerOnlyFile(data.toPath(), StandardOpenOption.APPEND)) {
                 out.write(requestData);
+            } catch (IOException e) { // 部分写成功后抛错会令该键永久 out_of_order：整键作废，客户端重传。
+                // 既有上传须连同先前分片一并释放，先 commit 阻断自动回退，再由 release 完整扣减，避免只回退本次增量导致配额虚高
+                reservation.commit();
+                release(dir);
+                throw e;
             }
             reservation.commit();
         }
@@ -188,7 +195,8 @@ public class Upload extends AbstractAgentHandler implements MetricProvider {
     // 目录配额计数扣减：删除前调用，按预留字节扣减（文件可能已被业务 move 走，sizeOf 会少算）
     private void deductQuota(File dir) {
         Long reserved = reservedBytes.remove(dir.getName());
-        pendingBytes.addAndGet(-(reserved == null ? 0 : reserved));
+        if (reserved == null) return; // 未在预留表中的目录不计入配额
+        pendingBytes.addAndGet(-reserved);
         pendingDirs.decrementAndGet();
     }
 
