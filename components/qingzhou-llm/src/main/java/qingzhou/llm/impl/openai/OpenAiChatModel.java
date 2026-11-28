@@ -5,7 +5,10 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 import qingzhou.crypto.Crypto;
-import qingzhou.http.client.*;
+import qingzhou.http.client.HttpClient;
+import qingzhou.http.client.HttpListener;
+import qingzhou.http.client.Request;
+import qingzhou.http.client.Response;
 import qingzhou.json.Json;
 import qingzhou.llm.*;
 import qingzhou.llm.impl.ToolCallInfo;
@@ -29,8 +32,8 @@ class OpenAiChatModel implements ChatModel {
         this.crypto = crypto;
         this.syncSender = new SyncSender(builder, httpClient, json, crypto);
 
-        if (builder.getTools() != null) {
-            builder.getTools().forEach(tool -> baseTools.put(tool.name(), tool));
+        if (builder.tools != null) {
+            builder.tools.forEach(tool -> baseTools.put(tool.name(), tool));
         }
     }
 
@@ -42,11 +45,11 @@ class OpenAiChatModel implements ChatModel {
     @Override
     public void chat(String message, ChatListener chatListener, Attachment... attachment) {
         try {
-            if (builder.getSkills() != null && !builder.getSkills().isEmpty()) {
+            if (builder.skills != null && !builder.skills.isEmpty()) {
                 // 技能匹配是同步的 LLM 调用且期间无其它事件，先告知客户端当前阶段，避免误判卡死
                 chatListener.onSkillMatch();
             }
-            Collection<Skill> activeSkills = Utils.getActiveSkills(builder.getSkills(), message, builder::newSameConfigBuilder);
+            Collection<Skill> activeSkills = Utils.getActiveSkills(builder.skills, message, builder::newSameConfigBuilder);
             Map<String, Tool> activeTools = Utils.getActiveTools(activeSkills, baseTools);
 
             Map<String, Object> systemMessage = builder.buildSystemMessage(activeSkills);
@@ -69,7 +72,7 @@ class OpenAiChatModel implements ChatModel {
      * 请求返回 200 后本方法立即返回，流式读取与后续回调（onBody/onComplete/onError）在后台线程进行。
      */
     private void doChat(List<Object> messages, List<Object> toolDefs, ChatListener chatListener, Map<String, Tool> tools, int toolIteration) {
-        if (toolIteration >= builder.getMaxToolIterations()) { // 达到工具调用上限：明确告知调用方，避免静默终止
+        if (toolIteration >= builder.llmOptions.maxToolIterations) { // 达到工具调用上限：明确告知调用方，避免静默终止
             Utils.println("Tool iterations have reached the limit: " + toolIteration);
             messages.add(builder.buildUserMessageForMaxToolIterations());
             toolDefs = null; // 工具调用到最大轮次后，也需要无工具再请求一次，强制要求给出最后结论
@@ -91,7 +94,7 @@ class OpenAiChatModel implements ChatModel {
             chatListener.onSubscribe(response::cancel);
             if (response.getStatus() == 200) return;
 
-            if (Utils.isRetryableStatus(response.getStatus()) && attempt < builder.getMaxRetries()) {
+            if (Utils.isRetryableStatus(response.getStatus()) && attempt < builder.llmOptions.maxRetries) {
                 LlmMetrics.retry();
                 Utils.sleepBackoff(attempt);
                 sendWithRetry(messages, toolDefs, chatListener, llmCallingListener, attempt + 1);
@@ -104,7 +107,7 @@ class OpenAiChatModel implements ChatModel {
             chatListener.onError("模型服务返回错误（HTTP " + response.getStatus() + "）");
         } catch (Exception e) {
             // 网络异常（连接失败/超时等）同样属于瞬时故障，参与指数退避重试
-            if (attempt < builder.getMaxRetries()) {
+            if (attempt < builder.llmOptions.maxRetries) {
                 LlmMetrics.retry();
                 Utils.sleepBackoff(attempt);
                 sendWithRetry(messages, toolDefs, chatListener, llmCallingListener, attempt + 1);
@@ -232,7 +235,7 @@ class OpenAiChatModel implements ChatModel {
                     chatListener.onReasoningPause();
                     for (ToolCallInfo toolCallInfo : toolCalls.values()) {
                         chatListener.onToolCall(toolCallInfo.getId(), toolCallInfo.getName(), toolCallInfo.getArguments());
-                        messages.add(builder.buildToolMessage(toolCallInfo.getId(), Utils.invokeTool(toolCallInfo, tools, json, builder.getInterceptor())));
+                        messages.add(builder.buildToolMessage(toolCallInfo.getId(), Utils.invokeTool(toolCallInfo, tools, json, builder.interceptor)));
                     }
 
                     doChat(messages, toolDefs, chatListener, tools, toolIteration + 1);

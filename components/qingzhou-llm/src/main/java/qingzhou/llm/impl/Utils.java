@@ -112,14 +112,14 @@ public class Utils {
     }
 
     public static Request newLlmRequest(Map<String, Object> llmRequest, boolean stream, ChatModelBuilderBase builder, HttpClient httpClient, Json json, Crypto crypto) throws Exception {
-        Request request = httpClient.buildRequest(builder.getBaseUrl())
+        Request request = httpClient.buildRequest(builder.baseUrl)
                 .method(HttpMethod.POST) // 带 JSON 正文的模型接口必须显式 POST，否则会被当作无方法请求而拒绝
                 .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + crypto.getGlobalCipher().tryDecrypt(builder.getApiKey(), "qingzhou-llm.api_key"))
+                .header("Authorization", "Bearer " + crypto.getGlobalCipher().tryDecrypt(builder.apiKey, "qingzhou-llm.api_key"))
                 .header("Accept", stream ? "text/event-stream" : "application/json");
         request.body(json.toJson(llmRequest).getBytes(StandardCharsets.UTF_8));
-        request.connectTimeout(builder.getConnectTimeout());
-        request.readTimeout(builder.getReadTimeout());
+        request.connectTimeout(builder.llmOptions.connectTimeout);
+        request.readTimeout(builder.llmOptions.readTimeout);
         return request;
     }
 

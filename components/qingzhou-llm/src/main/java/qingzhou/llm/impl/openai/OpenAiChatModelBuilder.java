@@ -40,7 +40,10 @@ public class OpenAiChatModelBuilder extends ChatModelBuilderBase implements Open
      * 同配置新 builder：技能匹配须用无技能的独立实例，避免共享技能配置导致匹配递归
      */
     OpenAiChatModelBuilder newSameConfigBuilder() {
-        return new OpenAiChatModelBuilder(getBaseUrl(), getApiKey(), getModel(), httpClient, json, crypto);
+        OpenAiChatModelBuilder builder = new OpenAiChatModelBuilder(baseUrl, apiKey, model, httpClient, json, crypto);
+        // 复用参数清单写入新实例自身的 options：派生实例与源各自独立，互不影响
+        llmOptions.applyTo(builder);
+        return builder;
     }
 
     @Override
@@ -89,7 +92,7 @@ public class OpenAiChatModelBuilder extends ChatModelBuilderBase implements Open
     }
 
     void addChatMemory(List<Object> messages) {
-        ChatMemory chatMemory = getChatMemory();
+        ChatMemory chatMemory = this.chatMemory;
         if (chatMemory == null) return;
         List<ChatMemory.Message> messageList = chatMemory.getMessageList();
         if (messageList == null) return;
@@ -118,11 +121,14 @@ public class OpenAiChatModelBuilder extends ChatModelBuilderBase implements Open
 
     Map<String, Object> buildLlmRequest(List<Object> messages, List<Object> toolDefs, boolean stream) {
         Map<String, Object> req = new HashMap<>();
-        req.put("model", getModel());
+        req.put("model", model);
         req.put("messages", messages);
         req.put("stream", stream);
         if (effort != null) {
             req.put("reasoning_effort", effort.name());
+        }
+        if (llmOptions.maxTokens > 0) {
+            req.put("max_tokens", llmOptions.maxTokens);
         }
         if (format != null) {
             Map<String, String> responseFormat = new HashMap<>();
@@ -250,26 +256,26 @@ public class OpenAiChatModelBuilder extends ChatModelBuilderBase implements Open
     private void appendSection(StringBuilder sysMsg, String header, String content) {
         if (content == null || content.isEmpty()) return;
         if (sysMsg.length() > 0) sysMsg.append("\n\n");
-        sysMsg.append(header).append("\n").append(Utils.truncate(content, getMaxDocChars()));
+        sysMsg.append(header).append("\n").append(Utils.truncate(content, llmOptions.maxDocChars));
     }
 
     Map<String, Object> buildToolMessage(String toolId, String toolResult) {
         Map<String, Object> toolResultMsg = new HashMap<>();
         toolResultMsg.put("role", "tool");
         toolResultMsg.put("tool_call_id", toolId);
-        toolResultMsg.put("content", Utils.truncate(toolResult, getMaxToolResultChars()));
+        toolResultMsg.put("content", Utils.truncate(toolResult, llmOptions.maxToolResultChars));
         return toolResultMsg;
     }
 
     Map<String, Object> buildSystemMessage(Collection<Skill> activeSkills) {
-        StringBuilder sysMsg = new StringBuilder(getSystemPrompt() != null ? getSystemPrompt() : "");
+        StringBuilder sysMsg = new StringBuilder(systemPrompt != null ? systemPrompt : "");
 
         for (Skill skill : activeSkills) {
             appendSection(sysMsg, "[技能：" + skill.name() + "]", skill.instruction());
         }
 
-        if (getDocs() != null) {
-            for (String doc : getDocs()) {
+        if (docs != null) {
+            for (String doc : docs) {
                 appendSection(sysMsg, "[参考文档]", doc);
             }
         }

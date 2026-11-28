@@ -107,6 +107,13 @@ qingzhou-llm.base_url=兼容 OpenAI 的对话补全接口完整地址，启用�
 qingzhou-llm.api_key=调用大模型接口的密钥，支持填写加密后的密文，启用大模型时必填
 qingzhou-llm.model=请求中使用的模型名称，启用大模型时必填
 qingzhou-llm.allow_insecure_http=是否允许非回环地址以明文 HTTP 调用大模型接口，默认 false；开启后 api_key 会在网络上明文传输
+qingzhou-llm.max_tokens=单次补全的输出 token 上限，0 表示不限制，默认 0
+qingzhou-llm.max_tool_iterations=单次对话内工具调用轮次上限，默认 50
+qingzhou-llm.max_retries=大模型调用失败时的最大重试次数，默认 4
+qingzhou-llm.max_tool_result_chars=单条工具结果进入上下文的字符上限，超出截断，默认 2000
+qingzhou-llm.max_doc_chars=单篇技能描述或参考文档注入系统提示的字符上限，超出截断，默认 6000；与 qingzhou-ai-chat.max_doc_chars（单次对话文档总量）含义不同
+qingzhou-llm.connect_timeout_seconds=连接大模型接口的超时秒数，默认 60
+qingzhou-llm.read_timeout_seconds=读取大模型响应的超时秒数，默认 600
 
 # ai-chat
 qingzhou-ai-chat.max_doc_chars=单次对话可携带的文档内容字符上限，超出截断，默认 50000，范围 1~1000000

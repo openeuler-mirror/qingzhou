@@ -1,11 +1,17 @@
 package qingzhou.ai.agent.impl;
 
 import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 
-import org.osgi.service.component.annotations.*;
-import qingzhou.ai.agent.*;
-import qingzhou.http.server.*;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Reference;
+import qingzhou.ai.agent.AgentService;
+import qingzhou.ai.agent.AgentTask;
+import qingzhou.http.server.HttpHandler;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 
@@ -46,10 +52,13 @@ public class AgentEndpoint implements HttpHandler {
             write(httpResponse, 404, error("task not found"));
             return;
         }
+
         if ("DELETE".equals(method) && !agentService.cancel(task.getId())) {
             write(httpResponse, 409, error("task is already " + task.getStatus().name().toLowerCase()));
             return;
         }
+
+        // GET 返回任务状态
         write(httpResponse, 200, task);
     }
 

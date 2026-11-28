@@ -32,7 +32,7 @@ class SyncSender {
 
     String chat(Map<String, Tool> baseTools, String message, Attachment... attachment) {
         try {
-            Collection<Skill> activeSkills = Utils.getActiveSkills(builder.getSkills(), message, builder::newSameConfigBuilder);
+            Collection<Skill> activeSkills = Utils.getActiveSkills(builder.skills, message, builder::newSameConfigBuilder);
             Map<String, Tool> activeTools = Utils.getActiveTools(activeSkills, baseTools);
 
             List<Object> messages = new ArrayList<>();
@@ -42,7 +42,7 @@ class SyncSender {
             messages.add(builder.buildUserMessage(message, attachment));
             List<Object> toolDefs = builder.buildToolDefinitions(activeTools.values());
 
-            for (int i = 0; i < builder.getMaxToolIterations(); i++) {
+            for (int i = 0; i < builder.llmOptions.maxToolIterations; i++) {
                 Response response = sendSync(messages, toolDefs, 0);
                 Map<String, Object> msg = requireResponseMessage(response);
 
@@ -53,10 +53,10 @@ class SyncSender {
                 }
                 messages.add(msg);
                 for (ToolCallInfo toolCall : toolCalls) {
-                    messages.add(builder.buildToolMessage(toolCall.getId(), Utils.invokeTool(toolCall, activeTools, json, builder.getInterceptor())));
+                    messages.add(builder.buildToolMessage(toolCall.getId(), Utils.invokeTool(toolCall, activeTools, json, builder.interceptor)));
                 }
             }
-            Utils.println("Tool iterations have reached the limit: " + builder.getMaxToolIterations());
+            Utils.println("Tool iterations have reached the limit: " + builder.llmOptions.maxToolIterations);
             messages.add(builder.buildUserMessageForMaxToolIterations());
             Response response = sendSync(messages, null, 0); // 工具调用到最大轮次后，也需要无工具再请求一次，强制要求给出最后结论
             Map<String, Object> msg = requireResponseMessage(response);
@@ -76,7 +76,7 @@ class SyncSender {
             Request request = Utils.newLlmRequest(builder.buildLlmRequest(messages, toolDefs, false), false, builder, httpClient, json, crypto);
             response = httpClient.send(request);
         } catch (Exception e) {
-            if (attempt < builder.getMaxRetries()) {
+            if (attempt < builder.llmOptions.maxRetries) {
                 LlmMetrics.retry();
                 Utils.sleepBackoff(attempt);
                 return sendSync(messages, toolDefs, attempt + 1);
@@ -86,7 +86,7 @@ class SyncSender {
         int status = response.getStatus();
         if (status != 200) {
             // 同步响应体已读完并关闭流，连接可直接复用，无需 cancel（cancel 仅用于中止流式响应）
-            if (Utils.isRetryableStatus(status) && attempt < builder.getMaxRetries()) {
+            if (Utils.isRetryableStatus(status) && attempt < builder.llmOptions.maxRetries) {
                 LlmMetrics.retry();
                 Utils.sleepBackoff(attempt);
                 return sendSync(messages, toolDefs, attempt + 1);
