@@ -132,17 +132,22 @@ public class Heartbeat implements MetricProvider {
     // 回切探测只能用完整注册报文（含 instanceSecret）：各中心同属一个信任域是自动回切的前提
     private void send() {
         boolean canRenew = registered;
+        boolean rejected = false;
         for (String url : registerUrls) {
-            if (sendTo(url, canRenew && url.equals(activeUrl))) {
+            SendResult result = sendTo(url, canRenew && url.equals(activeUrl));
+            if (result == SendResult.REGISTERED) {
                 activeUrl = url;
                 registered = true;
                 return;
             }
+            if (result == SendResult.REJECTED) rejected = true;
         }
-        registered = false;
+        // 网络失败不改写 registered：保持续期，避免每次超时都换取新 instanceId 而制造新旧 id 并存的 AAD 失配窗口；
+        // 只有中心明确拒绝（实例已被超时剔除）才退化为完整注册
+        if (rejected) registered = false;
     }
 
-    private boolean sendTo(String url, boolean canRenew) {
+    private SendResult sendTo(String url, boolean canRenew) {
         try {
             Payload payload = getPayload(canRenew);
             String requestUrl = url + "?"
@@ -159,7 +164,7 @@ public class Heartbeat implements MetricProvider {
 
             if (response.getStatus() == 304) {
                 renewed.incrementAndGet();
-                return true;
+                return SendResult.REGISTERED;
             }
 
             // 200 只对应新实例登记（续期成功恒为 304）：最小心跳在实例已失效时会被解密拒绝回 400，
@@ -167,7 +172,7 @@ public class Heartbeat implements MetricProvider {
             if (response.getStatus() != 200) {
                 errorResponses.incrementAndGet();
                 logger.error("response code error [ " + response.getStatus() + " ] : " + url);
-                return false;
+                return SendResult.REJECTED;
             }
 
             InstanceInfo cachedInstance = agentInstanceManager.getCachedInstance();
@@ -176,16 +181,23 @@ public class Heartbeat implements MetricProvider {
             cachedInstance.setId(new String(registeredInstanceId, StandardCharsets.UTF_8));
             registeredCount.incrementAndGet();
             logger.info(cachedInstance.getAppMetas().size() + " apps registered");
-            return true;
+            return SendResult.REGISTERED;
         } catch (ConnectException e) {
             connectFailures.incrementAndGet();
             logger.error("failed to connect to the URL: " + url + ", msg: " + e.getMessage());
-            return false;
+            return SendResult.UNREACHABLE;
         } catch (Exception e) {
             networkFailures.incrementAndGet();
             logger.error(e.getMessage(), e);
-            return false;
+            return SendResult.UNREACHABLE;
         }
+    }
+
+    // 注册结果三态：网络不可达不等于实例失效，二者对 registered 的影响不同
+    private enum SendResult {
+        REGISTERED,
+        REJECTED,
+        UNREACHABLE
     }
 
     private String encode(String value) throws UnsupportedEncodingException {
