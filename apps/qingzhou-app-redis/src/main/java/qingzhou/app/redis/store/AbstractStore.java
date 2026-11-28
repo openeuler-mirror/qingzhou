@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedDeque;
@@ -49,12 +48,6 @@ abstract class AbstractStore<T extends StoreEntry> {
             }
         }
         return null;
-    }
-
-    protected List<T> getAllReversed() {
-        List<T> list = new ArrayList<>(entries);
-        Collections.reverse(list);
-        return list;
     }
 
     static <T> List<T> paginate(List<T> list, int pageNum, int pageSize) {
@@ -123,10 +116,6 @@ abstract class AbstractStore<T extends StoreEntry> {
 
     protected <S> S loadSnapshot(Class<S> snapshotClass) {
         return snapshotFile.load(snapshotClass);
-    }
-
-    public Deque<T> getEntries() {
-        return entries;
     }
 
     protected abstract int getMaxSize();

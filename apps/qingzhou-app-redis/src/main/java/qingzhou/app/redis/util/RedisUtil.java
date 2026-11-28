@@ -200,13 +200,6 @@ public class RedisUtil {
         return "cluster".equals(mode);
     }
 
-    public String getMode() {
-        return mode;
-    }
-
-
-
-
     public String getRedisVersion() {
         return redisVersion != null ? redisVersion : "unknown";
     }

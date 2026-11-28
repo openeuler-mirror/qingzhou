@@ -23,26 +23,9 @@ public class RedisModelBase extends ModelBase {
         data.put("hitRate", info.getOrDefault("hit_rate", "0"));
     }
 
-    protected boolean isProduction() {
-        String envType = RedisApp.getCurrentEnvType();
-        return "production".equals(envType);
-    }
-
-    protected boolean isTest() {
-        String envType = RedisApp.getCurrentEnvType();
-        return "test".equals(envType);
-    }
-
     protected String getCurrentEnvType() {
         return RedisApp.getCurrentEnvType();
     }
-
-
-
-
-
-
-
 
     protected boolean checkWriteAllowed(Request request) {
         String envType = getCurrentEnvType();
@@ -65,13 +48,6 @@ public class RedisModelBase extends ModelBase {
         return false;
     }
 
-
-
-
-
-
-
-
     protected boolean checkDangerousAllowed(Request request) {
         String envType = getCurrentEnvType();
         if (envType == null || "development".equals(envType)) {
@@ -93,26 +69,12 @@ public class RedisModelBase extends ModelBase {
         return false;
     }
 
-
-
-
-
-
-
-
     protected void checkWriteAllowed() throws Exception {
         String envType = getCurrentEnvType();
         if ("production".equals(envType) || "test".equals(envType)) {
             throw new Exception("当前环境下禁止此写操作");
         }
     }
-
-
-
-
-
-
-
 
     protected void checkDangerousAllowed() throws Exception {
         String envType = getCurrentEnvType();
