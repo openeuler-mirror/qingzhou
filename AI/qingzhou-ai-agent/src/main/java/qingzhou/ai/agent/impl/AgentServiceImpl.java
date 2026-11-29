@@ -9,7 +9,6 @@ import org.osgi.service.component.annotations.*;
 import qingzhou.ai.agent.AgentService;
 import qingzhou.ai.agent.AgentTask;
 import qingzhou.common.Configs;
-import qingzhou.llm.ChatListener;
 import qingzhou.llm.ChatModelFactory;
 import qingzhou.logger.Logger;
 
@@ -17,6 +16,7 @@ import qingzhou.logger.Logger;
  * Agent 编排：任务受理、线程池准入、调用模型并推进任务状态。
  * <p>
  * 线程池用于限制并发在途的模型调用：worker 线程须持有到本轮结束，否则准入失效。
+ * 等待期间的收敛与撤销由 {@link AgentRun} 负责。
  */
 @Component(configurationPid = "qingzhou-ai-agent", configurationPolicy = ConfigurationPolicy.REQUIRE,
         service = {AgentService.class, AgentServiceImpl.class}) // 任务表与线程池只属本类，指标出口须按实现类引用
@@ -34,7 +34,7 @@ public class AgentServiceImpl implements AgentService {
     // 任务含回答全文，按条数封顶并淘汰最早创建的一条，防止长期运行堆膨胀
     private static final int CAPACITY = 200;
 
-    private final Map<String, AgentTaskImpl> tasks = new ConcurrentHashMap<>();
+    private final Map<String, AgentRun> runs = new ConcurrentHashMap<>();
 
     @Reference
     private Logger logger;
@@ -73,11 +73,12 @@ public class AgentServiceImpl implements AgentService {
     @Override
     public String submit(String goal) {
         AgentTaskImpl task = new AgentTaskImpl(UUID.randomUUID().toString(), goal);
-        tasks.put(task.getId(), task);
+        AgentRun agentRun = new AgentRun(task);
+        runs.put(task.getId(), agentRun);
         evict();
         AgentTaskMetrics.submitted();
         try {
-            workers.execute(() -> run(task));
+            workers.execute(() -> run(agentRun));
         } catch (RejectedExecutionException e) { // 边界：外部提交速率可超过线程池容量
             AgentTaskMetrics.failure("rejected");
             task.fail("agent is busy, task rejected");
@@ -87,63 +88,48 @@ public class AgentServiceImpl implements AgentService {
 
     @Override
     public AgentTask get(String taskId) {
-        return taskId == null ? null : tasks.get(taskId);
+        AgentRun agentRun = taskId == null ? null : runs.get(taskId);
+        return agentRun == null ? null : agentRun.task;
     }
 
     @Override
     public boolean cancel(String taskId) {
-        AgentTaskImpl task = taskId == null ? null : tasks.get(taskId);
-        if (task == null || !task.isRunning()) return false;
-        // 只推进状态：内核未暴露模型调用的中断句柄，在途调用不会被真正打断，其结果因终态而被丢弃
+        AgentRun agentRun = taskId == null ? null : runs.get(taskId);
+        if (agentRun == null || !agentRun.task.isRunning()) return false;
+        // 先置终态再撤请求：终态之后的回调不再改变结果，撤销则让在途调用立刻停止消耗配额
         AgentTaskMetrics.cancelled();
-        task.cancel();
+        agentRun.task.cancel();
+        agentRun.stop();
         return true;
     }
 
-    private void run(AgentTaskImpl task) {
+    private void run(AgentRun agentRun) {
         try {
-            StringBuilder answer = new StringBuilder();
-            CountDownLatch finished = new CountDownLatch(1);
             chatModelFactory.newChatModelBuilder().systemPrompt(SYSTEM_PROMPT).build()
-                    .chat(task.getGoal(), new ChatListener() {
-                        @Override
-                        public void onMessage(String content) {
-                            answer.append(content);
-                        }
+                    .chat(agentRun.task.getGoal(), agentRun);
+            agentRun.awaitDone(taskTimeoutSeconds);
+            if (!agentRun.task.isRunning()) return; // 已由回调或取消收敛，不重复计失败
 
-                        @Override
-                        public void onComplete() {
-                            task.succeed(answer.toString());
-                            finished.countDown();
-                        }
-
-                        @Override
-                        public void onError(String error) {
-                            AgentTaskMetrics.failure("model");
-                            task.fail(error);
-                            finished.countDown();
-                        }
-                    });
-
-            if (!finished.await(taskTimeoutSeconds, TimeUnit.SECONDS)) {
-                // 超时后 worker 仍被在途模型调用占住：该计数是并发容量被隐性吃掉的直接证据
-                AgentTaskMetrics.failure("timeout");
-                task.fail("agent task timed out after " + taskTimeoutSeconds + "s");
-            }
+            // 超时须真正撤掉在途请求：worker 回池后请求若继续跑，实际并发就超出线程池上限
+            AgentTaskMetrics.failure("timeout");
+            agentRun.stop();
+            agentRun.task.fail("agent task timed out after " + taskTimeoutSeconds + "s");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             AgentTaskMetrics.failure("interrupt");
-            task.fail("agent task interrupted");
+            agentRun.stop();
+            agentRun.task.fail("agent task interrupted");
         } catch (Throwable t) { // 任务线程兜底：逃逸会让任务永久停在 RUNNING
-            logger.error("ai agent task failed: " + task.getId(), t);
+            logger.error("ai agent task failed: " + agentRun.task.getId(), t);
             AgentTaskMetrics.failure("internal");
-            task.fail(t.getMessage() != null ? t.getMessage() : t.toString());
+            agentRun.stop();
+            agentRun.task.fail(t.getMessage() != null ? t.getMessage() : t.toString());
         }
     }
 
     // 指标入口：任务表与执行池的只读水位
     int tasksTracked() {
-        return tasks.size();
+        return runs.size();
     }
 
     int workerActive() {
@@ -158,18 +144,17 @@ public class AgentServiceImpl implements AgentService {
         return workers.getCompletedTaskCount();
     }
 
+    // 只淘汰终态任务：运行中的任务被移除会让结果无处落地，且其占用已被池容量限制
     private void evict() {
-        while (tasks.size() > CAPACITY) {
-            String oldestId = null;
-            long oldestAt = Long.MAX_VALUE;
-            for (AgentTask task : tasks.values()) {
-                if (task.getCreatedAt() < oldestAt) {
-                    oldestAt = task.getCreatedAt();
-                    oldestId = task.getId();
-                }
+        while (runs.size() > CAPACITY) {
+            AgentRun oldest = null;
+            for (AgentRun agentRun : runs.values()) {
+                if (agentRun.task.isRunning()) continue;
+                if (oldest == null || agentRun.task.getCreatedAt() < oldest.task.getCreatedAt())
+                    oldest = agentRun;
             }
-            if (oldestId == null) return;
-            tasks.remove(oldestId);
+            if (oldest == null) return;
+            runs.remove(oldest.task.getId());
         }
     }
 }

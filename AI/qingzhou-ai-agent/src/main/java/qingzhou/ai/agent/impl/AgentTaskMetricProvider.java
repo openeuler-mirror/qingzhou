@@ -34,6 +34,8 @@ public class AgentTaskMetricProvider implements MetricProvider {
                 "Agent tasks completed by the worker pool"));
         metrics.add(Metric.of("tasks_submitted_total", AgentTaskMetrics.submittedCount(), Metric.Type.COUNTER,
                 "Agent tasks accepted from callers"));
+        metrics.add(Metric.of("tasks_succeeded_total", AgentTaskMetrics.succeededCount(), Metric.Type.COUNTER,
+                "Agent tasks that ended with a result"));
         metrics.add(Metric.of("tasks_cancelled_total", AgentTaskMetrics.cancelledCount(), Metric.Type.COUNTER,
                 "Agent tasks cancelled while still running"));
         for (Map.Entry<String, AtomicLong> failure : AgentTaskMetrics.failures().entrySet()) {

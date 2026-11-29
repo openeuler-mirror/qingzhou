@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 final class AgentTaskMetrics {
     private static final AtomicLong SUBMITTED = new AtomicLong();
+    private static final AtomicLong SUCCEEDED = new AtomicLong();
     private static final AtomicLong CANCELLED = new AtomicLong();
     private static final Map<String, AtomicLong> FAILURES = new ConcurrentHashMap<>();
 
@@ -18,6 +19,10 @@ final class AgentTaskMetrics {
 
     static void submitted() {
         SUBMITTED.incrementAndGet();
+    }
+
+    static void succeeded() {
+        SUCCEEDED.incrementAndGet();
     }
 
     static void cancelled() {
@@ -30,6 +35,10 @@ final class AgentTaskMetrics {
 
     static long submittedCount() {
         return SUBMITTED.get();
+    }
+
+    static long succeededCount() {
+        return SUCCEEDED.get();
     }
 
     static long cancelledCount() {
