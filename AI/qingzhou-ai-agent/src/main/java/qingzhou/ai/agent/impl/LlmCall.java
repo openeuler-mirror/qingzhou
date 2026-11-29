@@ -11,9 +11,11 @@ import qingzhou.llm.ChatListener;
 /**
  * 一次模型调用的通道：承接流式回调、持有取消句柄、记录工具轨迹与失败证据。
  * <p>
- * 回调在模型层的后台线程执行，撤销意图来自提交线程或截止时间，两者都经 {@link #abort()} 撤掉在途请求。
+ * 回调在模型层的后台线程执行，撤销意图来自提交线程或截止时间，两者都经 {@link #disconnect()} 撤掉在途请求。
  */
 final class LlmCall implements ChatListener {
+    private final int timeoutSeconds;
+
     private final CountDownLatch finished = new CountDownLatch(1);
     private final StringBuilder content = new StringBuilder();
     private final Set<String> failedTools = new LinkedHashSet<>();
@@ -22,6 +24,10 @@ final class LlmCall implements ChatListener {
     private volatile Subscription subscription;
     private volatile boolean aborted;
     private volatile String error;
+
+    LlmCall(int timeoutSeconds) {
+        this.timeoutSeconds = timeoutSeconds;
+    }
 
     @Override
     public void onSubscribe(Subscription s) {
@@ -50,9 +56,8 @@ final class LlmCall implements ChatListener {
         finished.countDown();
     }
 
-    void await(long deadlineMillis) throws InterruptedException {
-        long remaining = deadlineMillis - System.currentTimeMillis();
-        if (remaining > 0) finished.await(remaining, TimeUnit.MILLISECONDS);
+    void await() throws InterruptedException {
+        finished.await(timeoutSeconds, TimeUnit.SECONDS);
     }
 
     boolean isFinished() {
@@ -73,7 +78,7 @@ final class LlmCall implements ChatListener {
     }
 
     // 幂等：重复撤销与重复 countDown 均无副作用
-    void abort() {
+    void disconnect() {
         aborted = true;
         Subscription s = subscription;
         if (s != null) s.cancel();

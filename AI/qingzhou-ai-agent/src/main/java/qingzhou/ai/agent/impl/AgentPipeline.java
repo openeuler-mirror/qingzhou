@@ -28,39 +28,37 @@ final class AgentPipeline {
     private final ChatModelFactory chatModelFactory;
     private final SkillCatalog skillCatalog;
     private final ToolCallInterceptionService interceptionService;
-    private final int timeoutSeconds;
 
     AgentPipeline(ChatModelFactory chatModelFactory, SkillCatalog skillCatalog,
-                  ToolCallInterceptionService interceptionService, int timeoutSeconds) {
+                  ToolCallInterceptionService interceptionService) {
         this.chatModelFactory = chatModelFactory;
         this.skillCatalog = skillCatalog;
         this.interceptionService = interceptionService;
-        this.timeoutSeconds = timeoutSeconds;
     }
 
-    void execute(AgentRun run) throws InterruptedException {
+    void execute(AgentTaskImpl task) throws InterruptedException {
         ChatModel model = chatModelFactory.newChatModelBuilder()
                 .systemPrompt(SYSTEM_PROMPT)
                 .skills(skillCatalog.skills())
                 // 与 AiChat 同一道授权闸门：工具调用不得因入口不同而绕过角色校验
                 .interceptor((toolName, argsMap) ->
-                        interceptionService.intercept(toolName, argsMap, run.principal, run.roles))
+                        interceptionService.intercept(toolName, argsMap, task.principal, task.roles))
                 .build();
-        String goal = run.task.getGoal();
+        String goal = task.getGoal();
 
-        LlmCall execution = call(run, model, executePrompt(goal));
+        LlmCall execution = call(task, model, executePrompt(goal));
         if (execution == null) return;
 
         Set<String> failedTools = execution.failedTools();
         if (failedTools.isEmpty()) { // 无失败证据：正常路径不再多付一次调用
-            if (run.task.succeed(execution.content())) AgentTaskMetrics.succeeded();
+            if (task.succeed(execution.content())) AgentTaskMetrics.succeeded();
             return;
         }
 
         String failures = String.join("、", failedTools);
-        LlmCall review = call(run, model, reviewPrompt(goal, execution.content(), failures));
+        LlmCall review = call(task, model, reviewPrompt(goal, execution.content(), failures));
         if (review == null) return;
-        if (run.task.succeed(review.content())) AgentTaskMetrics.succeeded();
+        if (task.succeed(review.content())) AgentTaskMetrics.succeeded();
     }
 
     /**
@@ -68,26 +66,25 @@ final class AgentPipeline {
      *
      * @return 已收敛的调用；null 表示任务已进入终态（失败、超时或取消），调用方须立即停止后续步骤
      */
-    private LlmCall call(AgentRun run, ChatModel model, String prompt) throws InterruptedException {
-        if (run.isStopped()) return null; // 取消：终态已由 cancel() 推进
+    private LlmCall call(AgentTaskImpl task, ChatModel model, String prompt) throws InterruptedException {
+        LlmCall call = task.connectLlm();
+        if (call == null) return null; // 已终态：不再发起新的模型调用
 
-        LlmCall call = run.beginCall();
         model.chat(prompt, call);
-        call.await(run.deadlineMillis);
+        call.await();
 
         String error = call.error();
         if (error != null) {
-            if (run.task.fail(error)) AgentTaskMetrics.failure("model");
+            if (task.fail(error)) AgentTaskMetrics.failure("model");
             return null;
         }
 
         if (!call.isFinished()) {
-            // 截止时间到仍未收敛：先撤请求再置失败，避免 worker 回池后请求继续消耗
-            if (run.task.fail("agent task timed out after " + timeoutSeconds + "s"))
-                AgentTaskMetrics.failure("timeout");
-            run.stop();
+            // 超时未收敛：置失败即撤掉在途请求，worker 回池后不会再有请求继续消耗
+            if (task.fail("agent task timed out")) AgentTaskMetrics.failure("timeout");
             return null;
         }
+
         return call;
     }
 
