@@ -39,6 +39,8 @@ class SseWatchdog {
     }
 
     static ScheduledFuture<?> watch(SseChatListener sseChatListener) {
+        // 与 SseChatListener#finishResponse 的 cancel 成对计数：任务数只增不减说明看门狗未被回收
+        ChatMetrics.watchdogOpened();
         return getExecutorService().scheduleWithFixedDelay(
                 () -> watchdogTick(sseChatListener),
                 SEND_INTERVAL_MS, SEND_INTERVAL_MS, TimeUnit.MILLISECONDS);

@@ -4,14 +4,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.ConnectException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.Timer;
-import java.util.TimerTask;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.osgi.service.component.annotations.*;
@@ -30,7 +23,8 @@ import qingzhou.registry.AgentDomainService;
 import qingzhou.registry.Constants;
 
 @Component(configurationPid = "qingzhou-agent", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = MetricProvider.PROVIDER_ID + "=agent")
+        property = MetricProvider.PROVIDER_ID + "=agent",
+        service = {MetricProvider.class, Heartbeat.class}) // 中心数量只属本类，指标出口须按实现类引用
 public class Heartbeat implements MetricProvider {
     // 心跳周期默认 6s：单次请求上限 2s，故障探测 + 接管注册合计 ≤10s；沿用客户端默认 60s 会把切换拖到分钟级
     private static final int REQUEST_TIMEOUT_MILLIS = 2000;
@@ -87,6 +81,7 @@ public class Heartbeat implements MetricProvider {
             public void run() {
                 try {
                     if (agentInstanceManager.instanceChanged()) {
+                        AgentMetrics.reregistration();
                         agentInstanceManager.reCacheInstanceInfo();
                         registered = false; // 新 id + 新 secret，需重新完整注册
                     }
@@ -136,6 +131,8 @@ public class Heartbeat implements MetricProvider {
         for (String url : registerUrls) {
             SendResult result = sendTo(url, canRenew && url.equals(activeUrl));
             if (result == SendResult.REGISTERED) {
+                // 首次登记不算切换：主备之间的每次往返都会换 instanceId，抖动只能由切换次数暴露
+                if (activeUrl != null && !url.equals(activeUrl)) AgentMetrics.centerSwitch();
                 activeUrl = url;
                 registered = true;
                 return;
@@ -219,6 +216,11 @@ public class Heartbeat implements MetricProvider {
                     agentDomainService.aadForRegistry(agentCipherManager.getAgentDomain(), null),
                     "");
         }
+    }
+
+    // 指标入口：配置的中心数决定故障切换的冗余度，须与实际生效配置一致
+    int centers() {
+        return registerUrls == null ? 0 : registerUrls.size();
     }
 
     private static class Payload {

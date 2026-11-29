@@ -18,7 +18,8 @@ import qingzhou.logger.Logger;
  * <p>
  * 线程池用于限制并发在途的模型调用：worker 线程须持有到本轮结束，否则准入失效。
  */
-@Component(configurationPid = "qingzhou-ai-agent", configurationPolicy = ConfigurationPolicy.REQUIRE)
+@Component(configurationPid = "qingzhou-ai-agent", configurationPolicy = ConfigurationPolicy.REQUIRE,
+        service = {AgentService.class, AgentServiceImpl.class}) // 任务表与线程池只属本类，指标出口须按实现类引用
 public class AgentServiceImpl implements AgentService {
     private static final String SYSTEM_PROMPT = "\n" +
             "## 身份定义\n" +
@@ -74,9 +75,11 @@ public class AgentServiceImpl implements AgentService {
         AgentTaskImpl task = new AgentTaskImpl(UUID.randomUUID().toString(), goal);
         tasks.put(task.getId(), task);
         evict();
+        AgentTaskMetrics.submitted();
         try {
             workers.execute(() -> run(task));
         } catch (RejectedExecutionException e) { // 边界：外部提交速率可超过线程池容量
+            AgentTaskMetrics.failure("rejected");
             task.fail("agent is busy, task rejected");
         }
         return task.getId();
@@ -92,6 +95,7 @@ public class AgentServiceImpl implements AgentService {
         AgentTaskImpl task = taskId == null ? null : tasks.get(taskId);
         if (task == null || !task.isRunning()) return false;
         // 只推进状态：内核未暴露模型调用的中断句柄，在途调用不会被真正打断，其结果因终态而被丢弃
+        AgentTaskMetrics.cancelled();
         task.cancel();
         return true;
     }
@@ -115,21 +119,43 @@ public class AgentServiceImpl implements AgentService {
 
                         @Override
                         public void onError(String error) {
+                            AgentTaskMetrics.failure("model");
                             task.fail(error);
                             finished.countDown();
                         }
                     });
 
             if (!finished.await(taskTimeoutSeconds, TimeUnit.SECONDS)) {
+                // 超时后 worker 仍被在途模型调用占住：该计数是并发容量被隐性吃掉的直接证据
+                AgentTaskMetrics.failure("timeout");
                 task.fail("agent task timed out after " + taskTimeoutSeconds + "s");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            AgentTaskMetrics.failure("interrupt");
             task.fail("agent task interrupted");
         } catch (Throwable t) { // 任务线程兜底：逃逸会让任务永久停在 RUNNING
             logger.error("ai agent task failed: " + task.getId(), t);
+            AgentTaskMetrics.failure("internal");
             task.fail(t.getMessage() != null ? t.getMessage() : t.toString());
         }
+    }
+
+    // 指标入口：任务表与执行池的只读水位
+    int tasksTracked() {
+        return tasks.size();
+    }
+
+    int workerActive() {
+        return workers.getActiveCount();
+    }
+
+    int workerQueueSize() {
+        return workers.getQueue().size();
+    }
+
+    long workerCompleted() {
+        return workers.getCompletedTaskCount();
     }
 
     private void evict() {

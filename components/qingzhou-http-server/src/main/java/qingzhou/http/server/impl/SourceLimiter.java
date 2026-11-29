@@ -22,6 +22,11 @@ final class SourceLimiter {
         return maxConcurrent > 0;
     }
 
+    // 表内条目含已归还但仍驻留的来源：条目数贴近 maxSources 说明淘汰已开始，须告警
+    int tracked() {
+        return sources.size();
+    }
+
     // 返回 false 表示该来源在途请求已达上限
     boolean tryAcquire(String key) {
         while (true) {

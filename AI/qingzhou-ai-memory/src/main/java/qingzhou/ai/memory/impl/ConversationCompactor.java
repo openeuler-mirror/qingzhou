@@ -5,7 +5,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -36,7 +35,7 @@ final class ConversationCompactor {
     private final Supplier<ChatModelFactory> modelFactory;
     private final Set<String> pending = ConcurrentHashMap.newKeySet();
     private final AtomicLong dropped = new AtomicLong();
-    private final ExecutorService executor;
+    private final ThreadPoolExecutor executor; // 具体类型须保留：队列深度是压缩滞后的唯一直接表征
 
     ConversationCompactor(ConversationRepository repository, MemoryLimits limits, Logger logger,
                           Supplier<ChatModelFactory> modelFactory) {
@@ -69,6 +68,19 @@ final class ConversationCompactor {
 
     void shutdown() {
         executor.shutdownNow();
+    }
+
+    // 指标入口：单线程 + 有界队列，积压深度即压缩滞后，丢弃数与在途去重集体现回收是否跟得上
+    int queueSize() {
+        return executor.getQueue().size();
+    }
+
+    int pendingCount() {
+        return pending.size();
+    }
+
+    long droppedCount() {
+        return dropped.get();
     }
 
     private void compactPending(String conversationId) {

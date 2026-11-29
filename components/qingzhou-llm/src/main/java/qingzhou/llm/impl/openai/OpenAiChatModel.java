@@ -11,6 +11,7 @@ import qingzhou.http.client.Request;
 import qingzhou.http.client.Response;
 import qingzhou.json.Json;
 import qingzhou.llm.*;
+import qingzhou.llm.impl.LlmMetrics;
 import qingzhou.llm.impl.ToolCallInfo;
 import qingzhou.llm.impl.Utils;
 
@@ -103,7 +104,7 @@ class OpenAiChatModel implements ChatModel {
             LlmMetrics.failure(String.valueOf(response.getStatus()));
             // 上游错误体可能含账号/路由等内部信息：只入服务端日志，客户端仅收通用文案
             Utils.println("llm api error " + response.getStatus() + ": "
-                    + Utils.truncate(new String(response.getBody(), StandardCharsets.UTF_8), 200));
+                    + Utils.truncate(new String(response.getBody(), StandardCharsets.UTF_8), 200, "error_body"));
             chatListener.onError("模型服务返回错误（HTTP " + response.getStatus() + "）");
         } catch (Exception e) {
             // 网络异常（连接失败/超时等）同样属于瞬时故障，参与指数退避重试
@@ -209,7 +210,8 @@ class OpenAiChatModel implements ChatModel {
                     }
                 }
             } catch (Exception e) {
-                // 单行解析失败不影响流式输出；仅首次记录，避免畸形流刷屏
+                // 单行解析失败不影响流式输出；仅首次记录，避免畸形流刷屏。计数不受日志抑制，否则畸形流被系统性低估
+                LlmMetrics.streamParseFailure();
                 if (!parseFailureLogged) {
                     parseFailureLogged = true;
                     Utils.println("failed to parse stream chunk: " + Utils.errorMessage(e));
@@ -233,7 +235,9 @@ class OpenAiChatModel implements ChatModel {
                     messages.add(builder.buildAssistantMessage(content.toString(), reasoningContent.toString(), reasoningField.get(), toolCalls.values()));
 
                     chatListener.onReasoningPause();
+                    LlmMetrics.toolIteration();
                     for (ToolCallInfo toolCallInfo : toolCalls.values()) {
+                        LlmMetrics.toolCall();
                         chatListener.onToolCall(toolCallInfo.getId(), toolCallInfo.getName(), toolCallInfo.getArguments());
                         messages.add(builder.buildToolMessage(toolCallInfo.getId(), Utils.invokeTool(toolCallInfo, tools, json, builder.interceptor)));
                     }
@@ -241,6 +245,8 @@ class OpenAiChatModel implements ChatModel {
                     doChat(messages, toolDefs, chatListener, tools, toolIteration + 1);
                 } else {
                     if ("length".equals(finishReason)) {
+                        // 输出被 max_tokens 截断：只在正文里提示一次，故须单独计数
+                        LlmMetrics.truncation("output");
                         chatListener.onMessage(TRUNCATED_NOTICE);
                     }
                     chatListener.onComplete();

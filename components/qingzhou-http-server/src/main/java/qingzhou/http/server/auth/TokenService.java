@@ -43,6 +43,11 @@ public class TokenService {
     // 过期即从表中移除，防止集合无界增长。令牌本身短时效，重启不影响安全。
     private final Map<String, Long> revokedTokens = new ConcurrentHashMap<>();
 
+    // 吊销表按需惰性清理：无新登出时过期条目不得自动回收，条目数须可观测；指标出口在 impl 包
+    public int revokedTokenCount() {
+        return revokedTokens.size();
+    }
+
     @Activate
     public void init(Map<String, String> config) {
         Configs configs = new Configs(config);

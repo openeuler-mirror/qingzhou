@@ -14,13 +14,15 @@ import qingzhou.crypto.Crypto;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.http.server.HttpRequest;
 import qingzhou.http.server.HttpResponse;
+import qingzhou.http.server.impl.HttpMetrics;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 
 @Component(configurationPid = "qingzhou-http-server", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=" + AuthHandler.ROOT_PATH,
                 HttpHandler.HANDLE_PATH_ABSOLUTE + "=true",
-                HttpHandler.HANDLE_NO_AUTH + "=true"})
+                HttpHandler.HANDLE_NO_AUTH + "=true"},
+        service = {HttpHandler.class, AuthHandler.class}) // 登录锁定表只属本类，指标抓取须按实现类引用
 public class AuthHandler implements HttpHandler {
     public static final String ROOT_PATH = "/auth";
     private static final String LOGIN_PATH = ROOT_PATH + "/login";
@@ -112,6 +114,7 @@ public class AuthHandler implements HttpHandler {
         }
         String lockKey = ip + '\0' + (reqUser == null ? "" : reqUser);
         if (ipUserLockout.isLocked(lockKey) || ipLockout.isLocked(ip)) {
+            HttpMetrics.authFailure("login_lockout");
             response.status(429).send("too many login failures, try again later");
             return;
         }
@@ -119,6 +122,7 @@ public class AuthHandler implements HttpHandler {
         String reqPass = request.getParameter("password");
         boolean verified = verifyUserPassword(reqUser, reqPass);
         if (!verified) {
+            HttpMetrics.authFailure("password");
             ipUserLockout.record(lockKey);
             ipLockout.record(ip);
             response.status(401).send("invalid username or password");
@@ -132,6 +136,7 @@ public class AuthHandler implements HttpHandler {
                 return;
             }
             if (!verifyCode(code, response)) {
+                HttpMetrics.authFailure("totp");
                 ipUserLockout.record(lockKey);
                 ipLockout.record(ip);
                 return;
@@ -187,5 +192,10 @@ public class AuthHandler implements HttpHandler {
 
     private void logout(HttpRequest request, HttpResponse response) {
         tokenService.revokeToken(request, response);
+    }
+
+    // 两个锁定器分列「来源+用户名」与「来源」：任一误锁都会拒掉正常登录，须分别可见；指标出口在 impl 包
+    public int lockedLoginCount() {
+        return ipUserLockout.lockedCount() + ipLockout.lockedCount();
     }
 }

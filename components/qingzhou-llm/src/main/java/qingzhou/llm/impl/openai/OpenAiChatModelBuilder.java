@@ -256,14 +256,14 @@ public class OpenAiChatModelBuilder extends ChatModelBuilderBase implements Open
     private void appendSection(StringBuilder sysMsg, String header, String content) {
         if (content == null || content.isEmpty()) return;
         if (sysMsg.length() > 0) sysMsg.append("\n\n");
-        sysMsg.append(header).append("\n").append(Utils.truncate(content, llmOptions.maxDocChars));
+        sysMsg.append(header).append("\n").append(Utils.truncate(content, llmOptions.maxDocChars, "document"));
     }
 
     Map<String, Object> buildToolMessage(String toolId, String toolResult) {
         Map<String, Object> toolResultMsg = new HashMap<>();
         toolResultMsg.put("role", "tool");
         toolResultMsg.put("tool_call_id", toolId);
-        toolResultMsg.put("content", Utils.truncate(toolResult, llmOptions.maxToolResultChars));
+        toolResultMsg.put("content", Utils.truncate(toolResult, llmOptions.maxToolResultChars, "tool_result"));
         return toolResultMsg;
     }
 

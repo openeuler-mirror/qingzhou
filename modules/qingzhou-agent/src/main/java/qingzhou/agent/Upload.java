@@ -98,6 +98,13 @@ public class Upload extends AbstractAgentHandler implements MetricProvider {
                 "Upload directories currently holding temp files"));
         metrics.add(Metric.of("upload_pending_bytes", pendingBytes.get(), Metric.Type.GAUGE,
                 "Bytes currently reserved by pending uploads"));
+        // 键级预留表与聚合值分开暴露：聚合值正常而键数只增，即个别上传目录的配额未被归还
+        metrics.add(Metric.of("upload_reserved_keys", reservedBytes.size(), Metric.Type.GAUGE,
+                "Upload directories currently holding a reserved byte quota"));
+        metrics.add(Metric.of("upload_released_total", AgentMetrics.uploadReleases(), Metric.Type.COUNTER,
+                "Upload directories released after business use"));
+        metrics.add(Metric.of("upload_expired_cleaned_total", AgentMetrics.expiredUploads(), Metric.Type.COUNTER,
+                "Expired upload directories removed by the TTL cleaner"));
         for (Map.Entry<String, AtomicLong> rejection : rejections.entrySet()) {
             metrics.add(Metric.of("upload_rejected_total", rejection.getValue().get(), Metric.Type.COUNTER,
                     Collections.singletonMap("reason", rejection.getKey()), "Upload chunks rejected, by reason"));
@@ -190,6 +197,7 @@ public class Upload extends AbstractAgentHandler implements MetricProvider {
     void release(File dir) {
         deductQuota(dir);
         FileUtil.forceDeleteQuietly(dir);
+        AgentMetrics.uploadReleased();
     }
 
     // 目录配额计数扣减：删除前调用，按预留字节扣减（文件可能已被业务 move 走，sizeOf 会少算）
@@ -271,7 +279,10 @@ public class Upload extends AbstractAgentHandler implements MetricProvider {
     private void cleanExpired(Consumer<File> beforeDelete) {
         // 上传目录整体兜底：单键上限挡不住"多个键各自合规"的累积占用
         long TEMP_FILE_TTL_MILLIS = 24L * 60 * 60 * 1000;
-        ExpiredFileCleaner.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS, beforeDelete);
+        ExpiredFileCleaner.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS, dir -> {
+            AgentMetrics.uploadExpired();
+            if (beforeDelete != null) beforeDelete.accept(dir);
+        });
     }
 
     private String fileKey(HttpRequest httpRequest) {

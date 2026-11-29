@@ -237,6 +237,7 @@ class SseChatListener implements ChatListener {
         if (watchdogTask != null) {
             watchdogTask.cancel(false);
             watchdogTask = null;
+            ChatMetrics.watchdogClosed();
         }
 
         httpResponse.finish(); // 未送达也必须终止响应流，否则订阅方悬挂、连接与线程无法回收

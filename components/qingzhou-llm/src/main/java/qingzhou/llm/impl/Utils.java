@@ -51,10 +51,12 @@ public class Utils {
 
     /**
      * 超过 maxChars 的文本截断并追加省略提示，避免长文本全量计入输入 token。
+     * kind 为截断类别（固定字面量）：截断次数与类别是输入被压缩规模的唯一证据。
      */
-    public static String truncate(String s, int maxChars) {
+    public static String truncate(String s, int maxChars, String kind) {
         if (s == null) return null;
         if (s.length() <= maxChars) return s;
+        LlmMetrics.truncation(kind);
         return s.substring(0, maxChars) + "\n…（内容过长已截断，原长度 " + s.length() + " 字符）";
     }
 

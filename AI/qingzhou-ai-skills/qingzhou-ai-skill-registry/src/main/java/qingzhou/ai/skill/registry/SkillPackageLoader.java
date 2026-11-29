@@ -16,12 +16,17 @@ import qingzhou.logger.Logger;
  * 按 conf/skills 下的技能包动态注册技能：投放 zip 即可上线
  */
 @Component(configurationPid = "qingzhou-ai-skill-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        immediate = true)
+        immediate = true, service = SkillPackageLoader.class) // 指标出口须按实现类引用已注册的技能数
 public class SkillPackageLoader {
     @Reference
     private Logger logger;
 
     private final List<ServiceRegistration<?>> registrations = new ArrayList<>();
+
+    // 重配置未走 @Deactivate 时旧注册不会被注销：登记数只增不减即泄漏
+    int packageCount() {
+        return registrations.size();
+    }
 
     @Activate
     public void init(ComponentContext context, Map<String, String> config) throws IOException {

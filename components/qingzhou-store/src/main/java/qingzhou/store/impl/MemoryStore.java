@@ -12,7 +12,8 @@ public class MemoryStore implements Store {
 
     @Override
     public void put(String key, String value) {
-        data.put(key, value);
+        // 覆盖写不改变条目数：只有新增 key 才推进计数
+        if (data.put(key, value) == null) StoreMetrics.memoryEntryAdded();
     }
 
     @Override
@@ -22,7 +23,7 @@ public class MemoryStore implements Store {
 
     @Override
     public void delete(String key) {
-        data.remove(key);
+        if (data.remove(key) != null) StoreMetrics.memoryEntryRemoved();
     }
 
     @Override

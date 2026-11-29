@@ -99,6 +99,10 @@ public class AiChat implements HttpHandler, MetricProvider {
                 Collections.singletonMap("kind", "first_content"), "Chat sessions terminated by the watchdog"));
         metrics.add(Metric.of("client_disconnects_total", ChatMetrics.clientDisconnects(), Metric.Type.COUNTER,
                 "Chat sessions aborted because the client went away"));
+        metrics.add(Metric.of("watchdog_tasks", ChatMetrics.watchdogsActive(), Metric.Type.GAUGE,
+                "Watchdog tasks registered on the shared scheduler"));
+        metrics.add(Metric.of("skills_bound", llmSkills.size(), Metric.Type.GAUGE,
+                "Skill services currently bound to the chat endpoint"));
         return metrics;
     }
 

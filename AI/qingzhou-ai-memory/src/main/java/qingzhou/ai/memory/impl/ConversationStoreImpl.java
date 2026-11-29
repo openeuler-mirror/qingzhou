@@ -118,6 +118,10 @@ public class ConversationStoreImpl implements ConversationStore {
         return repository.catalog();
     }
 
+    ConversationCompactor compactor() {
+        return compactor;
+    }
+
     long parseFailures() {
         return repository.parseFailures();
     }
@@ -162,6 +166,7 @@ public class ConversationStoreImpl implements ConversationStore {
         List<StoredMessage> dropped = new ArrayList<>(record.messages.subList(0, excess));
         record.messages.subList(0, excess).clear();
         record.summary = MemoryTexts.spliceSummary(record.summary, dropped, limits.summaryMaxChars);
+        MemoryMetrics.hardTruncation();
         logger.warn("conversation " + conversationId + " exceeded hard message limit before compaction finished, "
                 + dropped.size() + " oldest messages folded into summary");
     }

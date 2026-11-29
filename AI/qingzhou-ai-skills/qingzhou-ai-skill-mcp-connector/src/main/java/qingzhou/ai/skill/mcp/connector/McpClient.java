@@ -74,6 +74,7 @@ final class McpClient {
             } catch (Exception e) {
                 if (attempt > 0 || !(e instanceof SessionLostException)) throw e;
 
+                McpSkillMetrics.reconnect();
                 logger.warn("mcp session of [" + config.id + "] expired, reconnecting");
                 protocolVersion = null; // 强制重连后重新 initialize，服务端已丢失会话
                 sessionId = null;
@@ -137,6 +138,7 @@ final class McpClient {
     }
 
     private Map<String, Object> request(String method, Map<String, Object> params) throws Exception {
+        McpSkillMetrics.request();
         long id = requestIds.incrementAndGet();
         // 等待上限略长于读超时：读超时先触发由 HttpListener 报错收口，此处只兜住彻底无响应的场景
         McpResponse mcpResponse = new McpResponse(json, config, id, readTimeoutMs + 5_000);
@@ -151,6 +153,10 @@ final class McpClient {
             }
 
             return mcpResponse.await();
+        } catch (Exception e) {
+            // 失败原因取值域固定：会话失效与其它传输失败对运维的含义完全不同
+            McpSkillMetrics.failure(e instanceof SessionLostException ? "session_lost" : "transport");
+            throw e;
         } finally {
             response.cancel();
         }

@@ -92,7 +92,17 @@ final class RequestGates {
     private Publisher<Void> denyDisallowedMethod(RequestContext ctx) {
         if (isMethodAllowed(ctx.request.method())) return null;
         ctx.response.header(HttpHeaderNames.ALLOW, ALLOW_HEADER);
-        return ctx.respond(HttpResponseStatus.METHOD_NOT_ALLOWED);
+        return deny(ctx, HttpResponseStatus.METHOD_NOT_ALLOWED, HttpMetrics.REASON_METHOD);
+    }
+
+    // 拒绝口径的唯一出口：每个终止分支都须带原因计数，否则拒绝率无从观测
+    private Publisher<Void> deny(RequestContext ctx, HttpResponseStatus status, String reason) {
+        HttpMetrics.reject(reason);
+        return ctx.respond(status);
+    }
+
+    int trackedSources() {
+        return sourceLimiter.tracked();
     }
 
     // TRACE 等非业务方法不应进入任何 handler；PATCH 为 qingzhou-ai 会话接口所需
@@ -118,14 +128,14 @@ final class RequestGates {
         if (origin == null) return null;
         if ("null".equalsIgnoreCase(origin)) {
             if (ctx.entry != null && ctx.entry.allowOpaqueOrigin) return null;
-            return ctx.respond(HttpResponseStatus.FORBIDDEN);
+            return deny(ctx, HttpResponseStatus.FORBIDDEN, HttpMetrics.REASON_CROSS_SITE);
         }
         String host = ctx.request.requestHeaders().get(HttpHeaderNames.HOST);
         if (host != null && !host.isEmpty() && isSameOrigin(origin, host, ctx.request.scheme())) return null;
         // 跨站写仅认精确列举的来源：白名单含 "*" 时通配语义只作用于 ResponseHeaders 的 CORS 读响应，
         // 不在此放行——否则通配 CORS 与 CSRF 防线叠加，Cookie 认证下同站跨源可借自动附加的 Cookie 完成写操作
         if (corsAllowedOrigins.contains(origin)) return null;
-        return ctx.respond(HttpResponseStatus.FORBIDDEN);
+        return deny(ctx, HttpResponseStatus.FORBIDDEN, HttpMetrics.REASON_CROSS_SITE);
     }
 
     // Origin = scheme://authority[/path]：取 authority 与 Host 精确比较（忽略大小写），
@@ -162,7 +172,7 @@ final class RequestGates {
         List<String> methods = ctx.entry.methods;
         if (methods.isEmpty() || methods.contains(ctx.request.method().name())) return null;
         ctx.response.header(HttpHeaderNames.ALLOW, String.join(", ", methods));
-        return ctx.respond(HttpResponseStatus.METHOD_NOT_ALLOWED);
+        return deny(ctx, HttpResponseStatus.METHOD_NOT_ALLOWED, HttpMetrics.REASON_METHOD);
     }
 
     // 204：仅跨域预检（必带 Access-Control-Request-Method）在此终止，下放业务 handler 会返回页面内容；
@@ -173,13 +183,13 @@ final class RequestGates {
         String requestedMethod = headers.get(HttpHeaderNames.ACCESS_CONTROL_REQUEST_METHOD);
         if (requestedMethod == null) return null; // 普通探测仍走 handler
         if (Arrays.stream(ALLOWED_METHODS).noneMatch(method -> method.name().equals(requestedMethod))) {
-            return ctx.respond(HttpResponseStatus.METHOD_NOT_ALLOWED);
+            return deny(ctx, HttpResponseStatus.METHOD_NOT_ALLOWED, HttpMetrics.REASON_METHOD);
         }
         // 路由声明了方法白名单时，预检的目标方法也必须在其内，否则「预检 204、真实请求 405」
         List<String> routeMethods = ctx.entry.methods;
         if (!routeMethods.isEmpty() && !routeMethods.contains(requestedMethod)) {
             ctx.response.header(HttpHeaderNames.ALLOW, String.join(", ", routeMethods));
-            return ctx.respond(HttpResponseStatus.METHOD_NOT_ALLOWED);
+            return deny(ctx, HttpResponseStatus.METHOD_NOT_ALLOWED, HttpMetrics.REASON_METHOD);
         }
 
         // 路由声明了方法白名单时，回显它而不是全站白名单：否则浏览器认为 POST 之外的后续请求也可用
@@ -216,7 +226,7 @@ final class RequestGates {
         int queryIndex = uri.indexOf('?');
         String rawPath = queryIndex < 0 ? uri : uri.substring(0, queryIndex);
         // absolute-form（http://host/x）与 "*" 会被下游按 origin-form 解析出错误路径，直接拒绝
-        if (!rawPath.startsWith("/")) return ctx.respond(HttpResponseStatus.BAD_REQUEST);
+        if (!rawPath.startsWith("/")) return deny(ctx, HttpResponseStatus.BAD_REQUEST, HttpMetrics.REASON_PATH);
 
         String path;
         try {
@@ -224,13 +234,13 @@ final class RequestGates {
             // 下游 handler 若二次解码即还原为穿越段；首层解码失败按非法 URI 拒绝
             path = decodeUntilStable(rawPath);
         } catch (Exception e) {
-            return ctx.respond(HttpResponseStatus.BAD_REQUEST);
+            return deny(ctx, HttpResponseStatus.BAD_REQUEST, HttpMetrics.REASON_PATH);
         }
-        if (hasDangerousEncoding(path)) return ctx.respond(HttpResponseStatus.BAD_REQUEST);
+        if (hasDangerousEncoding(path)) return deny(ctx, HttpResponseStatus.BAD_REQUEST, HttpMetrics.REASON_PATH);
         path = canonicalizePath(path);
-        if (path == null) return ctx.respond(HttpResponseStatus.BAD_REQUEST);
+        if (path == null) return deny(ctx, HttpResponseStatus.BAD_REQUEST, HttpMetrics.REASON_PATH);
         String unprefixed = stripGlobalPrefix(path);
-        if (unprefixed == null) return ctx.respond(HttpResponseStatus.NOT_FOUND);
+        if (unprefixed == null) return deny(ctx, HttpResponseStatus.NOT_FOUND, HttpMetrics.REASON_ROUTE);
 
         ctx.path = unprefixed;
         ctx.httpRequest = new HttpRequestImpl(ctx.request, unprefixed); // 一次性构造：路径即最终形态，不再二次改写
@@ -292,14 +302,14 @@ final class RequestGates {
 
     private Publisher<Void> denyUnroutedPath(RequestContext ctx) {
         ctx.entry = handlerManager.findHandler(ctx.path);
-        return ctx.entry == null ? ctx.respond(HttpResponseStatus.NOT_FOUND) : null;
+        return ctx.entry == null ? deny(ctx, HttpResponseStatus.NOT_FOUND, HttpMetrics.REASON_ROUTE) : null;
     }
 
     private Publisher<Void> denyUnauthenticated(RequestContext ctx) {
         // 401 不附带 WWW-Authenticate 挑战头：平台默认走 Cookie/Bearer 会话认证，
         // 无条件的 Basic 挑战会让浏览器在 SPA 场景反复弹原生登录框，破坏前端交互
         return authManager.doAuth(ctx.httpRequest, ctx.httpResponse, ctx.entry) ? null
-                : ctx.respond(HttpResponseStatus.UNAUTHORIZED); // no-store 已由安全头统一设置
+                : deny(ctx, HttpResponseStatus.UNAUTHORIZED, HttpMetrics.REASON_AUTH); // no-store 已由安全头统一设置
     }
 
     // 415：multipart 必须有 StreamHandler；handler 自身抛出视为 500。
@@ -313,18 +323,19 @@ final class RequestGates {
             logger.error("http handler error", getCause(e));
             return ctx.respond(HttpResponseStatus.INTERNAL_SERVER_ERROR);
         }
-        return ctx.streamHandler == null ? ctx.respond(HttpResponseStatus.UNSUPPORTED_MEDIA_TYPE) : null;
+        return ctx.streamHandler == null
+                ? deny(ctx, HttpResponseStatus.UNSUPPORTED_MEDIA_TYPE, HttpMetrics.REASON_UNSUPPORTED_BODY) : null;
     }
 
     // 400：Content-Length 非法或与 Transfer-Encoding 并存；413：声明长度超限。
     // 非法头不能按"长度未知"预留配额，否则少量并发即可耗尽聚合预算
     private Publisher<Void> denyOversizedBody(RequestContext ctx) {
         long size = declaredBodySize(ctx.request);
-        if (size == INVALID_BODY_SIZE) return ctx.respond(HttpResponseStatus.BAD_REQUEST);
+        if (size == INVALID_BODY_SIZE) return deny(ctx, HttpResponseStatus.BAD_REQUEST, HttpMetrics.REASON_BODY);
         long limit = ctx.streamRequired ? maxStreamBytes : maxBodyBytes;
         if (size > limit) {
             ctx.logBodyTooLarge(logger, size, limit);
-            return ctx.respond(HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE);
+            return deny(ctx, HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE, HttpMetrics.REASON_BODY);
         }
         return null;
     }
@@ -332,7 +343,7 @@ final class RequestGates {
     // 503：流式上传不占堆内存预算，但并发数不受限会同时打开大量临时文件与连接
     private Publisher<Void> denyExhaustedStreams(RequestContext ctx) {
         if (!ctx.streamRequired) return null;
-        if (!ctx.streamSemaphore.tryAcquire()) return ctx.respond(HttpResponseStatus.SERVICE_UNAVAILABLE);
+        if (!ctx.streamSemaphore.tryAcquire()) return deny(ctx, HttpResponseStatus.SERVICE_UNAVAILABLE, HttpMetrics.REASON_STREAM);
         ctx.streamPermitHeld = true;
         return null;
     }
@@ -340,7 +351,7 @@ final class RequestGates {
     // 503：仅聚合分支吃堆内存；流式由 handler 落临时文件，不占此预算
     private Publisher<Void> denyExhaustedMemory(RequestContext ctx) {
         ctx.reservedBytes = ctx.streamRequired ? 0 : reserveAggregation(ctx.request);
-        return ctx.reservedBytes < 0 ? ctx.respond(HttpResponseStatus.SERVICE_UNAVAILABLE) : null;
+        return ctx.reservedBytes < 0 ? deny(ctx, HttpResponseStatus.SERVICE_UNAVAILABLE, HttpMetrics.REASON_MEMORY) : null;
     }
 
     // 503：单来源在途请求上限。全局配额无来源维度，单 IP 的慢速/并发请求即可耗尽之；
@@ -352,7 +363,7 @@ final class RequestGates {
             ctx.sourceReservation = new RequestContext.SourceReservation(sourceLimiter, host);
             return null;
         }
-        return ctx.respond(HttpResponseStatus.SERVICE_UNAVAILABLE);
+        return deny(ctx, HttpResponseStatus.SERVICE_UNAVAILABLE, HttpMetrics.REASON_SOURCE);
     }
 
     // 返回预留的字节数；-1 表示在途聚合总量已达上限

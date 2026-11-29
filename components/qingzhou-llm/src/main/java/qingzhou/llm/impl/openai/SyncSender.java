@@ -14,6 +14,7 @@ import qingzhou.json.Json;
 import qingzhou.llm.Attachment;
 import qingzhou.llm.Skill;
 import qingzhou.llm.Tool;
+import qingzhou.llm.impl.LlmMetrics;
 import qingzhou.llm.impl.ToolCallInfo;
 import qingzhou.llm.impl.Utils;
 
@@ -51,8 +52,10 @@ class SyncSender {
                     String content = builder.extractText(msg.get("content"));
                     return content != null ? content : "";
                 }
+                LlmMetrics.toolIteration();
                 messages.add(msg);
                 for (ToolCallInfo toolCall : toolCalls) {
+                    LlmMetrics.toolCall();
                     messages.add(builder.buildToolMessage(toolCall.getId(), Utils.invokeTool(toolCall, activeTools, json, builder.interceptor)));
                 }
             }
@@ -92,7 +95,8 @@ class SyncSender {
                 return sendSync(messages, toolDefs, attempt + 1);
             }
             LlmMetrics.failure(String.valueOf(status));
-            throw new IllegalStateException("API error " + status + ": " + Utils.truncate(new String(response.getBody(), StandardCharsets.UTF_8), 200));
+            throw new IllegalStateException("API error " + status + ": "
+                    + Utils.truncate(new String(response.getBody(), StandardCharsets.UTF_8), 200, "error_body"));
         }
         return response;
     }
@@ -122,11 +126,12 @@ class SyncSender {
         List<Map<String, Object>> choices = (List<Map<String, Object>>) data.get("choices");
         if (choices == null || choices.isEmpty()) {
             // 200 但无 choices 属于异常响应（如网关返回了非 OpenAI 格式），并入失败路径而非冒充空回答
-            throw new IllegalStateException("API returned no choices: " + Utils.truncate(body, 500));
+            throw new IllegalStateException("API returned no choices: " + Utils.truncate(body, 500, "error_body"));
         }
         Map<String, Object> message = (Map<String, Object>) choices.get(0).get("message");
         if (message == null) {
-            throw new IllegalStateException("API response missing message: " + Utils.truncate(body, 500));
+            throw new IllegalStateException("API response missing message: "
+                    + Utils.truncate(body, 500, "error_body"));
         }
         return message;
     }

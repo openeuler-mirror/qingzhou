@@ -21,6 +21,11 @@ public class HandlerManager {
     private final PendingLogs pendingLogs = new PendingLogs();
     private final Map<String, HandlerEntry> handlerMap = new ConcurrentHashMap<>();
 
+    // 路由条目须随服务解绑移除：只增不减说明 unbind 未被回调，属内存泄漏
+    int routeCount() {
+        return handlerMap.size();
+    }
+
     /**
      * 注册路径对应的 handler、免认证标记与允许的方法。
      * 标记随路径存储而非随 handler 实例：同一实例注册到多条路径时，各自的认证要求互不干扰。
