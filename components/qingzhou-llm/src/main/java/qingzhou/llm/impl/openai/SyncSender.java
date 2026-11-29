@@ -56,7 +56,8 @@ class SyncSender {
                 messages.add(msg);
                 for (ToolCallInfo toolCall : toolCalls) {
                     LlmMetrics.toolCall();
-                    messages.add(builder.buildToolMessage(toolCall.getId(), Utils.invokeTool(toolCall, activeTools, json, builder.interceptor)));
+                    Utils.ToolOutcome toolOutcome = Utils.invokeTool(toolCall, activeTools, json, builder.interceptor);
+                    messages.add(builder.buildToolMessage(toolCall.getId(), toolOutcome.content));
                 }
             }
             Utils.println("Tool iterations have reached the limit: " + builder.llmOptions.maxToolIterations);

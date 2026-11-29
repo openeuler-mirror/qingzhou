@@ -86,9 +86,9 @@ public class Utils {
         return tools;
     }
 
-    public static String invokeTool(ToolCallInfo toolCallInfo, Map<String, Tool> tools, Json json, Interceptor interceptor) {
+    public static ToolOutcome invokeTool(ToolCallInfo toolCallInfo, Map<String, Tool> tools, Json json, Interceptor interceptor) {
         Tool tool = tools.get(toolCallInfo.getName());
-        if (tool == null) return "Tool not found: " + toolCallInfo.getName();
+        if (tool == null) return new ToolOutcome("Tool not found: " + toolCallInfo.getName(), false);
 
         Map<String, Object> args = null;
         if (toolCallInfo.getArguments() != null && !toolCallInfo.getArguments().isEmpty()) {
@@ -102,14 +102,26 @@ public class Utils {
 
         if (interceptor != null) {
             String msg = interceptor.interceptTool(tool.name(), args);
-            if (msg != null) return msg;
+            if (msg != null) return new ToolOutcome(msg, false);
         }
 
         try {
-            return tool.invoke(args);
+            String content = tool.invoke(args);
+            // 返回 null 表示未取到有效结果（如目标不存在），据此计入失败
+            return new ToolOutcome(content, content != null);
         } catch (Exception e) {
             // 仅回传异常概要，避免把堆栈/内部路径等敏感信息暴露给模型；Error 不吞，属不可恢复错误
-            return "Error: " + errorMessage(e);
+            return new ToolOutcome("Error: " + errorMessage(e), false);
+        }
+    }
+
+    public static final class ToolOutcome {
+        public final String content;
+        public final boolean ok;
+
+        ToolOutcome(String content, boolean ok) {
+            this.content = content;
+            this.ok = ok;
         }
     }
 

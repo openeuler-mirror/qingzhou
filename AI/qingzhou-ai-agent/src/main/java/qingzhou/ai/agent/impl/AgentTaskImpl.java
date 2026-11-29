@@ -51,20 +51,24 @@ class AgentTaskImpl implements AgentTask {
         return error;
     }
 
-    void succeed(String result) {
-        if (!isRunning()) return;
+    // 返回是否真正推进了状态：调用方据此计数，避免终态之后迟到的回调被重复计入
+    boolean succeed(String result) {
+        if (!isRunning()) return false;
         this.result = result;
-        finish(AgentStatus.SUCCEEDED, null);
+        endTask(AgentStatus.SUCCEEDED, null);
+        return true;
     }
 
-    void fail(String error) {
-        if (!isRunning()) return;
-        finish(AgentStatus.FAILED, error);
+    boolean fail(String error) {
+        if (!isRunning()) return false;
+        endTask(AgentStatus.FAILED, error);
+        return true;
     }
 
-    void cancel() {
-        if (!isRunning()) return;
-        finish(AgentStatus.CANCELLED, null);
+    boolean cancel() {
+        if (!isRunning()) return false;
+        endTask(AgentStatus.CANCELLED, null);
+        return true;
     }
 
     // 包内可见：不参与 JSON 序列化，任务视图不额外暴露冗余布尔字段
@@ -73,7 +77,7 @@ class AgentTaskImpl implements AgentTask {
     }
 
     // status 是 volatile 的收尾写：读侧据此看到的 result/error 不会落后于状态
-    private void finish(AgentStatus status, String error) {
+    private void endTask(AgentStatus status, String error) {
         this.status = status;
         this.error = error;
     }

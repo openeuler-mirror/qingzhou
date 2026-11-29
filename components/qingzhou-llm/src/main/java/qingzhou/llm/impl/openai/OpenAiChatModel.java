@@ -239,7 +239,9 @@ class OpenAiChatModel implements ChatModel {
                     for (ToolCallInfo toolCallInfo : toolCalls.values()) {
                         LlmMetrics.toolCall();
                         chatListener.onToolCall(toolCallInfo.getId(), toolCallInfo.getName(), toolCallInfo.getArguments());
-                        messages.add(builder.buildToolMessage(toolCallInfo.getId(), Utils.invokeTool(toolCallInfo, tools, json, builder.interceptor)));
+                        Utils.ToolOutcome outcome = Utils.invokeTool(toolCallInfo, tools, json, builder.interceptor);
+                        messages.add(builder.buildToolMessage(toolCallInfo.getId(), outcome.content));
+                        chatListener.onToolResult(toolCallInfo.getId(), toolCallInfo.getName(), outcome.ok);
                     }
 
                     doChat(messages, toolDefs, chatListener, tools, toolIteration + 1);
