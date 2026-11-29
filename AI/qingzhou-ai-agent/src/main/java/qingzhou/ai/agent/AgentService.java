@@ -5,11 +5,17 @@ package qingzhou.ai.agent;
  */
 public interface AgentService {
     /**
+     * @param goal      目标
+     * @param principal 提交者身份，工具调用的授权拦截以此判定权限
+     * @param roles     提交者角色，同上
      * @return 任务 id，提交即视为已受理（排队满时对应任务状态为 FAILED）
      */
-    String submit(String goal);
+    String submit(String goal, String principal, String[] roles);
 
-    AgentTask get(String taskId);
+    /**
+     * 任务只对提交者可见：非归属方一律按不存在处理，避免以状态差异探测他人任务。
+     */
+    AgentTask get(String taskId, String principal);
 
-    boolean cancel(String taskId);
+    boolean cancel(String taskId, String principal);
 }

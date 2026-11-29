@@ -43,17 +43,21 @@ public class AgentEndpoint implements HttpHandler {
                 write(httpResponse, 400, error("goal is required and must be within " + MAX_GOAL_CHARS + " chars"));
                 return;
             }
-            write(httpResponse, 202, Collections.singletonMap("id", agentService.submit(goal)));
+            // 身份须在此定格：任务在 worker 线程执行，工具授权只能依赖提交时捕获的主体与角色
+            write(httpResponse, 202, Collections.singletonMap("id",
+                    agentService.submit(goal, httpRequest.getPrincipal(), httpRequest.getRoles())));
             return;
         }
 
-        AgentTask task = agentService.get(httpRequest.getParameter(PARAM_ID));
+        // 他人任务在服务层即按不存在返回，端点据此统一回 404，不区分“无权限”与“无此任务”
+        String principal = httpRequest.getPrincipal();
+        AgentTask task = agentService.get(httpRequest.getParameter(PARAM_ID), principal);
         if (task == null) {
             write(httpResponse, 404, error("task not found"));
             return;
         }
 
-        if ("DELETE".equals(method) && !agentService.cancel(task.getId())) {
+        if ("DELETE".equals(method) && !agentService.cancel(task.getId(), principal)) {
             write(httpResponse, 409, error("task is already " + task.getStatus().name().toLowerCase()));
             return;
         }

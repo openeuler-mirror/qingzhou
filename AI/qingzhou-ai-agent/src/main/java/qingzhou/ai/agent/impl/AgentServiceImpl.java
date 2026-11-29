@@ -1,15 +1,19 @@
 package qingzhou.ai.agent.impl;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
 
 import org.osgi.service.component.annotations.*;
+import qingzhou.ai.SkillCatalog;
+import qingzhou.ai.ToolCallInterceptionService;
 import qingzhou.ai.agent.AgentService;
 import qingzhou.ai.agent.AgentTask;
 import qingzhou.common.Configs;
 import qingzhou.llm.ChatModelFactory;
+import qingzhou.llm.Skill;
 import qingzhou.logger.Logger;
 
 /**
@@ -40,6 +44,10 @@ public class AgentServiceImpl implements AgentService {
     private Logger logger;
     @Reference
     private ChatModelFactory chatModelFactory;
+    @Reference
+    private SkillCatalog skillCatalog;
+    @Reference
+    private ToolCallInterceptionService interceptionService;
 
     private ThreadPoolExecutor workers;
     private int taskTimeoutSeconds;
@@ -71,9 +79,9 @@ public class AgentServiceImpl implements AgentService {
     }
 
     @Override
-    public String submit(String goal) {
+    public String submit(String goal, String principal, String[] roles) {
         AgentTaskImpl task = new AgentTaskImpl(UUID.randomUUID().toString(), goal);
-        AgentRun agentRun = new AgentRun(task);
+        AgentRun agentRun = new AgentRun(task, principal, roles);
         runs.put(task.getId(), agentRun);
         evict();
         AgentTaskMetrics.submitted();
@@ -87,14 +95,14 @@ public class AgentServiceImpl implements AgentService {
     }
 
     @Override
-    public AgentTask get(String taskId) {
-        AgentRun agentRun = taskId == null ? null : runs.get(taskId);
+    public AgentTask get(String taskId, String principal) {
+        AgentRun agentRun = findOwned(taskId, principal);
         return agentRun == null ? null : agentRun.task;
     }
 
     @Override
-    public boolean cancel(String taskId) {
-        AgentRun agentRun = taskId == null ? null : runs.get(taskId);
+    public boolean cancel(String taskId, String principal) {
+        AgentRun agentRun = findOwned(taskId, principal);
         if (agentRun == null || !agentRun.task.isRunning()) return false;
         // 先置终态再撤请求：终态之后的回调不再改变结果，撤销则让在途调用立刻停止消耗配额
         AgentTaskMetrics.cancelled();
@@ -105,7 +113,14 @@ public class AgentServiceImpl implements AgentService {
 
     private void run(AgentRun agentRun) {
         try {
-            chatModelFactory.newChatModelBuilder().systemPrompt(SYSTEM_PROMPT).build()
+            Collection<Skill> skills = skillCatalog.skills();
+            chatModelFactory.newChatModelBuilder()
+                    .systemPrompt(SYSTEM_PROMPT)
+                    .skills(skills)
+                    // 与 AiChat 同一道授权闸门：工具调用不得因入口不同而绕过角色校验
+                    .interceptor((toolName, argsMap) ->
+                            interceptionService.intercept(toolName, argsMap, agentRun.principal, agentRun.roles))
+                    .build()
                     .chat(agentRun.task.getGoal(), agentRun);
             agentRun.awaitDone(taskTimeoutSeconds);
             if (!agentRun.task.isRunning()) return; // 已由回调或取消收敛，不重复计失败
@@ -125,6 +140,12 @@ public class AgentServiceImpl implements AgentService {
             agentRun.stop();
             agentRun.task.fail(t.getMessage() != null ? t.getMessage() : t.toString());
         }
+    }
+
+    // 任务归属的唯一判定点：他人任务与不存在的任务返回同一结果，不给出存在性差异
+    private AgentRun findOwned(String taskId, String principal) {
+        AgentRun agentRun = taskId == null ? null : runs.get(taskId);
+        return agentRun != null && agentRun.isOwnedBy(principal) ? agentRun : null;
     }
 
     // 指标入口：任务表与执行池的只读水位

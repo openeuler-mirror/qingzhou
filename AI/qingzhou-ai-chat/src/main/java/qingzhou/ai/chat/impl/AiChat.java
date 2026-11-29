@@ -1,16 +1,20 @@
 package qingzhou.ai.chat.impl;
 
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.osgi.service.component.annotations.*;
-import qingzhou.ai.SkillService;
+import qingzhou.ai.SkillCatalog;
 import qingzhou.ai.ToolCallInterceptionService;
 import qingzhou.ai.chat.ConversationStore;
 import qingzhou.common.Configs;
-import qingzhou.http.server.*;
+import qingzhou.http.server.HttpHandler;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
-import qingzhou.llm.*;
+import qingzhou.llm.ChatMemory;
+import qingzhou.llm.ChatModel;
+import qingzhou.llm.ChatModelFactory;
+import qingzhou.llm.Skill;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
@@ -59,19 +63,7 @@ public class AiChat implements HttpHandler, MetricProvider {
     @Reference
     private ToolCallInterceptionService interceptionService;
     @Reference
-    private LlmConverter llmConverter;
-
-    private final Map<SkillService, Map<String, Object>> llmSkills = new ConcurrentHashMap<>();
-
-    @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
-    public void bindAiSkill(SkillService skill, Map<String, Object> properties) {
-        llmSkills.put(skill, properties);
-    }
-
-    // OSGI 框架根据名称规则自动识别调用此方法
-    public void unbindAiSkill(SkillService skill) {
-        llmSkills.remove(skill);
-    }
+    private SkillCatalog skillCatalog;
 
     @Deactivate
     public void deactivate() {
@@ -117,8 +109,6 @@ public class AiChat implements HttpHandler, MetricProvider {
                 "Chat sessions aborted because the client went away"));
         metrics.add(Metric.of("watchdog_tasks", ChatMetrics.watchdogsActive(), Metric.Type.GAUGE,
                 "Watchdog tasks registered on the shared scheduler"));
-        metrics.add(Metric.of("skills_bound", llmSkills.size(), Metric.Type.GAUGE,
-                "Skill services currently bound to the chat endpoint"));
         return metrics;
     }
 
@@ -139,7 +129,7 @@ public class AiChat implements HttpHandler, MetricProvider {
 
         SseChatListener sseListener = null;
         try {
-            Collection<Skill> skills = llmConverter.convertSkills(llmSkills, logger); // 只转换一次，开销统计与实际注入同源
+            Collection<Skill> skills = skillCatalog.skills(); // 只转换一次，开销统计与实际注入同源
 
             // 历史快照须在提问落库前取定：chat() 会把它拼在本轮提问之前，落库后再取会重复注入本轮问题
             List<ChatMemory.Message> memory = conversationStore.getMessageList(request.userId, request.conversationId,

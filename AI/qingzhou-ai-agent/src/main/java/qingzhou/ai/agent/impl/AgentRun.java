@@ -1,5 +1,6 @@
 package qingzhou.ai.agent.impl;
 
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -14,6 +15,10 @@ import qingzhou.llm.ChatListener;
 final class AgentRun implements ChatListener {
     final AgentTaskImpl task;
 
+    // 提交时定格的身份：工具调用的授权拦截只认此处的值，worker 线程已无请求上下文可依赖
+    final String principal;
+    final String[] roles;
+
     private final CountDownLatch finished = new CountDownLatch(1);
     private final StringBuilder answer = new StringBuilder();
 
@@ -21,8 +26,14 @@ final class AgentRun implements ChatListener {
     private volatile Subscription subscription;
     private volatile boolean stopped;
 
-    AgentRun(AgentTaskImpl task) {
+    AgentRun(AgentTaskImpl task, String principal, String[] roles) {
         this.task = task;
+        this.principal = principal;
+        this.roles = roles;
+    }
+
+    boolean isOwnedBy(String principal) {
+        return Objects.equals(this.principal, principal);
     }
 
     @Override

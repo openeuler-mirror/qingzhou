@@ -102,7 +102,7 @@ class SseChatListener implements ChatListener {
     /**
      * 把 UI 联动动作码并入工具入参 JSON，使前端联动完全由 args 驱动：
      * - qingzhou_action_<动作码>（RegisterActionTools.TOOL_NAME_PREFIX 命名约定）→ 注入 actionCode=<动作码>
-     * - AppListTool（应用列表查询，未声明 TOOL_NAME 时工具名即组件类名，见 LlmConverter）→ 注入 actionCode=appList
+     * - AppListTool（应用列表查询，未声明 TOOL_NAME 时工具名即组件类名，见 SkillCatalog）→ 注入 actionCode=appList
      * args 非法/非对象时原样透传（此时前端无联动，属正常降级）
      */
     private String enrichActionArgs(String toolName, String args) {
@@ -142,7 +142,7 @@ class SseChatListener implements ChatListener {
                     return null;
             }
         }
-        // 元数据查询工具（未声明 TOOL_NAME 时工具名即组件类名，见 LlmConverter）
+        // 元数据查询工具（未声明 TOOL_NAME 时工具名即组件类名，见 SkillCatalog）
         if ("AppListTool".equals(toolName)) return "appList";
         if ("ModelTool".equals(toolName)) return "page";
         return null;
