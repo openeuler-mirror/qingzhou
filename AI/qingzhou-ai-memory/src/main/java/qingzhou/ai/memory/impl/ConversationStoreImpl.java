@@ -42,12 +42,10 @@ public class ConversationStoreImpl implements ConversationStore {
     @Activate
     public void init(Map<String, String> config) {
         limits = new MemoryLimits(config);
-        boolean persistent = config != null && "file".equalsIgnoreCase(config.get("store"));
         Store kvStore;
-        if (persistent) {
-            String dir = config.get("store_dir");
-            if (dir == null || dir.trim().isEmpty()) dir = "data/ai-conversations";
-            kvStore = storeFactory.buildFileStore(Paths.get(config.get("qingzhou.instance"), dir).toFile());
+        if (limits.isFileStore) {
+            kvStore = storeFactory.buildFileStore(
+                    Paths.get(config.get("qingzhou.instance"), limits.storeDir).toFile());
         } else {
             kvStore = storeFactory.buildMemoryStore();
         }
@@ -59,7 +57,7 @@ public class ConversationStoreImpl implements ConversationStore {
 
         repository.rebuild();
         synchronized (repository) {
-            if (!persistent) {
+            if (!limits.isFileStore) {
                 // 内存后端：超限即内存已实际占用，必须立即收敛（只归档/淘汰，不调 LLM）
                 quota.enforce(null);
             } else if (repository.catalog().overQuota(limits)) {
@@ -77,6 +75,11 @@ public class ConversationStoreImpl implements ConversationStore {
     @Override
     public List<ChatMemory.Message> getMessageList(String userId, String conversationId, int budgetChars) {
         return window.build(userId, conversationId, budgetChars);
+    }
+
+    @Override
+    public int historyFloorChars() {
+        return limits.historyFloorChars;
     }
 
     @Override

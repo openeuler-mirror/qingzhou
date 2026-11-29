@@ -14,6 +14,11 @@ public interface ConversationStore {
      */
     List<ChatMemory.Message> getMessageList(String userId, String conversationId, int budgetChars);
 
+    /**
+     * 预算不足时仍会注入的历史字符下限：由会话记忆侧配置保证，调用方据此校验自身预算是否留有空间
+     */
+    int historyFloorChars();
+
     void storeUserMessage(String userId, String conversationId, String content, String messageId);
 
     void storeAssistantMessage(String userId, String conversationId, String content, String messageId);

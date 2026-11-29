@@ -19,6 +19,7 @@ class SseChatListener implements ChatListener {
     private final HttpResponse httpResponse;
     final Logger logger;
     private final Json json;
+    private final StreamTimeouts timeouts;
 
     private Subscription subscription;
 
@@ -36,17 +37,18 @@ class SseChatListener implements ChatListener {
     private boolean isReasoning = false;
     private boolean isMessage = false;
 
-    SseChatListener(HttpResponse httpResponse, Logger logger, Json json) {
+    SseChatListener(HttpResponse httpResponse, Logger logger, Json json, StreamTimeouts timeouts) {
         this.httpResponse = httpResponse;
         this.logger = logger;
         this.json = json;
+        this.timeouts = timeouts;
     }
 
     void setStarted(String conversationId, String assistantMessageId, MessageAggregator messageAggregator) {
         ChatMetrics.streamOpened();
         this.startTime = System.currentTimeMillis();
         this.lastEventTime = System.currentTimeMillis();
-        this.watchdogTask = SseWatchdog.watch(this);
+        this.watchdogTask = SseWatchdog.watch(this, timeouts);
         this.messageAggregator = messageAggregator;
 
         // 先告知"已受理"：技能匹配等前置工作可能耗时数秒，不能让客户端误以为请求没发出去

@@ -111,14 +111,19 @@ qingzhou-llm.max_tokens=单次补全的输出 token 上限，0 表示不限制�
 qingzhou-llm.max_tool_iterations=单次对话内工具调用轮次上限，默认 50
 qingzhou-llm.max_retries=大模型调用失败时的最大重试次数，默认 4
 qingzhou-llm.max_tool_result_chars=单条工具结果进入上下文的字符上限，超出截断，默认 2000
-qingzhou-llm.max_doc_chars=单篇技能描述或参考文档注入系统提示的字符上限，超出截断，默认 6000；与 qingzhou-ai-chat.max_doc_chars（单次对话文档总量）含义不同
+qingzhou-llm.max_doc_chars=单篇技能描述或参考文档注入系统提示的字符上限，超出截断，默认 6000；ai-chat 场景由 qingzhou-ai-chat.ref_doc_max_chars 覆盖
 qingzhou-llm.connect_timeout_seconds=连接大模型接口的超时秒数，默认 60
 qingzhou-llm.read_timeout_seconds=读取大模型响应的超时秒数，默认 600
 
 # ai-chat
-qingzhou-ai-chat.max_doc_chars=单次对话可携带的文档内容字符上限，超出截断，默认 50000，范围 1~1000000
+qingzhou-ai-chat.ref_doc_max_chars=单篇参考文档或技能描述注入系统提示的字符上限，超出截断，默认 50000，范围 1~1000000；作用于 chat 自身注入，覆盖 qingzhou-llm.max_doc_chars
 qingzhou-ai-chat.history_total_budget=注入模型的历史上下文总字符预算，由对话侧扣除本轮开销与输出预留后交给会话记忆，默认 20000
-qingzhou-ai-chat.history_output_reserve=为模型输出预留的字符数，0 表示不预留，默认 4000
+qingzhou-ai-chat.history_output_reserve=为模型输出预留的字符数，须小于 history_total_budget，默认 4000
+qingzhou-ai-chat.max_attachment_files=单次请求允许的附件条数上限，同时下发给前端，默认 10
+qingzhou-ai-chat.max_attachment_mb=单个附件的字符上限，按 1MB 折算 100 万字符，同时下发给前端，默认 10
+qingzhou-ai-chat.heartbeat_interval_seconds=SSE 心跳间隔，连续静默超过该时长补发一次心跳，默认 10
+qingzhou-ai-chat.first_content_timeout_seconds=首字超时秒数，超时即终止本次请求，默认 600
+qingzhou-ai-chat.stream_timeout_seconds=会话总时长硬上限，超时即结束响应，须大于首字超时，默认 1800
 
 # ai-mcp
 qingzhou-ai-mcp.worker_threads=MCP 工具执行线程数，范围 1~64，默认 16
@@ -126,7 +131,7 @@ qingzhou-ai-mcp.worker_queue=MCP 工具执行等待队列容量，范围 1~10000
 qingzhou-ai-mcp.queue_timeout_seconds=MCP 任务在队列中的最长等待时间，单位秒，范围 1~600，默认 60，超时不再执行
 
 # ai-memory
-qingzhou-ai-memory.store=会话记忆的存储方式，file 表示文件存储，其他值表示内存存储
+qingzhou-ai-memory.store=会话记忆的存储方式，仅支持 file（文件存储）与 memory（内存存储），其他值在激活期报错
 qingzhou-ai-memory.store_dir=文件存储模式的会话目录，相对实例目录，仅 file 方式生效
 qingzhou-ai-memory.max_bytes=会话数据总量上限，单位字节，超出时先淘汰归档会话，默认 200MB
 qingzhou-ai-memory.max_conversations=活跃会话总数上限，默认 1000
@@ -140,7 +145,7 @@ qingzhou-ai-memory.conversation_soft_messages=单会话消息条数达到该值�
 qingzhou-ai-memory.conversation_hard_messages=单会话消息条数硬上限，超出时把最旧消息折进摘要后移除，默认 150
 qingzhou-ai-memory.conversation_keep_messages=压缩时保留的最近消息条数，须不大于 soft 的一半，默认 40；旧配置 80 会因新校验在激活期报错，需下调
 qingzhou-ai-memory.compaction_input_max_chars=单次摘要请求的输入字符数上限，默认 24000
-qingzhou-ai-memory.history_min_chars=会话记忆在预算不足时保留的字符下限，默认 2000
+qingzhou-ai-memory.history_floor_chars=会话记忆在预算不足时仍保留的字符下限，默认 2000；与 ai-chat 的预算之和须小于 history_total_budget，否则 chat 激活期报错
 qingzhou-ai-memory.history_max_messages=注入模型的历史消息条数上限，至少按 2 生效，默认 20
 
 # ai-skill-registry

@@ -35,7 +35,8 @@ public class ChatRequest {
 
     // 解析并校验请求参数；非法时写入 400 并返回 null
     static ChatRequest parseRequest(HttpRequest httpRequest,
-                                    ChatModelFactory chatModelFactory, Json json, Logger logger) {
+                                    ChatModelFactory chatModelFactory, Json json, Logger logger,
+                                    AttachmentLimits attachmentLimits) {
         Map<String, Object> params = parseJsonParams(httpRequest, json, logger);
         if (params == null) return null;
 
@@ -65,11 +66,11 @@ public class ChatRequest {
         // 服务端强制 ChatConfig 对前端宣称的限额：附件条数与大小不设防会被用于放大内存与 token 开销
         Map<String, List<String>> attachments = findAttachments(params);
         for (List<String> items : attachments.values()) {
-            if (items.size() > ChatConfig.MAX_ATTACHMENT_FILES) {
+            if (items.size() > attachmentLimits.maxFiles) {
                 return null;
             }
             for (String content : items) {
-                if (content.length() > ChatConfig.MAX_ATTACHMENT_CHARS) {
+                if (content.length() > attachmentLimits.maxFileChars()) {
                     return null;
                 }
             }

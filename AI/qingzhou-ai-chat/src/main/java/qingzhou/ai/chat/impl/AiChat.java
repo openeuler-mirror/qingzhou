@@ -39,11 +39,14 @@ public class AiChat implements HttpHandler, MetricProvider {
             "优先使用 bar、line、pie、scatter，根据数据自动选择最合适的图表\n";
 
     // 单篇技能说明书/参考文档注入系统提示的字符上限
-    private int maxDocChars;
+    private int refDocMaxChars;
 
     // 上下文预算：总预算与输出预留归对话侧，会话记忆只负责在剩余预算内取历史
     private int historyTotalBudget;
     private int historyOutputReserve;
+
+    private AttachmentLimits attachmentLimits;
+    private StreamTimeouts streamTimeouts;
 
     @Reference
     private Logger logger;
@@ -80,9 +83,22 @@ public class AiChat implements HttpHandler, MetricProvider {
     @Activate
     public void init(Map<String, String> config) {
         Configs configs = new Configs(config);
-        maxDocChars = Math.toIntExact(configs.between("max_doc_chars", 1, 1_000_000, 50_000));// 主流 API 梯队：普遍在 100 万 token（1M）左右
+        refDocMaxChars = Math.toIntExact(configs.between("ref_doc_max_chars", 1, 1_000_000, 50_000));// 主流 API 梯队：普遍在 100 万 token（1M）左右
         historyTotalBudget = configs.atLeast("history_total_budget", 1, 20000);
         historyOutputReserve = configs.atLeast("history_output_reserve", 0, 4000);
+        // 预留吃掉全部预算时历史恒为空，属配置错误而非运行期可降级的情况
+        if (historyOutputReserve >= historyTotalBudget) {
+            throw new IllegalArgumentException("history_output_reserve must be less than history_total_budget, got: "
+                    + historyOutputReserve + "/" + historyTotalBudget);
+        }
+        // 记忆侧的注入保底不受调用方预算约束，须在此校验它不会反过来撑破上下文预算
+        int historyFloorChars = conversationStore.historyFloorChars();
+        if (historyFloorChars + historyOutputReserve >= historyTotalBudget) {
+            throw new IllegalArgumentException("ai-memory history_floor_chars must leave room for history, got: "
+                    + historyFloorChars + " + " + historyOutputReserve + " >= " + historyTotalBudget);
+        }
+        attachmentLimits = new AttachmentLimits(config);
+        streamTimeouts = new StreamTimeouts(config);
     }
 
     /**
@@ -108,7 +124,7 @@ public class AiChat implements HttpHandler, MetricProvider {
 
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) {
-        ChatRequest request = ChatRequest.parseRequest(httpRequest, chatModelFactory, json, logger);
+        ChatRequest request = ChatRequest.parseRequest(httpRequest, chatModelFactory, json, logger, attachmentLimits);
         if (request == null) {
             httpResponse.status(400);
             return;
@@ -133,10 +149,9 @@ public class AiChat implements HttpHandler, MetricProvider {
                     .systemPrompt(SYSTEM_PROMPT)
                     .docs(request.refDocs)
                     .skills(skills)
-                    .maxToolResultChars(20480)
                     .enableThinking(true)
                     .interceptor((toolName, argsMap) -> interceptionService.intercept(toolName, argsMap, request.userId, request.userRoles))
-                    .maxDocChars(maxDocChars)
+                    .maxDocChars(refDocMaxChars)
                     .chatMemory(() -> memory);
             ChatModel chatModel = builder.build();
 
@@ -163,7 +178,7 @@ public class AiChat implements HttpHandler, MetricProvider {
     }
 
     private SseChatListener startSseChatListener(ChatRequest request, HttpResponse httpResponse) {
-        SseChatListener sseListener = new SseChatListener(httpResponse, logger, json);
+        SseChatListener sseListener = new SseChatListener(httpResponse, logger, json, streamTimeouts);
         String assistantMessageId = UUID.randomUUID().toString(); // AI 回复落库 id 预生成：随 RUN_STARTED 下发，onComplete 落库时对齐同一 id
         sseListener.setStarted(request.conversationId, assistantMessageId, new SseChatListener.MessageAggregator() {
             @Override
@@ -182,11 +197,11 @@ public class AiChat implements HttpHandler, MetricProvider {
     private int historyBudget(Collection<Skill> skills, List<String> docs, int questionChars) {
         int budget = historyTotalBudget - historyOutputReserve - SYSTEM_PROMPT.length() - questionChars;
         for (Skill skill : skills) {
-            budget -= Math.min(length(skill.description()), maxDocChars);
+            budget -= Math.min(length(skill.description()), refDocMaxChars);
         }
         if (docs != null) {
             for (String doc : docs) {
-                budget -= Math.min(length(doc), maxDocChars);
+                budget -= Math.min(length(doc), refDocMaxChars);
             }
         }
         return budget;

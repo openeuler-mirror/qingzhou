@@ -3,30 +3,35 @@ package qingzhou.ai.chat.impl;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.http.server.HttpRequest;
 import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
 
-@Component(property = {HttpHandler.HANDLE_PATH + "=/ai/chat/config", HttpHandler.HANDLE_PATH_ABSOLUTE + "=true"})
+@Component(configurationPid = "qingzhou-ai-chat", configurationPolicy = ConfigurationPolicy.REQUIRE,
+        property = {HttpHandler.HANDLE_PATH + "=/ai/chat/config", HttpHandler.HANDLE_PATH_ABSOLUTE + "=true"})
 public class ChatConfig implements HttpHandler {
-    // 附件限额：与 ChatConfig 对前端的宣称一致（maxFiles=10、maxFileSize=10MB，字符上限 10M）
-    static final int MAX_ATTACHMENT_FILES = 10;
-    private static final int MAX_ATTACHMENT_MB = 10;
-    static final int MAX_ATTACHMENT_CHARS = MAX_ATTACHMENT_MB * 1_000_000;
-
     @Reference
     private Json json;
+
+    private AttachmentLimits attachmentLimits;
+
+    @Activate
+    public void init(Map<String, String> config) {
+        attachmentLimits = new AttachmentLimits(config);
+    }
 
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
         Map<String, Object> data = new HashMap<>();
 
         Map<String, Object> attachments = new HashMap<>();
-        attachments.put("maxFiles", MAX_ATTACHMENT_FILES);
-        attachments.put("maxFileSize", MAX_ATTACHMENT_MB);
+        attachments.put("maxFiles", attachmentLimits.maxFiles);
+        attachments.put("maxFileSize", attachmentLimits.maxFileSizeMb);
         data.put("attachments", attachments);
 
         String jsonData = json.toJson(data);
