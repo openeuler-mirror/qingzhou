@@ -15,7 +15,6 @@
         <module>qingzhou-ai-skills</module>
         <module>qingzhou-ai-mcp</module>
         <module>qingzhou-ai-chat</module>
-        <module>qingzhou-ai-agent</module>
         <module>qingzhou-ai-memory</module>
     </modules>
 </project>
