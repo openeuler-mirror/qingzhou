@@ -1,11 +1,16 @@
 package qingzhou.app.driver;
 
-import java.io.*;
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.function.Predicate;
 
-import qingzhou.api.*;
+import qingzhou.api.AppContext;
+import qingzhou.api.FieldType;
+import qingzhou.api.ModelBase;
+import qingzhou.api.Request;
 import qingzhou.api.action.*;
 import qingzhou.api.annotations.ModelAction;
 import qingzhou.common.FileUtil;
@@ -15,6 +20,7 @@ import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
 import qingzhou.dto.meta.Model;
 import qingzhou.dto.meta.ModelField;
+import qingzhou.logger.Logger;
 import qingzhou.registry.Constants;
 
 /**
@@ -25,6 +31,26 @@ public class DefaultAction {
     private static final String REQUEST_PARAMETER_FILE_NAMES = "download_file_names";
     private static final String REQUEST_PARAMETER_OFFSET = "download_offset";
     private static final String REQUEST_PARAMETER_BYTES = "download_bytes";
+    private static final String REQUEST_PARAMETER_IDS = "ids";
+
+    // 与 Page#page 契约保持一致：缺省 10，上限 100
+    private static final int DEFAULT_PAGE_SIZE = 10;
+    private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_DELETE_BATCH = 1000;
+    private static final int DOWNLOAD_BLOCK_SIZE = 512 * 1024;
+    private static final long DOWNLOAD_TEMP_RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000;
+    private static final String DOWNLOAD_TEMP_DIR = "download";
+    private static final String DOWNLOAD_TEMP_KEY_SEPARATOR = "-";
+
+    private static final String ERROR_ILLEGAL_FILE_NAME = "illegal file name";
+    private static final String ERROR_EMPTY_FILE_NAME = "empty file name";
+    private static final String ERROR_FILE_NOT_FOUND = "file not found or download expired";
+    private static final String ERROR_ILLEGAL_OFFSET = "illegal download offset";
+    private static final String ERROR_FILE_CHANGED = "file content changed";
+    private static final String ERROR_TOO_MANY_IDS = "too many ids, limit is " + MAX_DELETE_BATCH;
+    private static final String ERROR_MISSING_ID = "missing id";
+    private static final String ERROR_ID_AND_IDS = "id and ids cannot be used together";
+    private static final String ERROR_EMPTY_NAMESPACE = "empty namespace";
 
     private DefaultAction() {
     }
@@ -45,9 +71,8 @@ public class DefaultAction {
     public static void update(Update update, Request request) throws Exception {
         Map<String, String> saveData = toSaveData(request, modelField -> modelField.update);
 
-        String[] idFields = selectFormFields(request, field -> field.id);
-        if (idFields.length > 0) {
-            saveData.remove(idFields[0]);
+        for (String idField : filterFields(request, FieldType.form, field -> field.id)) {
+            saveData.remove(idField);
         }
         update.update(request.getId(), saveData);
     }
@@ -57,25 +82,15 @@ public class DefaultAction {
             name = {"查看", "en:Show"}, list = true, show = true,
             info = {"查看该组件的相关信息。", "en:View the information of this model."})
     public static void show(Show show, Request request) throws Exception {
-        Map<String, String> showData = show.show(request.getId());
-        ResponseImpl response = (ResponseImpl) request.getResponse();
-        if (response.getData() == null && showData != null) {
-            String[] showFields = selectFormFields(request, modelField -> modelField.show);
-            response.data(filterMapData(showData, showFields));
-        }
+        writeFilteredResponse(request, show.show(request.getId()), FieldType.form, field -> field.show);
     }
 
     @ModelAction(
             code = Constants.ACTION_CODE_MONITOR, icon = "TrendCharts",
             name = {"监视", "en:Monitor"},
-            info = {"查看该组件的相关信息。", "en:View the information of this model."})
+            info = {"查看该模块的实时监视数据。", "en:View the real-time monitoring data of this model."})
     public static void monitor(Monitor monitor, Request request) throws Exception {
-        Map<String, String> monitorData = monitor.monitor(request.getId());
-        ResponseImpl response = (ResponseImpl) request.getResponse();
-        if (response.getData() == null && monitorData != null) {
-            String[] monitorFields = selectMonitoringFields(request, modelField -> true);
-            response.data(filterMapData(monitorData, monitorFields));
-        }
+        writeFilteredResponse(request, monitor.monitor(request.getId()), FieldType.monitor, field -> true);
     }
 
     @ModelAction(
@@ -84,35 +99,35 @@ public class DefaultAction {
             info = {"展示该类型的所有组件数据或界面。", "en:Show all component data or interfaces of this type."})
     public static void page(Page page, Request request) throws Exception {
         Map<String, String> query = new HashMap<>();
-        for (String search : selectFormFields(request, modelField -> modelField.search)) {
+        for (String search : filterFields(request, FieldType.form, field -> field.search)) {
             String parameter = request.getParameter(search);
             if (parameter != null && !parameter.isEmpty()) {
                 query.put(search, parameter);
             }
         }
 
-        String[] showFields = selectFormFields(request, modelField -> modelField.list);
+        String[] showFields = filterFields(request, FieldType.form, field -> field.list);
         int pageNum = parsePageParam(request.getParameter(Constants.WEB_REQUEST_PARAMETER_PAGE_NUM), 1);
-        int pageSize = Math.min(parsePageParam(request.getParameter("pageSize"), 10), 100);
+        int pageSize = Math.min(parsePageParam(request.getParameter(Constants.WEB_REQUEST_PARAMETER_PAGE_SIZE), DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE);
         List<String[]> listData = page.page(pageNum, pageSize, query, showFields);
         ResponseImpl response = (ResponseImpl) request.getResponse();
-        if (response.getData() == null && listData != null) {
-            Map<String, Object> finalResult = new HashMap<>();
-            List<Map<String, String>> listResult = new ArrayList<>();
-            listData.forEach(data -> {
-                Map<String, String> dataMap = new HashMap<>(); // 远程 json 序列化会丢掉顺序
-                for (int i = 0; i < showFields.length; i++) {
-                    dataMap.put(showFields[i], data[i]);
-                }
-                listResult.add(dataMap);
-            });
-            finalResult.put("data", listResult);
-            finalResult.put(Constants.WEB_RESPONSE_PARAMETER_PAGE_NUM, pageNum);
-            finalResult.put(Constants.WEB_RESPONSE_PARAMETER_PAGE_SIZE, pageSize);
-            // response.getData() == null 时，结果会被丢弃（response 已有数据），放在此处可跳过非必要的 totalSize 的后端查询
-            finalResult.put(Constants.WEB_RESPONSE_PARAMETER_TOTAL_SIZE, page.total(query));
-            response.data(finalResult);
-        }
+        if (response.getData() != null || listData == null) return;
+
+        Map<String, Object> finalResult = new HashMap<>();
+        List<Map<String, String>> listResult = new ArrayList<>();
+        listData.forEach(data -> {
+            Map<String, String> dataMap = new HashMap<>(); // 远程 json 序列化会丢掉顺序
+            for (int i = 0; i < showFields.length; i++) {
+                dataMap.put(showFields[i], data[i]);
+            }
+            listResult.add(dataMap);
+        });
+        finalResult.put("data", listResult);
+        finalResult.put(Constants.WEB_RESPONSE_PARAMETER_PAGE_NUM, pageNum);
+        finalResult.put(Constants.WEB_RESPONSE_PARAMETER_PAGE_SIZE, pageSize);
+        // response 已有数据时结果会被丢弃，放在此处可跳过非必要的 totalSize 后端查询
+        finalResult.put(Constants.WEB_RESPONSE_PARAMETER_TOTAL_SIZE, page.total(query));
+        response.data(finalResult);
     }
 
     @ModelAction(
@@ -122,24 +137,30 @@ public class DefaultAction {
             info = {"删除该模块。", "en:Delete this module."})
     public static void delete(Delete delete, Request request) throws Exception {
         String id = request.getId();
-        if (id != null && !id.isEmpty()) {
+        String ids = request.getParameter(REQUEST_PARAMETER_IDS);
+        boolean hasSingle = id != null && !id.isEmpty();
+        boolean hasBatch = ids != null && !ids.isEmpty();
+        if (hasSingle && hasBatch) {
+            request.getResponse().error(ERROR_ID_AND_IDS);
+            return;
+        }
+        if (hasSingle) {
             delete.delete(id);
             return;
         }
-
-        // 批量删除
-        String ids = request.getParameter("ids");
-        if (ids == null || ids.isEmpty()) return;
-
-        String[] idArray = ids.split(",");
-        if (idArray.length > 1000) {
-            request.getResponse().error("too many ids");
+        if (!hasBatch) {
+            request.getResponse().error(ERROR_MISSING_ID);
             return;
         }
-        List<String> batch = new ArrayList<>(idArray.length);
-        for (String itemId : idArray) {
+
+        List<String> batch = new ArrayList<>();
+        for (String itemId : ids.split(",")) {
             String trimmed = itemId.trim();
             if (!trimmed.isEmpty()) batch.add(trimmed);
+        }
+        if (batch.size() > MAX_DELETE_BATCH) {
+            request.getResponse().error(ERROR_TOO_MANY_IDS);
+            return;
         }
         // 整批一次性交给应用：默认实现仍逐条删除，覆写后可单条语句/事务完成
         if (!batch.isEmpty()) delete.delete(batch);
@@ -150,15 +171,20 @@ public class DefaultAction {
             name = {"命名空间", "en:Namespace"},
             info = {"切换至此命名空间。", "en:Switch to this namespace."})
     public static void namespace(Namespace namespace, Request request) throws Exception {
-        namespace.namespace(request.getId());
+        String id = request.getId();
+        if (id == null || id.isEmpty()) {
+            request.getResponse().error(ERROR_EMPTY_NAMESPACE);
+            return;
+        }
+        namespace.namespace(id);
     }
 
     @ModelAction(
             code = Constants.ACTION_CODE_CURRENT,
             name = {"当前空间", "en:Current Space"},
             info = {"显示已切换至的空间。", "en:Displays the currently active space."})
-    public static void current(Namespace aNamespace, Request request) {
-        String currentSpace = aNamespace.current();
+    public static void current(Namespace namespace, Request request) {
+        String currentSpace = namespace.current();
         ResponseImpl response = (ResponseImpl) request.getResponse();
         Map<String, String> data = new HashMap<>();
         data.put("current", currentSpace != null ? currentSpace : "");
@@ -167,35 +193,33 @@ public class DefaultAction {
 
     @ModelAction(
             code = "file", icon = "Download", order = 3,
-            name = {"下载", "en:Download"}, list_head = true, show = true, update = true,
+            name = {"文件列表", "en:File List"}, list_head = true, show = true, update = true,
             info = {"获取可下载的文件列表。", "en:Get the list of downloadable files."})
     public static void file(Download download, Request request) throws Exception {
         ResponseImpl response = (ResponseImpl) request.getResponse();
-        if (response.getData() == null) {
-            Map<String, String> map = new TreeMap<>();
+        if (response.getData() != null) return;
 
-            // id 来自 URL path 段且由应用自行拼接目录，框架统一拦截穿越字符（与 download 的 file_names 同一防线）
-            String id = request.getId();
-            if (id != null && hasIllegalPath(id)) {
-                response.error("illegal file name");
-                return;
-            }
-            File fileBase = download.file(id);
-            if (fileBase.isDirectory()) {
-                File[] files = fileBase.listFiles();
-                if (files != null) {
-                    for (File file : files) {
-                        if (file.isFile() && !file.getName().startsWith(".")) {
-                            map.put(file.getName(), String.valueOf(FileUtil.getFileLength(file)));
-                        }
+        // id 来自 URL path 段且由应用自行拼接目录，框架统一拦截穿越字符（与 download 的 file_names 同一防线）
+        String id = request.getId();
+        if (hasIllegalName(request, id)) return;
+
+        File fileBase = download.file(id);
+        Map<String, String> map = new TreeMap<>();
+        if (fileBase.isDirectory()) {
+            File[] files = fileBase.listFiles();
+            if (files != null) {
+                for (File file : files) {
+                    if (file.isFile() &&
+                            !file.getName().startsWith(".")) // 跳过隐藏文件
+                    {
+                        map.put(file.getName(), String.valueOf(FileUtil.getFileLength(file)));
                     }
                 }
-            } else if (fileBase.isFile()) {
-                map.put(fileBase.getName(), String.valueOf(FileUtil.getFileLength(fileBase)));
             }
-
-            response.data(map);
+        } else if (fileBase.isFile()) {
+            map.put(fileBase.getName(), String.valueOf(FileUtil.getFileLength(fileBase)));
         }
+        response.data(map);
     }
 
     @ModelAction(
@@ -203,103 +227,54 @@ public class DefaultAction {
             name = {"下载", "en:Download"},
             info = {"下载选择的文件。", "en:Download the selected files."})
     public static void download(Download download, Request request) throws Exception {
-        ModelBase modelBase = (ModelBase) download;
-        AppContext appContext = modelBase.getAppContext();
+        AppContext appContext = ((ModelBase) download).getAppContext();
         ResponseImpl response = (ResponseImpl) request.getResponse();
 
-        // id 会直接拼进基准目录，穿越字符在此拦截（与 files 动作同一防线）：
+        // id 会直接拼进基准目录，穿越字符在此拦截（与 file 动作同一防线）：
         // 否则 fileBase 自身可被 ../ 移动，后面对目标文件的基准目录兜底校验随之失效
         String id = request.getId();
-        if (id != null && hasIllegalPath(id)) {
-            response.error("illegal file name");
-            return;
-        }
-        File fileBase = download.file(id);
-        File tempBase = new File(appContext.getTempDir(), "download");
+        if (hasIllegalName(request, id)) return;
 
-        String downloadKey = request.getParameter(REQUEST_PARAMETER_SERIAL_KEY);
-        if (downloadKey == null || downloadKey.isEmpty()) {
-            String downloadFileNames = request.getParameter(REQUEST_PARAMETER_FILE_NAMES);
-            if (downloadFileNames == null) {
-                response.error("empty file name");
+        File fileBase = download.file(id);
+        File tempBase = new File(appContext.getTempDir(), DOWNLOAD_TEMP_DIR);
+        cleanupExpiredTempDownloads(tempBase, appContext.getService(Logger.class));
+
+        String downloadKey = resolveDownloadKey(fileBase, tempBase, request, response);
+        if (downloadKey == null) return;
+
+        Long offset = parseDownloadOffset(request, response);
+        if (offset == null) return;
+
+        DownloadTarget target = resolveDownloadTarget(fileBase, tempBase, downloadKey, response);
+        if (target == null) return;
+
+        long currentOffset = offset;
+        boolean isFinished = false;
+        byte[] byteRead;
+        try (RandomAccessFile raf = new RandomAccessFile(target.file, "r")) {
+            if (currentOffset >= raf.length()) {
+                response.error(ERROR_ILLEGAL_OFFSET);
                 return;
             }
+            raf.seek(currentOffset);
 
-            List<File> downloadFiles = new ArrayList<>();
-            for (String s : downloadFileNames.split(",")) {
-                s = s.trim();
-                if (hasIllegalPath(s)) {
-                    response.error("illegal file name");
-                    return;
-                }
-                File file = new File(fileBase, s);
-                if (file.isFile()) {
-                    downloadFiles.add(file);
-                }
-            }
-
-            if (!downloadFiles.isEmpty()) {
-                if (downloadFiles.size() == 1) {
-                    downloadKey = downloadFiles.get(0).getName();
-                } else {
-                    downloadKey = buildDownloadKey(downloadFiles, tempBase);
-                }
-            }
-        } else if (hasIllegalPath(downloadKey)) { // 防止通过 download_serial_key 参数进行目录穿越
-            response.error("illegal file name");
-            return;
-        }
-        if (downloadKey == null || downloadKey.isEmpty()) return;
-
-        long offset = 0;
-        String downloadOffsetParameter = request.getParameter(REQUEST_PARAMETER_OFFSET);
-        if (downloadOffsetParameter != null && !downloadOffsetParameter.isEmpty()) {
-            try {
-                offset = Long.parseLong(downloadOffsetParameter);
-            } catch (NumberFormatException ignored) { // 非法 offset 视为从头下载
-            }
-        }
-        if (offset < 0) { // 非法 offset 直接回 400，避免客户端静默等待
-            response.error("illegal download offset");
-            return;
-        }
-
-        byte[] byteRead;
-
-        boolean isTempFile = false;
-        File toDownloadFile = new File(fileBase, downloadKey); // 单文件直接下载
-        File allowedBase = fileBase;
-        if (!toDownloadFile.exists()) {
-            toDownloadFile = new File(tempBase, downloadKey); // 多文件压缩下载
-            allowedBase = tempBase;
-            isTempFile = true;
-        }
-        // 兜底校验：解析后的文件必须位于允许的基准目录内，防止符号链接等方式绕过上述检查
-        if (!isInAllowedBase(toDownloadFile, allowedBase)) {
-            response.error("illegal file name");
-            return;
-        }
-        try (RandomAccessFile raf = new RandomAccessFile(toDownloadFile, "r")) {
-            if (offset >= raf.length()) return;
-            raf.seek(offset);
-
-            byte[] block = new byte[1024 * 8];
+            byte[] block = new byte[DOWNLOAD_BLOCK_SIZE];
             int read = raf.read(block);
-            if (read <= 0) return; // 长度检查与读取之间文件被并发截断的兜底
-            if (read == block.length) {
-                byteRead = block;
-            } else {
-                byteRead = new byte[read];
-                System.arraycopy(block, 0, byteRead, 0, read);
+            if (read <= 0) { // 长度检查与读取之间文件被并发截断
+                response.error(ERROR_FILE_CHANGED);
+                return;
             }
+            byteRead = read == block.length ? block : Arrays.copyOf(block, read);
 
-            offset = raf.getFilePointer();
-            if (offset == raf.length()) {
-                offset = -1L; // 结束
-                if (isTempFile) {
-                    FileUtil.forceDeleteQuietly(toDownloadFile);
-                }
+            currentOffset = raf.getFilePointer();
+            if (currentOffset == raf.length()) {
+                currentOffset = -1L; // 结束
+                isFinished = true;
             }
+        }
+        // 须在 RandomAccessFile 关闭后删除：Windows 下打开中的文件删除会失败，并触发 forceDelete 的 2 秒重试
+        if (isFinished && target.isTemp) {
+            FileUtil.forceDeleteQuietly(target.file);
         }
         Crypto crypto = appContext.getService(Crypto.class);
         Base64Coder base64Coder = crypto.getBase64Coder();
@@ -307,12 +282,69 @@ public class DefaultAction {
 
         Map<String, String> data = new HashMap<>();
         data.put(REQUEST_PARAMETER_SERIAL_KEY, downloadKey);
-        data.put(REQUEST_PARAMETER_OFFSET, String.valueOf(offset));
+        data.put(REQUEST_PARAMETER_OFFSET, String.valueOf(currentOffset));
         data.put(REQUEST_PARAMETER_BYTES, byteEncoded);
         response.data(data);
     }
 
-    // 校验文件名/路径参数中不含目录穿越（..）或路径分隔符，防止任意文件读取
+    // 非法格式与负数统一回 400，避免同类输入两种处理策略
+    private static Long parseDownloadOffset(Request request, ResponseImpl response) {
+        String parameter = request.getParameter(REQUEST_PARAMETER_OFFSET);
+        if (parameter == null || parameter.isEmpty()) return 0L;
+
+        long offset;
+        try {
+            offset = Long.parseLong(parameter);
+        } catch (NumberFormatException e) {
+            response.error(ERROR_ILLEGAL_OFFSET);
+            return null;
+        }
+        if (offset < 0) {
+            response.error(ERROR_ILLEGAL_OFFSET);
+            return null;
+        }
+        return offset;
+    }
+
+    private static DownloadTarget resolveDownloadTarget(File fileBase, File tempBase, String downloadKey,
+                                                        ResponseImpl response) {
+        File target = new File(fileBase, downloadKey); // 单文件直接下载
+        File allowedBase = fileBase;
+        boolean isTemp = false;
+        if (!target.exists()) {
+            target = new File(tempBase, downloadKey); // 多文件压缩下载
+            allowedBase = tempBase;
+            isTemp = true;
+        }
+        // 兜底校验：解析后的文件必须位于允许的基准目录内，防止符号链接等方式绕过上述检查
+        if (!isInAllowedBase(target, allowedBase)) {
+            response.error(ERROR_ILLEGAL_FILE_NAME);
+            return null;
+        }
+        if (!target.isFile()) { // 临时文件可能已被清理，明确回错而非抛 FileNotFoundException 变成 500
+            response.error(ERROR_FILE_NOT_FOUND);
+            return null;
+        }
+        return new DownloadTarget(target, isTemp);
+    }
+
+    private static final class DownloadTarget {
+        final File file;
+        final boolean isTemp;
+
+        DownloadTarget(File file, boolean isTemp) {
+            this.file = file;
+            this.isTemp = isTemp;
+        }
+    }
+
+    // 校验文件名/路径参数中不含目录穿越（..）或路径分隔符；非法时立即回错，返回 true 表示已拒绝
+    private static boolean hasIllegalName(Request request, String name) {
+        if (name == null || !hasIllegalPath(name)) return false;
+        request.getResponse().error(ERROR_ILLEGAL_FILE_NAME);
+        return true;
+    }
+
     private static boolean hasIllegalPath(String name) {
         return name.contains("..") || name.contains("/") || name.contains("\\");
     }
@@ -325,6 +357,14 @@ public class DefaultAction {
             return filePath.equals(basePath) || filePath.startsWith(basePath + File.separator);
         } catch (IOException e) {
             return false;
+        }
+    }
+
+    private static void writeFilteredResponse(Request request, Map<String, String> data,
+                                              FieldType fieldType, Predicate<ModelField> predicate) {
+        ResponseImpl response = (ResponseImpl) request.getResponse();
+        if (response.getData() == null && data != null) {
+            response.data(filterMapData(data, filterFields(request, fieldType, predicate)));
         }
     }
 
@@ -341,7 +381,7 @@ public class DefaultAction {
 
     private static Map<String, String> toSaveData(Request request, Predicate<ModelField> predicate) {
         Map<String, String> data = new HashMap<>();
-        for (String field : selectFormFields(request, predicate)) {
+        for (String field : filterFields(request, FieldType.form, predicate)) {
             String parameter = request.getParameter(field);
             if (parameter != null) {
                 data.put(field, parameter);
@@ -362,47 +402,86 @@ public class DefaultAction {
         }
     }
 
-    private static String[] selectFormFields(Request request, Predicate<ModelField> predicate) {
-        RequestImpl requestImpl = (RequestImpl) request;
-        Model currentModel = requestImpl.getCurrentModel();
-        return currentModel.fields.stream().filter(modelField -> modelField.field_type == FieldType.form).filter(predicate).map(mf -> mf.code).toArray(String[]::new);
+    // RequestImpl/ResponseImpl 由 AppStubLocalImpl 构造并传入，此处按框架事实强转，不对外暴露实现类
+    private static String[] filterFields(Request request, FieldType fieldType, Predicate<ModelField> predicate) {
+        Model currentModel = ((RequestImpl) request).getCurrentModel();
+        return currentModel.fields.stream()
+                .filter(modelField -> modelField.field_type == fieldType)
+                .filter(predicate)
+                .map(modelField -> modelField.code)
+                .toArray(String[]::new);
     }
 
-    private static String[] selectMonitoringFields(Request request, Predicate<ModelField> predicate) {
-        RequestImpl requestImpl = (RequestImpl) request;
-        Model currentModel = requestImpl.getCurrentModel();
-        return currentModel.fields.stream().filter(modelField -> modelField.field_type == FieldType.monitor).filter(predicate).map(mf -> mf.code).toArray(String[]::new);
+    // 下载临时文件按时间前缀清理；单文件下载同样触发，避免只在多文件打包时才清理
+    private static void cleanupExpiredTempDownloads(File keyDir, Logger logger) {
+        String[] historicalKeys = keyDir.list();
+        if (historicalKeys == null) return;
+
+        SimpleDateFormat format = new SimpleDateFormat("yyyyMMddHHmmss");
+        long now = System.currentTimeMillis();
+        for (String historicalKey : historicalKeys) {
+            int separator = historicalKey.indexOf(DOWNLOAD_TEMP_KEY_SEPARATOR);
+            if (separator < 0) continue; // 无时间前缀：打包用的 UUID 临时目录等，由各自 finally 自行删除
+            long time;
+            try {
+                time = format.parse(historicalKey.substring(0, separator)).getTime();
+            } catch (Exception e) {
+                logWarn(logger, "failed to parse download temp file name: " + historicalKey);
+                continue;
+            }
+            if (now - time <= DOWNLOAD_TEMP_RETENTION_MILLIS) continue;
+            if (!new File(keyDir, historicalKey).delete()) {
+                logWarn(logger, "failed to delete expired download temp file: " + historicalKey);
+            }
+        }
+    }
+
+    // Logger 服务未注册时降级 stderr，与 AppDriver 的降级方式保持一致
+    private static void logWarn(Logger logger, String message) {
+        if (logger != null) logger.warn(message);
+        else System.err.println(message);
+    }
+
+    private static String resolveDownloadKey(File fileBase, File tempBase, Request request,
+                                             ResponseImpl response) throws IOException {
+        String downloadKey = request.getParameter(REQUEST_PARAMETER_SERIAL_KEY);
+        if (downloadKey != null && !downloadKey.isEmpty()) {
+            // 防止通过 download_serial_key 参数进行目录穿越
+            if (hasIllegalName(request, downloadKey)) return null;
+            return downloadKey;
+        }
+
+        String downloadFileNames = request.getParameter(REQUEST_PARAMETER_FILE_NAMES);
+        if (downloadFileNames == null) {
+            response.error(ERROR_EMPTY_FILE_NAME);
+            return null;
+        }
+
+        List<File> downloadFiles = new ArrayList<>();
+        for (String name : downloadFileNames.split(",")) {
+            String trimmed = name.trim();
+            if (hasIllegalName(request, trimmed)) return null;
+            File file = new File(fileBase, trimmed);
+            if (file.isFile()) {
+                downloadFiles.add(file);
+            }
+        }
+        if (downloadFiles.isEmpty()) {
+            response.error(ERROR_FILE_NOT_FOUND);
+            return null;
+        }
+        return downloadFiles.size() == 1
+                ? downloadFiles.get(0).getName()
+                : buildDownloadKey(downloadFiles, tempBase);
     }
 
     // 为支持大文件续传，下载必需有 key
     private static String buildDownloadKey(List<File> downloadFiles, File keyDir) throws IOException {
         SimpleDateFormat format = new SimpleDateFormat("yyyyMMddHHmmss");
-        String keySP = "-";
-
-        // 清理历史的临时文件
-        String[] list = keyDir.list();
-        if (list != null) {
-            for (String historicalKey : list) {
-                boolean delete = false;
-                try {
-                    int i = historicalKey.indexOf(keySP);
-                    long time = format.parse(historicalKey.substring(0, i)).getTime();
-                    if (System.currentTimeMillis() - time > 1000 * 60 * 60 * 24 * 7) { // 清理可能下载失败的文件
-                        delete = true;
-                    }
-                } catch (Exception e) {
-                    // 文件名不含时间前缀属历史遗留/外部产物，跳过即可；打印原始文件名辅助排查
-                    System.err.println("failed to parse time: " + historicalKey);
-                }
-                if (delete) {
-                    new File(keyDir, historicalKey).delete();
-                }
-            }
-        }
-
-        String key = format.format(new Date()) + keySP + UUID.randomUUID().toString().replace("-", "");
+        String key = format.format(new Date()) + DOWNLOAD_TEMP_KEY_SEPARATOR + UUID.randomUUID().toString().replace("-", "");
         File zipTo = new File(keyDir, key);
-        File tempDir = new File(keyDir, UUID.randomUUID().toString());// 保障压缩文件的层次结构
+        // 打包临时目录不带分隔符，清理逻辑据此跳过
+        File tempDir = new File(keyDir, UUID.randomUUID().toString().replace("-", ""));
         try {
             for (File file : downloadFiles) {
                 FileUtil.copyFileOrDirectory(file, new File(tempDir, file.getName()));

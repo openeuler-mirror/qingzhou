@@ -36,6 +36,8 @@ public class AppMonitorMetrics implements MetricProvider {
 
     // 采集失败按阶段计数：抓取是只读观测面，单目标失败不得打断整次抓取，失败以 counter 暴露而非静默
     private final Map<String, AtomicLong> errors = new ConcurrentHashMap<>();
+    // 单目标连续失败次数：总失败数看不出「某个应用已长期采不到」，恢复即清零
+    private final Map<String, AtomicLong> targetFailures = new ConcurrentHashMap<>();
 
     @Override
     public Set<Metric> collectMetrics() {
@@ -49,6 +51,9 @@ public class AppMonitorMetrics implements MetricProvider {
         errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
                 Metric.Type.COUNTER, Collections.singletonMap("stage", stage),
                 "Monitoring collections that failed, by stage")));
+        targetFailures.forEach((target, count) -> metrics.add(Metric.of("monitor_target_failures", count.get(),
+                Metric.Type.GAUGE, Collections.singletonMap("target", target),
+                "Consecutive failed monitoring collections, by target")));
         return metrics;
     }
 
@@ -77,16 +82,17 @@ public class AppMonitorMetrics implements MetricProvider {
         try {
             target.stub.invokeApp(request);
         } catch (Throwable e) {
-            failed("invoke");
+            failed("invoke", target);
             logger.warn("failed to collect monitoring data of " + target + ": " + e.getMessage());
             return Collections.emptySet();
         }
 
         ResponseImpl response = request.getResponse();
         if (!response.isSuccess()) {
-            failed("response");
+            failed("response", target);
             return Collections.emptySet();
         }
+        targetFailures.remove(target.toString()); // 恢复即清零：连续失败次数只在目标持续故障时增长
         Object data = response.getData();
         if (!(data instanceof Map)) return Collections.emptySet(); // 应用未提供监视数据
 
@@ -129,8 +135,9 @@ public class AppMonitorMetrics implements MetricProvider {
         return value == null ? "" : value; // 同一指标族的 label 集须固定，无文案时留空值
     }
 
-    private void failed(String stage) {
+    private void failed(String stage, Target target) {
         errors.computeIfAbsent(stage, key -> new AtomicLong()).incrementAndGet();
+        targetFailures.computeIfAbsent(target.toString(), key -> new AtomicLong()).incrementAndGet();
     }
 
     private static final class Target {

@@ -1,14 +1,10 @@
 package qingzhou.registry.impl;
 
-import java.io.File;
-import java.io.InputStream;
-import java.io.UnsupportedEncodingException;
+import java.io.*;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
+import java.util.*;
 
 import qingzhou.crypto.EpochKeyRotatingCipher;
 import qingzhou.dto.RequestImpl;
@@ -133,14 +129,16 @@ class AppStubRemoteImpl implements AppStubRemote {
         long offset = 0;
         byte[] buffer = new byte[UPLOAD_CHUNK_BYTES];
         try (InputStream in = Files.newInputStream(file.toPath())) {
-            int bytesRead = Math.max(in.read(buffer), 0); // 空文件也要发一个分片，用于建立远端临时文件
-            while (true) {
+            int bytesRead = in.read(buffer);
+            if (bytesRead < 0) { // 空文件也要发一个分片，用于建立远端临时文件
+                return sendChunk(key, offset, new byte[0], cipher);
+            }
+            // 只能以 -1 判定文件结尾：短读（非 EOF）时提前 break 会静默截断文件
+            while (bytesRead >= 0) {
                 byte[] chunk = bytesRead == buffer.length ? buffer : Arrays.copyOf(buffer, bytesRead);
                 key = sendChunk(key, offset, chunk, cipher);
                 offset += bytesRead;
-                if (bytesRead < buffer.length) break;
                 bytesRead = in.read(buffer);
-                if (bytesRead < 0) break;
             }
         }
         return key;

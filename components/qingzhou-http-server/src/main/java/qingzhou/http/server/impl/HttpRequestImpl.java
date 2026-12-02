@@ -22,6 +22,8 @@ public class HttpRequestImpl implements HttpRequest {
     private volatile byte[] requestBody;
     private volatile Map<String, List<String>> parameters;
     private final Object parameterLock = new Object();
+    // Cookie 头在请求生命周期内不变：按请求缓存一次解析结果，避免每次查询都全量重建
+    private volatile Map<CharSequence, List<Cookie>> parsedCookies;
 
     // 认证结果：由认证层写入，对外只暴露只读的强类型接口
     private final AtomicBoolean authSet = new AtomicBoolean();
@@ -76,7 +78,10 @@ public class HttpRequestImpl implements HttpRequest {
 
     @Override
     public String getCookie(String name) {
-        Map<CharSequence, List<Cookie>> allCookies = request.allCookies();
+        Map<CharSequence, List<Cookie>> allCookies = parsedCookies;
+        if (allCookies == null) { // 请求头在请求生命周期内不变，解析结果可复用（单请求内被查询多次）
+            parsedCookies = allCookies = request.allCookies();
+        }
         List<Cookie> cookies = allCookies.get(name);
         return cookies == null || cookies.isEmpty() ? null : cookies.get(0).value();
     }

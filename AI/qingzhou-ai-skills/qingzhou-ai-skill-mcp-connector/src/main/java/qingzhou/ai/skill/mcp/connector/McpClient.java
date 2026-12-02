@@ -11,7 +11,6 @@ import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 
 final class McpClient {
-    static final int READ_TIMEOUT = 60_000;
     private static final String FALLBACK_VERSION = "2025-03-26";
     private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
     private static final String SESSION_HEADER = "Mcp-Session-Id";
@@ -24,17 +23,19 @@ final class McpClient {
     private final Json json;
     private final Logger logger;
     private final String qzVersion;
+    private final int readTimeoutMs;
 
     private final AtomicLong requestIds = new AtomicLong();
     private volatile String protocolVersion; // 非 null 即已完成 initialize
     private volatile String sessionId;
 
-    McpClient(McpConfig config, HttpClient httpClient, Json json, Logger logger, String qzVersion) {
+    McpClient(McpConfig config, HttpClient httpClient, Json json, Logger logger, String qzVersion, int readTimeoutMs) {
         this.config = config;
         this.httpClient = httpClient;
         this.json = json;
         this.logger = logger;
         this.qzVersion = qzVersion;
+        this.readTimeoutMs = readTimeoutMs;
     }
 
     List<Map<String, Object>> listTools() throws Exception {
@@ -73,6 +74,7 @@ final class McpClient {
             } catch (Exception e) {
                 if (attempt > 0 || !(e instanceof SessionLostException)) throw e;
 
+                McpSkillMetrics.reconnect();
                 logger.warn("mcp session of [" + config.id + "] expired, reconnecting");
                 protocolVersion = null; // 强制重连后重新 initialize，服务端已丢失会话
                 sessionId = null;
@@ -136,8 +138,10 @@ final class McpClient {
     }
 
     private Map<String, Object> request(String method, Map<String, Object> params) throws Exception {
+        McpSkillMetrics.request();
         long id = requestIds.incrementAndGet();
-        McpResponse mcpResponse = new McpResponse(json, config, id);
+        // 等待上限略长于读超时：读超时先触发由 HttpListener 报错收口，此处只兜住彻底无响应的场景
+        McpResponse mcpResponse = new McpResponse(json, config, id, readTimeoutMs + 5_000);
         Response response = send(method, params, id, mcpResponse);
         try {
             int status = response.getStatus();
@@ -149,6 +153,10 @@ final class McpClient {
             }
 
             return mcpResponse.await();
+        } catch (Exception e) {
+            // 失败原因取值域固定：会话失效与其它传输失败对运维的含义完全不同
+            McpSkillMetrics.failure(e instanceof SessionLostException ? "session_lost" : "transport");
+            throw e;
         } finally {
             response.cancel();
         }
@@ -165,7 +173,7 @@ final class McpClient {
                 .method(HttpMethod.POST)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream")
-                .readTimeout(READ_TIMEOUT)
+                .readTimeout(readTimeoutMs)
                 .trustAllCertificates() // 受控内网降级：需 allow_ssl_trust_all=true
                 .maxBodySize(MAX_RESPONSE_BYTES);
         config.headers.forEach(request::header);
@@ -174,8 +182,10 @@ final class McpClient {
         request.body(json.toJson(envelope).getBytes(StandardCharsets.UTF_8));
 
         Response response = httpClient.send(request, listener); // listener 为 null 即同步整读
-        String session = response.getHeader(SESSION_HEADER); // 会话 id 仅由服务端在 initialize 响应下发
-        if (session != null) sessionId = session;
+        if ("initialize".equals(method)) { // 会话 id 仅由服务端在 initialize 响应下发，其余响应不得改写当前会话
+            String session = response.getHeader(SESSION_HEADER);
+            if (session != null) sessionId = session;
+        }
         return response;
     }
 

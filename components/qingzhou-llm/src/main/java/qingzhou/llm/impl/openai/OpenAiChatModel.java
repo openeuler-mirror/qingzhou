@@ -5,9 +5,13 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 import qingzhou.crypto.Crypto;
-import qingzhou.http.client.*;
+import qingzhou.http.client.HttpClient;
+import qingzhou.http.client.HttpListener;
+import qingzhou.http.client.Request;
+import qingzhou.http.client.Response;
 import qingzhou.json.Json;
 import qingzhou.llm.*;
+import qingzhou.llm.impl.LlmMetrics;
 import qingzhou.llm.impl.ToolCallInfo;
 import qingzhou.llm.impl.Utils;
 
@@ -29,8 +33,8 @@ class OpenAiChatModel implements ChatModel {
         this.crypto = crypto;
         this.syncSender = new SyncSender(builder, httpClient, json, crypto);
 
-        if (builder.getTools() != null) {
-            builder.getTools().forEach(tool -> baseTools.put(tool.name(), tool));
+        if (builder.tools != null) {
+            builder.tools.forEach(tool -> baseTools.put(tool.name(), tool));
         }
     }
 
@@ -42,11 +46,11 @@ class OpenAiChatModel implements ChatModel {
     @Override
     public void chat(String message, ChatListener chatListener, Attachment... attachment) {
         try {
-            if (builder.getSkills() != null && !builder.getSkills().isEmpty()) {
+            if (builder.skills != null && !builder.skills.isEmpty()) {
                 // 技能匹配是同步的 LLM 调用且期间无其它事件，先告知客户端当前阶段，避免误判卡死
                 chatListener.onSkillMatch();
             }
-            Collection<Skill> activeSkills = Utils.getActiveSkills(builder.getSkills(), message, builder::newSameConfigBuilder);
+            Collection<Skill> activeSkills = Utils.getActiveSkills(builder.skills, message, builder::newSameConfigBuilder);
             Map<String, Tool> activeTools = Utils.getActiveTools(activeSkills, baseTools);
 
             Map<String, Object> systemMessage = builder.buildSystemMessage(activeSkills);
@@ -69,7 +73,7 @@ class OpenAiChatModel implements ChatModel {
      * 请求返回 200 后本方法立即返回，流式读取与后续回调（onBody/onComplete/onError）在后台线程进行。
      */
     private void doChat(List<Object> messages, List<Object> toolDefs, ChatListener chatListener, Map<String, Tool> tools, int toolIteration) {
-        if (toolIteration >= builder.getMaxToolIterations()) { // 达到工具调用上限：明确告知调用方，避免静默终止
+        if (toolIteration >= builder.llmOptions.maxToolIterations) { // 达到工具调用上限：明确告知调用方，避免静默终止
             Utils.println("Tool iterations have reached the limit: " + toolIteration);
             messages.add(builder.buildUserMessageForMaxToolIterations());
             toolDefs = null; // 工具调用到最大轮次后，也需要无工具再请求一次，强制要求给出最后结论
@@ -91,17 +95,20 @@ class OpenAiChatModel implements ChatModel {
             chatListener.onSubscribe(response::cancel);
             if (response.getStatus() == 200) return;
 
-            if (Utils.isRetryableStatus(response.getStatus()) && attempt < builder.getMaxRetries()) {
+            if (Utils.isRetryableStatus(response.getStatus()) && attempt < builder.llmOptions.maxRetries) {
                 LlmMetrics.retry();
                 Utils.sleepBackoff(attempt);
                 sendWithRetry(messages, toolDefs, chatListener, llmCallingListener, attempt + 1);
                 return;
             }
             LlmMetrics.failure(String.valueOf(response.getStatus()));
-            chatListener.onError("API error " + response.getStatus() + ": " + Utils.truncate(new String(response.getBody(), StandardCharsets.UTF_8), 200));
+            // 上游错误体可能含账号/路由等内部信息：只入服务端日志，客户端仅收通用文案
+            Utils.println("llm api error " + response.getStatus() + ": "
+                    + Utils.truncate(new String(response.getBody(), StandardCharsets.UTF_8), 200, "error_body"));
+            chatListener.onError("模型服务返回错误（HTTP " + response.getStatus() + "）");
         } catch (Exception e) {
             // 网络异常（连接失败/超时等）同样属于瞬时故障，参与指数退避重试
-            if (attempt < builder.getMaxRetries()) {
+            if (attempt < builder.llmOptions.maxRetries) {
                 LlmMetrics.retry();
                 Utils.sleepBackoff(attempt);
                 sendWithRetry(messages, toolDefs, chatListener, llmCallingListener, attempt + 1);
@@ -125,6 +132,7 @@ class OpenAiChatModel implements ChatModel {
         private final AtomicReference<String> reasoningField = new AtomicReference<>();
         private final Map<Integer, ToolCallInfo> toolCalls = new TreeMap<>();
         private boolean streamRetried; // 流式读取中断后是否已重发过（仅允许一次，避免重复输出）
+        private boolean parseFailureLogged; // 畸形 chunk 只记录首次，避免整条流刷屏
         private String finishReason; // 最后一个 chunk 的 finish_reason（stop / length / tool_calls ...）
         private Map<String, Object> usage; // 流式末尾 usage chunk（依赖 stream_options.include_usage）
 
@@ -201,8 +209,13 @@ class OpenAiChatModel implements ChatModel {
                         }
                     }
                 }
-            } catch (Exception ignored) {
-                // 单行解析失败不影响流式输出
+            } catch (Exception e) {
+                // 单行解析失败不影响流式输出；仅首次记录，避免畸形流刷屏。计数不受日志抑制，否则畸形流被系统性低估
+                LlmMetrics.streamParseFailure();
+                if (!parseFailureLogged) {
+                    parseFailureLogged = true;
+                    Utils.println("failed to parse stream chunk: " + Utils.errorMessage(e));
+                }
             }
         }
 
@@ -222,14 +235,20 @@ class OpenAiChatModel implements ChatModel {
                     messages.add(builder.buildAssistantMessage(content.toString(), reasoningContent.toString(), reasoningField.get(), toolCalls.values()));
 
                     chatListener.onReasoningPause();
+                    LlmMetrics.toolIteration();
                     for (ToolCallInfo toolCallInfo : toolCalls.values()) {
+                        LlmMetrics.toolCall();
                         chatListener.onToolCall(toolCallInfo.getId(), toolCallInfo.getName(), toolCallInfo.getArguments());
-                        messages.add(builder.buildToolMessage(toolCallInfo.getId(), Utils.invokeTool(toolCallInfo, tools, json, builder.getInterceptor())));
+                        Utils.ToolOutcome outcome = Utils.invokeTool(toolCallInfo, tools, json, builder.interceptor);
+                        messages.add(builder.buildToolMessage(toolCallInfo.getId(), outcome.content));
+                        chatListener.onToolResult(toolCallInfo.getId(), toolCallInfo.getName(), outcome.ok);
                     }
 
                     doChat(messages, toolDefs, chatListener, tools, toolIteration + 1);
                 } else {
                     if ("length".equals(finishReason)) {
+                        // 输出被 max_tokens 截断：只在正文里提示一次，故须单独计数
+                        LlmMetrics.truncation("output");
                         chatListener.onMessage(TRUNCATED_NOTICE);
                     }
                     chatListener.onComplete();

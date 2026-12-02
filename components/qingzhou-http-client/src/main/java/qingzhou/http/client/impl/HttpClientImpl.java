@@ -88,6 +88,7 @@ public class HttpClientImpl implements HttpClient {
 
         if (req.headers != null) {
             for (Map.Entry<String, String> entry : req.headers.entrySet()) {
+                validateHeader(entry.getKey(), entry.getValue());
                 conn.setRequestProperty(entry.getKey(), entry.getValue());
             }
         }
@@ -103,6 +104,8 @@ public class HttpClientImpl implements HttpClient {
         boolean doDisconnect = true;
         try {
             if (body != null) {
+                // 定长流式：否则 HttpURLConnection 会先把整个 body 缓冲进堆再发出，多一次全量拷贝
+                conn.setFixedLengthStreamingMode(body.length);
                 try (OutputStream out = conn.getOutputStream()) {
                     out.write(body, 0, body.length);
                     out.flush();
@@ -198,6 +201,17 @@ public class HttpClientImpl implements HttpClient {
             }
         }
         write(output, "\r\n");
+    }
+
+    // 头名/值含 CR/LF/NUL 会构造出额外请求头（请求头注入），与 server 侧校验对齐
+    private static void validateHeader(String name, String value) {
+        if (name == null || value == null || hasBreak(name) || hasBreak(value)) {
+            throw new IllegalArgumentException("invalid http header: " + name);
+        }
+    }
+
+    private static boolean hasBreak(String text) {
+        return text.indexOf('\r') >= 0 || text.indexOf('\n') >= 0 || text.indexOf('\0') >= 0;
     }
 
     // multipart 字段名/文件名合法性：禁止换行与引号（预编译，多文件上传时免重复编译正则）

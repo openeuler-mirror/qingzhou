@@ -24,7 +24,7 @@ import qingzhou.monitor.api.MetricProvider;
  * MCP over Streamable HTTP（POST /mcp）：OSGi 生命周期、工具注册与异步响应收尾。
  * 协议收发见 {@link JsonRpc}，方法语义见 {@link McpMethods}，执行线程见 {@link WorkerPool}。
  */
-@Component(configurationPid = "qingzhou-ai", configurationPolicy = ConfigurationPolicy.REQUIRE,
+@Component(configurationPid = "qingzhou-ai-mcp", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {
                 HttpHandler.HANDLE_PATH + "=/ai/mcp",
                 HttpHandler.HANDLE_PATH_ABSOLUTE + "=true",
@@ -43,6 +43,8 @@ public class McpServer implements HttpHandler, MetricProvider {
     private final ToolRegistry toolRegistry = new ToolRegistry();
     private final ToolCallStats toolStats = new ToolCallStats();
     private final AtomicLong rejected = new AtomicLong();
+    // 排队过期：请求已在队列里等到超出预算，说明线程数相对负载长期不足
+    private final AtomicLong expired = new AtomicLong();
     private volatile WorkerPool workers;
     private volatile JsonRpc jsonRpc;
 
@@ -78,6 +80,8 @@ public class McpServer implements HttpHandler, MetricProvider {
                 "Tool requests completed by the worker pool"));
         metrics.add(Metric.of("requests_rejected_total", rejected.get(), Metric.Type.COUNTER,
                 "Requests rejected because the worker pool was full"));
+        metrics.add(Metric.of("requests_expired_total", expired.get(), Metric.Type.COUNTER,
+                "Requests that waited in the worker queue beyond the queue timeout"));
         metrics.add(Metric.of("tools_registered", toolRegistry.size(), Metric.Type.GAUGE,
                 "MCP tools currently registered"));
         metrics.add(Metric.of("tool_calls_total", toolStats.calls(), Metric.Type.COUNTER,
@@ -108,6 +112,7 @@ public class McpServer implements HttpHandler, MetricProvider {
     private void respond(HttpRequest httpRequest, HttpResponse httpResponse, byte[] requestBody, long enqueuedAt) {
         try {
             if (workers.isExpired(enqueuedAt)) {
+                expired.incrementAndGet();
                 logger.warn("mcp queued request expired");
                 write(httpResponse, JsonRpc.failure(503, "Queued request expired"));
                 return;

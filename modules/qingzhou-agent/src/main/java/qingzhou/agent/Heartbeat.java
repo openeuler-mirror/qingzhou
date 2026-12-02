@@ -4,14 +4,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.ConnectException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.Timer;
-import java.util.TimerTask;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.osgi.service.component.annotations.*;
@@ -30,7 +23,8 @@ import qingzhou.registry.AgentDomainService;
 import qingzhou.registry.Constants;
 
 @Component(configurationPid = "qingzhou-agent", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = MetricProvider.PROVIDER_ID + "=agent")
+        property = MetricProvider.PROVIDER_ID + "=agent",
+        service = {MetricProvider.class, Heartbeat.class}) // 中心数量只属本类，指标出口须按实现类引用
 public class Heartbeat implements MetricProvider {
     // 心跳周期默认 6s：单次请求上限 2s，故障探测 + 接管注册合计 ≤10s；沿用客户端默认 60s 会把切换拖到分钟级
     private static final int REQUEST_TIMEOUT_MILLIS = 2000;
@@ -87,6 +81,7 @@ public class Heartbeat implements MetricProvider {
             public void run() {
                 try {
                     if (agentInstanceManager.instanceChanged()) {
+                        AgentMetrics.reregistration();
                         agentInstanceManager.reCacheInstanceInfo();
                         registered = false; // 新 id + 新 secret，需重新完整注册
                     }
@@ -132,17 +127,24 @@ public class Heartbeat implements MetricProvider {
     // 回切探测只能用完整注册报文（含 instanceSecret）：各中心同属一个信任域是自动回切的前提
     private void send() {
         boolean canRenew = registered;
+        boolean rejected = false;
         for (String url : registerUrls) {
-            if (sendTo(url, canRenew && url.equals(activeUrl))) {
+            SendResult result = sendTo(url, canRenew && url.equals(activeUrl));
+            if (result == SendResult.REGISTERED) {
+                // 首次登记不算切换：主备之间的每次往返都会换 instanceId，抖动只能由切换次数暴露
+                if (activeUrl != null && !url.equals(activeUrl)) AgentMetrics.centerSwitch();
                 activeUrl = url;
                 registered = true;
                 return;
             }
+            if (result == SendResult.REJECTED) rejected = true;
         }
-        registered = false;
+        // 网络失败不改写 registered：保持续期，避免每次超时都换取新 instanceId 而制造新旧 id 并存的 AAD 失配窗口；
+        // 只有中心明确拒绝（实例已被超时剔除）才退化为完整注册
+        if (rejected) registered = false;
     }
 
-    private boolean sendTo(String url, boolean canRenew) {
+    private SendResult sendTo(String url, boolean canRenew) {
         try {
             Payload payload = getPayload(canRenew);
             String requestUrl = url + "?"
@@ -159,7 +161,7 @@ public class Heartbeat implements MetricProvider {
 
             if (response.getStatus() == 304) {
                 renewed.incrementAndGet();
-                return true;
+                return SendResult.REGISTERED;
             }
 
             // 200 只对应新实例登记（续期成功恒为 304）：最小心跳在实例已失效时会被解密拒绝回 400，
@@ -167,7 +169,7 @@ public class Heartbeat implements MetricProvider {
             if (response.getStatus() != 200) {
                 errorResponses.incrementAndGet();
                 logger.error("response code error [ " + response.getStatus() + " ] : " + url);
-                return false;
+                return SendResult.REJECTED;
             }
 
             InstanceInfo cachedInstance = agentInstanceManager.getCachedInstance();
@@ -176,16 +178,23 @@ public class Heartbeat implements MetricProvider {
             cachedInstance.setId(new String(registeredInstanceId, StandardCharsets.UTF_8));
             registeredCount.incrementAndGet();
             logger.info(cachedInstance.getAppMetas().size() + " apps registered");
-            return true;
+            return SendResult.REGISTERED;
         } catch (ConnectException e) {
             connectFailures.incrementAndGet();
             logger.error("failed to connect to the URL: " + url + ", msg: " + e.getMessage());
-            return false;
+            return SendResult.UNREACHABLE;
         } catch (Exception e) {
             networkFailures.incrementAndGet();
             logger.error(e.getMessage(), e);
-            return false;
+            return SendResult.UNREACHABLE;
         }
+    }
+
+    // 注册结果三态：网络不可达不等于实例失效，二者对 registered 的影响不同
+    private enum SendResult {
+        REGISTERED,
+        REJECTED,
+        UNREACHABLE
     }
 
     private String encode(String value) throws UnsupportedEncodingException {
@@ -207,6 +216,11 @@ public class Heartbeat implements MetricProvider {
                     agentDomainService.aadForRegistry(agentCipherManager.getAgentDomain(), null),
                     "");
         }
+    }
+
+    // 指标入口：配置的中心数决定故障切换的冗余度，须与实际生效配置一致
+    int centers() {
+        return registerUrls == null ? 0 : registerUrls.size();
     }
 
     private static class Payload {

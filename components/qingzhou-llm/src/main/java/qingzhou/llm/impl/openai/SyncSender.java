@@ -14,6 +14,7 @@ import qingzhou.json.Json;
 import qingzhou.llm.Attachment;
 import qingzhou.llm.Skill;
 import qingzhou.llm.Tool;
+import qingzhou.llm.impl.LlmMetrics;
 import qingzhou.llm.impl.ToolCallInfo;
 import qingzhou.llm.impl.Utils;
 
@@ -32,7 +33,7 @@ class SyncSender {
 
     String chat(Map<String, Tool> baseTools, String message, Attachment... attachment) {
         try {
-            Collection<Skill> activeSkills = Utils.getActiveSkills(builder.getSkills(), message, builder::newSameConfigBuilder);
+            Collection<Skill> activeSkills = Utils.getActiveSkills(builder.skills, message, builder::newSameConfigBuilder);
             Map<String, Tool> activeTools = Utils.getActiveTools(activeSkills, baseTools);
 
             List<Object> messages = new ArrayList<>();
@@ -42,7 +43,7 @@ class SyncSender {
             messages.add(builder.buildUserMessage(message, attachment));
             List<Object> toolDefs = builder.buildToolDefinitions(activeTools.values());
 
-            for (int i = 0; i < builder.getMaxToolIterations(); i++) {
+            for (int i = 0; i < builder.llmOptions.maxToolIterations; i++) {
                 Response response = sendSync(messages, toolDefs, 0);
                 Map<String, Object> msg = requireResponseMessage(response);
 
@@ -51,19 +52,23 @@ class SyncSender {
                     String content = builder.extractText(msg.get("content"));
                     return content != null ? content : "";
                 }
+                LlmMetrics.toolIteration();
                 messages.add(msg);
                 for (ToolCallInfo toolCall : toolCalls) {
-                    messages.add(builder.buildToolMessage(toolCall.getId(), Utils.invokeTool(toolCall, activeTools, json, builder.getInterceptor())));
+                    LlmMetrics.toolCall();
+                    Utils.ToolOutcome toolOutcome = Utils.invokeTool(toolCall, activeTools, json, builder.interceptor);
+                    messages.add(builder.buildToolMessage(toolCall.getId(), toolOutcome.content));
                 }
             }
-            Utils.println("Tool iterations have reached the limit: " + builder.getMaxToolIterations());
+            Utils.println("Tool iterations have reached the limit: " + builder.llmOptions.maxToolIterations);
             messages.add(builder.buildUserMessageForMaxToolIterations());
             Response response = sendSync(messages, null, 0); // 工具调用到最大轮次后，也需要无工具再请求一次，强制要求给出最后结论
             Map<String, Object> msg = requireResponseMessage(response);
             String content = builder.extractText(msg.get("content"));
             return content != null ? content : "";
         } catch (Exception e) {
-            Utils.println("Chat failed: " + Utils.errorMessage(e));
+            // errorMessage 不带异常类型，补上类型便于定位失败原因
+            Utils.println("Chat failed: " + e.getClass().getSimpleName() + ": " + Utils.errorMessage(e));
             return null;
         }
     }
@@ -75,7 +80,7 @@ class SyncSender {
             Request request = Utils.newLlmRequest(builder.buildLlmRequest(messages, toolDefs, false), false, builder, httpClient, json, crypto);
             response = httpClient.send(request);
         } catch (Exception e) {
-            if (attempt < builder.getMaxRetries()) {
+            if (attempt < builder.llmOptions.maxRetries) {
                 LlmMetrics.retry();
                 Utils.sleepBackoff(attempt);
                 return sendSync(messages, toolDefs, attempt + 1);
@@ -85,13 +90,14 @@ class SyncSender {
         int status = response.getStatus();
         if (status != 200) {
             // 同步响应体已读完并关闭流，连接可直接复用，无需 cancel（cancel 仅用于中止流式响应）
-            if (Utils.isRetryableStatus(status) && attempt < builder.getMaxRetries()) {
+            if (Utils.isRetryableStatus(status) && attempt < builder.llmOptions.maxRetries) {
                 LlmMetrics.retry();
                 Utils.sleepBackoff(attempt);
                 return sendSync(messages, toolDefs, attempt + 1);
             }
             LlmMetrics.failure(String.valueOf(status));
-            throw new IllegalStateException("API error " + status + ": " + Utils.truncate(new String(response.getBody(), StandardCharsets.UTF_8), 200));
+            throw new IllegalStateException("API error " + status + ": "
+                    + Utils.truncate(new String(response.getBody(), StandardCharsets.UTF_8), 200, "error_body"));
         }
         return response;
     }
@@ -121,11 +127,12 @@ class SyncSender {
         List<Map<String, Object>> choices = (List<Map<String, Object>>) data.get("choices");
         if (choices == null || choices.isEmpty()) {
             // 200 但无 choices 属于异常响应（如网关返回了非 OpenAI 格式），并入失败路径而非冒充空回答
-            throw new IllegalStateException("API returned no choices: " + Utils.truncate(body, 500));
+            throw new IllegalStateException("API returned no choices: " + Utils.truncate(body, 500, "error_body"));
         }
         Map<String, Object> message = (Map<String, Object>) choices.get(0).get("message");
         if (message == null) {
-            throw new IllegalStateException("API response missing message: " + Utils.truncate(body, 500));
+            throw new IllegalStateException("API response missing message: "
+                    + Utils.truncate(body, 500, "error_body"));
         }
         return message;
     }

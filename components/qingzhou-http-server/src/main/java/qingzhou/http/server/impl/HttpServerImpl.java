@@ -18,7 +18,8 @@ import reactor.core.publisher.Mono;
 import reactor.netty.DisposableServer;
 import reactor.netty.resources.LoopResources;
 
-@Component(immediate = true, configurationPid = "qingzhou-http-server", configurationPolicy = ConfigurationPolicy.REQUIRE)
+@Component(immediate = true, configurationPid = "qingzhou-http-server", configurationPolicy = ConfigurationPolicy.REQUIRE,
+        service = {HttpServer.class, HttpServerImpl.class}) // 指标抓取须按实现类取连接数，接口未暴露该只读量
 public class HttpServerImpl implements HttpServer {
     @Reference
     private Crypto crypto;
@@ -31,6 +32,12 @@ public class HttpServerImpl implements HttpServer {
 
     private LoopResources loopResources;
     private DisposableServer disposableServer;
+    // 连接数上限内计数：关闭回调是唯一归还点，故实例级持有即可，无需随配置重建
+    private final AtomicInteger connections = new AtomicInteger();
+
+    int activeConnections() {
+        return connections.get();
+    }
 
     @Activate
     public void start(Map<String, String> config) throws Exception {
@@ -83,11 +90,11 @@ public class HttpServerImpl implements HttpServer {
         // 连接总数上限（0 表示不限）：限制实际 TCP 连接数，防慢连接洪水占满连接槽。
         // 业内常见做法：在连接建立处计数，超限即关闭新连接；计数以连接关闭为唯一归还点，避免计数漂移。
         if (maxConnections > 0) {
-            AtomicInteger connections = new AtomicInteger();
             httpServer = httpServer.doOnConnection(connection -> {
                 // 先注册归还回调：被拒连接同样要走这条路，否则计数只增不减，最终永久拒绝所有连接
                 connection.channel().closeFuture().addListener(future -> connections.decrementAndGet());
                 if (connections.incrementAndGet() > maxConnections) {
+                    HttpMetrics.connectionRejected();
                     connection.channel().close(); // 超限：立即关闭，不占用 EventLoop 与请求配额
                 }
             });

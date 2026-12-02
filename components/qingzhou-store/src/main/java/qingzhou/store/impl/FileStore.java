@@ -11,8 +11,9 @@ import java.util.stream.Stream;
 import qingzhou.store.Store;
 
 public class FileStore implements Store {
-    private static final String TMP_FILE_PREFIX = ".tmp-";
-    private final Path dir;
+    static final String TMP_FILE_PREFIX = ".tmp-";
+    // 包内可见：StoreMetrics 只读目录本身，不产出/改写内容
+    final Path dir;
 
     public FileStore(File baseDir) {
         // 统一为绝对规范路径：key 越界校验以同一基准比较，否则含 ./ 或 .. 的基目录会把合法 key 判为越界
@@ -22,6 +23,7 @@ public class FileStore implements Store {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+        StoreMetrics.fileStoreOpened(this);
     }
 
     private Path path(String key) {

@@ -56,16 +56,25 @@ public class Register implements HttpHandler, MetricProvider {
     private final AtomicLong expiredInstances = new AtomicLong();
     private final Map<String, AtomicLong> rejections = new ConcurrentHashMap<>();
 
+    // 健康检查自身的时间口径：固定延迟任务被拖慢只会让过期实例长期滞留，剔除计数看不出这一滞后
+    private volatile long lastHealthCheckAt;
+    private volatile long lastHealthCheckMillis;
+    private long timeoutMillis;
+
     @Activate
     public void start(Map<String, String> config) {
         Configs configs = new Configs(config);
         long interval = 1000L * configs.atLeast("interval", 1, 6);
         long timeout = 1000L * configs.atLeast("timeout", 5, 12);
+        timeoutMillis = timeout;
+        // 视为「本轮尚未完成」的计时起点：积压期越长，该值越大
+        lastHealthCheckAt = System.currentTimeMillis();
         trustAdvertisedHost = configs.getOrDefault("trust_advertised_host", false);
         timer = new Timer("registry-health-check");
         timer.schedule(new TimerTask() {
             @Override
             public void run() {
+                long startedAt = System.currentTimeMillis();
                 Set<String> toRemove = new HashSet<>();
                 for (String next : registry.getAllRemoteInstances()) {
                     InstanceInfo remoteInstance = registry.getRemoteInstance(next);
@@ -78,6 +87,8 @@ public class Register implements HttpHandler, MetricProvider {
                 }
                 toRemove.forEach(registry::removeRemoteInstance);
                 expiredInstances.addAndGet(toRemove.size());
+                lastHealthCheckAt = System.currentTimeMillis();
+                lastHealthCheckMillis = lastHealthCheckAt - startedAt;
             }
         }, interval, interval);
     }
@@ -101,11 +112,32 @@ public class Register implements HttpHandler, MetricProvider {
                 Collections.singletonMap("type", "renew"), "Instance registrations handled, by type"));
         metrics.add(Metric.of("instances_expired_total", expiredInstances.get(), Metric.Type.COUNTER,
                 "Remote instances evicted because their heartbeat timed out"));
+        metrics.add(Metric.of("remote_instances_stale", staleInstances(), Metric.Type.GAUGE,
+                "Remote instances whose last heartbeat already exceeds the configured timeout"));
+        metrics.add(Metric.of("health_check_age_seconds", healthCheckAgeSeconds(), Metric.Type.GAUGE,
+                "Seconds since the last completed remote-instance health check round"));
+        metrics.add(Metric.of("health_check_round_millis", lastHealthCheckMillis, Metric.Type.GAUGE,
+                "Duration of the last remote-instance health check round"));
         for (Map.Entry<String, AtomicLong> rejection : rejections.entrySet()) {
             metrics.add(Metric.of("register_rejected_total", rejection.getValue().get(), Metric.Type.COUNTER,
                     Collections.singletonMap("reason", rejection.getKey()), "Registrations rejected, by reason"));
         }
         return metrics;
+    }
+
+    // 只读遍历注册表：剔除滞后时该值会持续大于 0，比累计剔除数更早暴露问题
+    private long staleInstances() {
+        long now = System.currentTimeMillis();
+        long stale = 0;
+        for (String instanceId : registry.getAllRemoteInstances()) {
+            InstanceInfo instance = registry.getRemoteInstance(instanceId);
+            if (instance != null && instance.getRefreshTime() + timeoutMillis < now) stale++;
+        }
+        return stale;
+    }
+
+    private long healthCheckAgeSeconds() {
+        return (System.currentTimeMillis() - lastHealthCheckAt) / 1000L;
     }
 
     private void reject(String reason) {

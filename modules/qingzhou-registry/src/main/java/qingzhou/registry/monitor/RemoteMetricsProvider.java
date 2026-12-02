@@ -3,8 +3,9 @@ package qingzhou.registry.monitor;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.osgi.service.component.annotations.Activate;
@@ -50,11 +51,13 @@ public class RemoteMetricsProvider implements MetricProvider {
     private Logger logger;
 
     private final AtomicLong failures = new AtomicLong();
-    private ExecutorService workers;
+    private volatile ThreadPoolExecutor workers;
 
     @Activate
     void activate() {
-        workers = Executors.newFixedThreadPool(FETCH_THREADS, runnable -> {
+        // 固定线程数 + 无界队列改为显式池：在途与积压是抓取变慢的首要征兆，Executors 工厂不暴露这两个量
+        workers = new ThreadPoolExecutor(FETCH_THREADS, FETCH_THREADS, 0L, TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<>(), runnable -> {
             Thread thread = new Thread(runnable, "qz-remote-metrics");
             thread.setDaemon(true);
             return thread;
@@ -68,9 +71,18 @@ public class RemoteMetricsProvider implements MetricProvider {
 
     @Override
     public Set<Metric> collectMetrics() {
+        Set<Metric> metrics = new HashSet<>();
+        ThreadPoolExecutor pool = workers;
+        // 池水位与实例数无关：无远端实例时同样要能看出线程是否被历史任务占满
+        if (pool != null) {
+            metrics.add(Metric.of("remote_metrics_inflight", pool.getActiveCount(), Metric.Type.GAUGE,
+                    "Remote metric fetches currently running"));
+            metrics.add(Metric.of("remote_metrics_queue", pool.getQueue().size(), Metric.Type.GAUGE,
+                    "Remote metric fetches waiting for a fetch thread"));
+        }
         List<String> instances = registry.getAllRemoteInstances();
         if (instances.isEmpty()) {
-            return Collections.emptySet();
+            return metrics;
         }
 
         List<CompletableFuture<Set<Metric>>> tasks = new ArrayList<>(instances.size());
@@ -85,7 +97,6 @@ public class RemoteMetricsProvider implements MetricProvider {
         }
         CompletableFuture.allOf(tasks.toArray(new CompletableFuture<?>[0])).join();
 
-        Set<Metric> metrics = new HashSet<>();
         for (CompletableFuture<Set<Metric>> task : tasks) {
             metrics.addAll(task.join());
         }

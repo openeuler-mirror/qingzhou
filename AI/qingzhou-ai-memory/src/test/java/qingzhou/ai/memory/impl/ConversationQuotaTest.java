@@ -48,7 +48,7 @@ public class ConversationQuotaTest {
     @Test
     public void globalByteLimit_archivesActiveConversation() throws Exception {
         Map<String, String> config = MemoryTestSupport.config(100);
-        config.put("memory_max_bytes", "1"); // 任何记录都超限，验证全局字节阈值先走归档而非直接删除
+        config.put("max_bytes", "1"); // 任何记录都超限，验证全局字节阈值先走归档而非直接删除
         ConversationStoreImpl store = MemoryTestSupport.newStore(config);
         store.storeUserMessage("admin", "c-byte", "一", "u-byte");
 
@@ -60,9 +60,9 @@ public class ConversationQuotaTest {
     @Test
     public void fileBackend_rebuildRestoresConversations() throws Exception {
         Map<String, String> config = MemoryTestSupport.config(100);
-        config.put("memory_store", "file");
+        config.put("store", "file");
         config.put("qingzhou.instance", new File("target").getAbsolutePath());
-        config.put("memory_store_dir", "test-conversations-" + UUID.randomUUID());
+        config.put("store_dir", "test-conversations-" + UUID.randomUUID());
 
         ConversationStoreImpl first = MemoryTestSupport.newStore(config);
         first.storeUserMessage("admin", "conv-file", "问题", "u-file");

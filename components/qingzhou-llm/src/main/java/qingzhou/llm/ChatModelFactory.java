@@ -23,6 +23,11 @@ public interface ChatModelFactory {
 
         ChatModelBuilder maxToolIterations(int maxToolIterations);
 
+        /**
+         * 单次补全的输出 token 上限，0 表示不限制
+         */
+        ChatModelBuilder maxTokens(int maxTokens);
+
         ChatModelBuilder maxToolResultChars(int maxToolResultChars);
 
         /**

@@ -71,10 +71,6 @@ public class MetricsStore {
         return result;
     }
 
-    public Map<String, Deque<MetricPoint>> getAllMetrics() {
-        return new LinkedHashMap<>(metrics);
-    }
-
     public Set<String> getMetricNames() {
         return new LinkedHashSet<>(metrics.keySet());
     }

@@ -32,7 +32,7 @@ final class ConversationWindow {
 
         List<StoredMessage> messages = record.messages;
         // 摘要同样占用上下文，须从预算中扣除；预算不足时按保底下限取，保证最近 1 轮问答不丢
-        int budget = Math.max(limits.historyMinChars, budgetChars - MemoryTexts.length(record.summary));
+        int budget = Math.max(limits.historyFloorChars, budgetChars - MemoryTexts.length(record.summary));
         int maxMessages = Math.max(2, limits.historyMaxMessages); // 最近 1 轮问答是硬保底，条数护栏不能压过它
         int from = messages.size();
         int chars = 0;

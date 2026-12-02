@@ -1,6 +1,12 @@
 package qingzhou.app.redis.service;
 
-import qingzhou.api.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Map;
+
+import qingzhou.api.Request;
 import qingzhou.api.action.Page;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelAction;
@@ -8,10 +14,6 @@ import qingzhou.api.annotations.ModelField;
 import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.RedisModelBase;
 import qingzhou.app.redis.util.RedisUtil;
-
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.*;
 
 @Model(code = "appOperation", icon = "Tools", menu = "redis-ops", order = 2,
         name = {"应用运维", "en:App Operation"},
@@ -71,7 +73,7 @@ public class AppOperation extends RedisModelBase implements Page {
     @ModelAction(name = {"重新连接", "en:Reconnect"},
             confirm = {"确认重新连接当前实例？", "en:Confirm reconnect to current instance?"},
             info = {"关闭并重新初始化当前实例连接", "en:Close and reinitialize current instance connection"})
-    public void reconnect(String id) throws Exception {
+    public void reconnect(Request request) throws Exception {
         String current = RedisApp.getCurrentInstanceName();
         if (current == null) {
             throw new Exception("未切换到任何实例");

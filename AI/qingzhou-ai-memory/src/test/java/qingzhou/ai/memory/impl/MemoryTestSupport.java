@@ -27,9 +27,9 @@ final class MemoryTestSupport {
      */
     static Map<String, String> config(int maxPerUser) {
         Map<String, String> config = new HashMap<>();
-        config.put("memory_store", "memory");
-        config.put("memory_max_conversations_per_user", String.valueOf(maxPerUser));
-        config.put("memory_max_conversations_anonymous", String.valueOf(maxPerUser));
+        config.put("store", "memory");
+        config.put("max_conversations_per_user", String.valueOf(maxPerUser));
+        config.put("max_conversations_anonymous", String.valueOf(maxPerUser));
         config.put("conversation_soft_messages", "1000");
         config.put("conversation_hard_messages", "2000");
         config.put("conversation_keep_messages", "400");

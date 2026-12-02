@@ -28,6 +28,7 @@ final class McpConfig {
     static List<McpConfig> load(Path file, Json json, Crypto crypto) throws Exception {
         Map<String, Object> root = json.fromJson(new String(Files.readAllBytes(file), StandardCharsets.UTF_8), Map.class);
         Map<String, Object> servers = (Map<String, Object>) root.get("mcpServers");
+        if (servers == null) return Collections.emptyList();
 
         List<McpConfig> configs = new ArrayList<>(servers.size());
         servers.forEach((id, value) -> {

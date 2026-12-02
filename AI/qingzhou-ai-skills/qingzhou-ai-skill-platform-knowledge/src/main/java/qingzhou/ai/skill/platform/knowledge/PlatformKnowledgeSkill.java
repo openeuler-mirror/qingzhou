@@ -9,7 +9,7 @@ import qingzhou.ai.SkillService;
 import qingzhou.common.Configs;
 import qingzhou.logger.Logger;
 
-@Component(configurationPid = "qingzhou-ai", configurationPolicy = ConfigurationPolicy.REQUIRE,
+@Component(configurationPid = "qingzhou-ai-skill-platform-knowledge", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {
                 SkillService.SKILL_NAME + "=平台知识",
                 SkillService.SKILL_DESCRIPTION + "=当用户意图涉及轻舟平台的理解与使用时，激活本技能。适用场景包括但不限于：" +
@@ -28,7 +28,7 @@ public class PlatformKnowledgeSkill implements SkillService {
     @Activate
     public void init(Map<String, String> config) {
         Configs configs = new Configs(config);
-        maxTotalDocBytes = configs.between("knowledge_doc_max_bytes", 1, 10 * 1024 * 1024, 1024 * 1024);
+        maxTotalDocBytes = configs.between("doc_max_bytes", 1, 10 * 1024 * 1024, 1024 * 1024);
         instance = configs.get("qingzhou.instance");
         version = configs.get("qingzhou.version");
     }
@@ -48,7 +48,8 @@ public class PlatformKnowledgeSkill implements SkillService {
 
     private void initDocs() {
         StringBuilder msg = new StringBuilder();
-        // version 直接拼入路径，须先拒绝穿越序列；instance 缺失或层级不足时用 Path 解析避免 NPE
+        // instance/version 取自受信配置（由 Host 从系统属性注入，非请求输入），此处不做穿越校验；
+        // 若后续改为可配外部输入，须在配置解析处一次性校验 version 为版本号白名单
         Path docsDir = Paths.get(instance).resolve("..").resolve("..")
                 .resolve("lib").resolve("version" + version).resolve("docs").normalize();
         long appendedBytes = 0;
@@ -58,8 +59,9 @@ public class PlatformKnowledgeSkill implements SkillService {
                 if (!Files.isRegularFile(file)) continue;
 
                 // 跳过突破总量上限的文件
-                if (Files.size(file) > maxTotalDocBytes - appendedBytes) {
-                    logger.warn("skip non-regular or too large file: " + file.getFileName() + " size: " + Files.size(file) / 1024 + "KB!");
+                long size = Files.size(file);
+                if (size > maxTotalDocBytes - appendedBytes) {
+                    logger.warn("skip too large file: " + file.getFileName() + " size: " + size / 1024 + "KB");
                     continue;
                 }
 
@@ -71,9 +73,9 @@ public class PlatformKnowledgeSkill implements SkillService {
                 }
 
                 msg.append("\n\n[参考附件] ").append(file.getFileName()).append(" \n").append(content);
-                appendedBytes += Files.size(file);
+                appendedBytes += size;
 
-                logger.info("read knowledge file: " + file.getFileName() + " size: " + Files.size(file) / 1024 + "KB");
+                logger.info("read knowledge file: " + file.getFileName() + " size: " + size / 1024 + "KB");
             }
         } catch (Exception e) {
             logger.warn("failed to read knowledge", e);

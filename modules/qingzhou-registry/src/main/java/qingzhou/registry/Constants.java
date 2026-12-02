@@ -14,6 +14,7 @@ public interface Constants {
     String ACTION_CODE_NAMESPACE = "namespace";
 
     String WEB_REQUEST_PARAMETER_PAGE_NUM = "pageNum";
+    String WEB_REQUEST_PARAMETER_PAGE_SIZE = "pageSize";
     String WEB_RESPONSE_PARAMETER_PAGE_NUM = "pageNum";
     String WEB_RESPONSE_PARAMETER_PAGE_SIZE = "pageSize";
     String WEB_RESPONSE_PARAMETER_TOTAL_SIZE = "totalSize";

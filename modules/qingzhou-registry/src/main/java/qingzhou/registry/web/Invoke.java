@@ -4,6 +4,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.osgi.service.component.annotations.*;
 import qingzhou.api.InputType;
@@ -15,11 +16,15 @@ import qingzhou.dto.meta.ModelField;
 import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
+import qingzhou.monitor.api.Metric;
+import qingzhou.monitor.api.MetricProvider;
 import qingzhou.registry.*;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST"})
-public class Invoke implements HttpHandler {
+        property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST",
+                MetricProvider.PROVIDER_ID + "=registry"},
+        service = {HttpHandler.class, Invoke.class, MetricProvider.class})
+public class Invoke implements HttpHandler, MetricProvider {
     public static final String UPLOAD_TEMP_NAME = "qingzhou-upload";
     private static final String PATH_PREFIX = "/registry/invoke/"; // HANDLE_PATH=/invoke 加上 qingzhou-registry 的 bundle 前缀
     // 运行期惰性清理：上传中断残留的临时文件超过该时限即删除，防止反复失败积压占盘（agent 侧同策略）
@@ -38,16 +43,50 @@ public class Invoke implements HttpHandler {
     private PermissionChecker permissionChecker;
 
     private File uploadBase;
+    // 拒绝与清理口径：上传残留只在惰性清理时下降，积压速率必须可见
+    private final AtomicLong forbidden = new AtomicLong();
+    private final AtomicLong oversizedParameters = new AtomicLong();
+    private final AtomicLong malformedBody = new AtomicLong();
+    private final AtomicLong expiredCleaned = new AtomicLong();
 
     @Activate
     public void init(Map<String, String> config) {
         uploadBase = Paths.get(config.get("qingzhou.instance"), "temp", UPLOAD_TEMP_NAME).toFile();
-        ExpiredFileCleaner.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS); // 只清过期残留：配置刷新重激活不得删除在途上传
+        cleanExpired(); // 只清过期残留：配置刷新重激活不得删除在途上传
+    }
+
+    /**
+     * 上传残留与拒绝口径：临时目录里的文件只在惰性清理时消失，只增不减即磁盘累积。
+     */
+    @Override
+    public Set<Metric> collectMetrics() {
+        Set<Metric> metrics = new HashSet<>();
+        metrics.add(Metric.of("invoke_temp_files", tempFileCount(), Metric.Type.GAUGE,
+                "Files left in the invoke upload temp directory"));
+        metrics.add(Metric.of("invoke_expired_cleaned_total", expiredCleaned.get(), Metric.Type.COUNTER,
+                "Expired invoke upload files removed by the TTL cleaner"));
+        metrics.add(Metric.of("invoke_rejected_total", forbidden.get(), Metric.Type.COUNTER,
+                Collections.singletonMap("reason", "forbidden"), "Invoke requests rejected before the application"));
+        metrics.add(Metric.of("invoke_rejected_total", oversizedParameters.get(), Metric.Type.COUNTER,
+                Collections.singletonMap("reason", "parameters"), "Invoke requests rejected before the application"));
+        metrics.add(Metric.of("invoke_rejected_total", malformedBody.get(), Metric.Type.COUNTER,
+                Collections.singletonMap("reason", "body"), "Invoke requests rejected before the application"));
+        return metrics;
+    }
+
+    // 抓取期概览目录：只读文件名，不打开内容
+    private int tempFileCount() {
+        File[] children = uploadBase.listFiles();
+        return children == null ? 0 : children.length;
+    }
+
+    private void cleanExpired() {
+        ExpiredFileCleaner.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS, file -> expiredCleaned.incrementAndGet());
     }
 
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) {
-        ExpiredFileCleaner.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS);
+        cleanExpired();
 
         Prepared prepared = prepare(httpRequest, httpResponse);
         if (prepared == null) return;
@@ -99,6 +138,7 @@ public class Invoke implements HttpHandler {
         if (permissionChecker.isAllowed(appStub.getAppMeta().getApp(), request.getModel(), request.getAction(), roles)) {
             return false;
         } else {
+            forbidden.incrementAndGet();
             logger.warn("forbidden: app=" + forLog(request.getApp()) + ", model=" + forLog(request.getModel())
                     + ", action=" + forLog(request.getAction()) + ", user=" + forLog(httpRequest.getPrincipal())
                     + ", host=" + forLog(httpRequest.getRemoteHost()));
@@ -115,7 +155,7 @@ public class Invoke implements HttpHandler {
         String[] rest = Arrays.stream(requestPath.substring(PATH_PREFIX.length()).split("/"))
                 .filter(segment -> !segment.isEmpty()).toArray(String[]::new);
 
-        int restMinDepth = 4; // instance/app/model/action/[id]
+        int restMinDepth = 4; // instance/app/model/action（id 为可选的第 5 段，不参与深度约束）
         if (rest.length < restMinDepth)
             return null;
 
@@ -134,6 +174,7 @@ public class Invoke implements HttpHandler {
             if (values == null || values.isEmpty()) continue;
             String value = values.get(0);
             if (value.length() > MAX_PARAMETER_CHARS) {
+                oversizedParameters.incrementAndGet();
                 logger.warn("invoke parameter too long, rejected: " + forLog(entry.getKey()));
                 return null;
             }
@@ -159,6 +200,7 @@ public class Invoke implements HttpHandler {
                     for (Map.Entry<?, ?> entry : ((Map<?, ?>) parsed).entrySet()) {
                         String value = entry.getValue() != null ? String.valueOf(entry.getValue()) : "";
                         if (parameters.size() >= MAX_PARAMETERS || value.length() > MAX_PARAMETER_CHARS) {
+                            oversizedParameters.incrementAndGet();
                             logger.warn("invoke parameters exceed quota, rejected: instance=" + forLog(request.getInstance())
                                     + ", app=" + forLog(request.getApp()));
                             return false;
@@ -168,6 +210,7 @@ public class Invoke implements HttpHandler {
                 }
             } catch (Exception e) {
                 // 体被声明为 JSON 却解析失败：不得用残缺参数继续调用业务
+                malformedBody.incrementAndGet();
                 logger.warn("failed to parse json body: " + e.getClass().getSimpleName()
                         + ", body length=" + httpRequest.getBody().length);
                 return false;

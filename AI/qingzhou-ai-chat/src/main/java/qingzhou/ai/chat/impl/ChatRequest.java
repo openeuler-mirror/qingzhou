@@ -11,6 +11,8 @@ import qingzhou.logger.Logger;
 
 public class ChatRequest {
     private static final int MAX_QUESTION_CHARS = 10_000;
+    // app 名称直接拼入提示词：限长防止单个请求借 app 放大 prompt
+    private static final int MAX_APP_CHARS = 200;
     // 会话标识由前端生成；只限长度：标识直接成为存储 key，超长值在内存后端会放大堆占用与列表响应
     private static final int MAX_CONVERSATION_ID_CHARS = 64;
 
@@ -33,7 +35,8 @@ public class ChatRequest {
 
     // 解析并校验请求参数；非法时写入 400 并返回 null
     static ChatRequest parseRequest(HttpRequest httpRequest,
-                                    ChatModelFactory chatModelFactory, Json json, Logger logger) {
+                                    ChatModelFactory chatModelFactory, Json json, Logger logger,
+                                    AttachmentLimits attachmentLimits) {
         Map<String, Object> params = parseJsonParams(httpRequest, json, logger);
         if (params == null) return null;
 
@@ -53,6 +56,9 @@ public class ChatRequest {
         } else {
             return null;
         }
+        if (app.length() > MAX_APP_CHARS) {
+            return null;
+        }
         if (!app.isEmpty()) {
             question = ("在“" + app + "”应用范围内，回复：" + question);
         }
@@ -60,11 +66,11 @@ public class ChatRequest {
         // 服务端强制 ChatConfig 对前端宣称的限额：附件条数与大小不设防会被用于放大内存与 token 开销
         Map<String, List<String>> attachments = findAttachments(params);
         for (List<String> items : attachments.values()) {
-            if (items.size() > ChatConfig.MAX_ATTACHMENT_FILES) {
+            if (items.size() > attachmentLimits.maxFiles) {
                 return null;
             }
             for (String content : items) {
-                if (content.length() > ChatConfig.MAX_ATTACHMENT_CHARS) {
+                if (content.length() > attachmentLimits.maxFileChars()) {
                     return null;
                 }
             }

@@ -51,10 +51,12 @@ public class Utils {
 
     /**
      * 超过 maxChars 的文本截断并追加省略提示，避免长文本全量计入输入 token。
+     * kind 为截断类别（固定字面量）：截断次数与类别是输入被压缩规模的唯一证据。
      */
-    public static String truncate(String s, int maxChars) {
+    public static String truncate(String s, int maxChars, String kind) {
         if (s == null) return null;
         if (s.length() <= maxChars) return s;
+        LlmMetrics.truncation(kind);
         return s.substring(0, maxChars) + "\n…（内容过长已截断，原长度 " + s.length() + " 字符）";
     }
 
@@ -84,9 +86,9 @@ public class Utils {
         return tools;
     }
 
-    public static String invokeTool(ToolCallInfo toolCallInfo, Map<String, Tool> tools, Json json, Interceptor interceptor) {
+    public static ToolOutcome invokeTool(ToolCallInfo toolCallInfo, Map<String, Tool> tools, Json json, Interceptor interceptor) {
         Tool tool = tools.get(toolCallInfo.getName());
-        if (tool == null) return "Tool not found: " + toolCallInfo.getName();
+        if (tool == null) return new ToolOutcome("Tool not found: " + toolCallInfo.getName(), false);
 
         Map<String, Object> args = null;
         if (toolCallInfo.getArguments() != null && !toolCallInfo.getArguments().isEmpty()) {
@@ -100,26 +102,38 @@ public class Utils {
 
         if (interceptor != null) {
             String msg = interceptor.interceptTool(tool.name(), args);
-            if (msg != null) return msg;
+            if (msg != null) return new ToolOutcome(msg, false);
         }
 
         try {
-            return tool.invoke(args);
+            String content = tool.invoke(args);
+            // 返回 null 表示未取到有效结果（如目标不存在），据此计入失败
+            return new ToolOutcome(content, content != null);
         } catch (Exception e) {
             // 仅回传异常概要，避免把堆栈/内部路径等敏感信息暴露给模型；Error 不吞，属不可恢复错误
-            return "Error: " + errorMessage(e);
+            return new ToolOutcome("Error: " + errorMessage(e), false);
+        }
+    }
+
+    public static final class ToolOutcome {
+        public final String content;
+        public final boolean ok;
+
+        ToolOutcome(String content, boolean ok) {
+            this.content = content;
+            this.ok = ok;
         }
     }
 
     public static Request newLlmRequest(Map<String, Object> llmRequest, boolean stream, ChatModelBuilderBase builder, HttpClient httpClient, Json json, Crypto crypto) throws Exception {
-        Request request = httpClient.buildRequest(builder.getBaseUrl())
+        Request request = httpClient.buildRequest(builder.baseUrl)
                 .method(HttpMethod.POST) // 带 JSON 正文的模型接口必须显式 POST，否则会被当作无方法请求而拒绝
                 .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + crypto.getGlobalCipher().tryDecrypt(builder.getApiKey(), "qingzhou-llm.api_key"))
+                .header("Authorization", "Bearer " + crypto.getGlobalCipher().tryDecrypt(builder.apiKey, "qingzhou-llm.api_key"))
                 .header("Accept", stream ? "text/event-stream" : "application/json");
         request.body(json.toJson(llmRequest).getBytes(StandardCharsets.UTF_8));
-        request.connectTimeout(builder.getConnectTimeout());
-        request.readTimeout(builder.getReadTimeout());
+        request.connectTimeout(builder.llmOptions.connectTimeout);
+        request.readTimeout(builder.llmOptions.readTimeout);
         return request;
     }
 
