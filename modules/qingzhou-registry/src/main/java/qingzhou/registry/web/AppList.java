@@ -70,6 +70,8 @@ public class AppList extends AbstractMetaHandler {
         appInfo.put("icon", app.icon);
         appInfo.put("name", i18nService.getI18n(app.name, lang));
         appInfo.put("info", i18nService.getI18n(app.info, lang));
+        // 探测型应用才有值，用于前端区分同名的多实例
+        appInfo.put("detectedPath", app.detectedPath);
         return appInfo;
     }
 }
