@@ -27,4 +27,10 @@ public class ModelActionView extends Base {
     public String[] confirm = new String[0];
 
     public boolean popup;
+
+    public String popup_width = "";
+
+    public String popup_height = "";
+
+    public boolean monitor;
 }
