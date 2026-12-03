@@ -122,7 +122,7 @@ public class Product extends AbstractCrudModel implements Page, Show, Add, Updat
     @ModelAction(code = "mdTips", icon = "InfoFilled", order = 5,
             name = {"使用说明", "en:Usage"},
             info = {"以弹出层展示 Markdown 内容。", "en:Show markdown content in a popup."},
-            list_head = true, popup = true)
+            list_head = true, show = true, monitor = true, popup = true)
     public void mdTips(Request request) {
         request.getResponse().contentType("text/markdown").data("## 产品管理使用说明\n\n"
                 + "- 工具栏按钮支持批量删除\n"
