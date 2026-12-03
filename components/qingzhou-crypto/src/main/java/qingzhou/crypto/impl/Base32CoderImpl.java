@@ -42,7 +42,7 @@ class Base32CoderImpl implements Base32Coder {
     @Override
     public byte[] decode(String data) {
         if (data == null) return null;
-        data = data.replace("=", "").toUpperCase();
+        data = data.replace("=", "");
         if (data.isEmpty()) return new byte[0];
 
         // 长度无法对应整字节（余数 1/3/6）属非法输入，显式拒绝，绝不静默截断失真
@@ -59,7 +59,7 @@ class Base32CoderImpl implements Base32Coder {
         int index = 0;
 
         for (char c : data.toCharArray()) {
-            int value = CHARS.indexOf(c);
+            int value = c >= 'a' && c <= 'z' ? c - 'a' : CHARS.indexOf(c);
             if (value < 0) throw new IllegalArgumentException("illegal Base32 character: " + c);
 
             buffer = (buffer << 5) | value;
