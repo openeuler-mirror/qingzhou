@@ -144,6 +144,7 @@ public class ClientModel extends ModelBase implements Page, Show, Delete, Add, U
     }
 
     @ModelAction(code = "guide", icon = "Document", order = 2, list = true,
+            popup = true, popup_width = "50%", popup_height = "50%",
             name = {"接入示例", "en:Integration Guide"},
             info = {"打开该客户端的接入示例页，包含端点、授权方式和可复制的 curl 示例",
                     "en:Open the integration guide for this client"})

@@ -10,7 +10,6 @@ import qingzhou.common.Configs;
  */
 final class MemoryLimits {
     final boolean isFileStore;
-    final String storeDir;
     final long maxBytes;
     final int maxConversations;
     final int maxPerUser;
@@ -30,7 +29,6 @@ final class MemoryLimits {
         Configs configs = new Configs(config);
         // store 只认 file/memory：非法值若静默按内存处理，重启后会话全部丢失且无从察觉
         isFileStore = "file".equals(configs.enumValue("store", new String[]{"file", "memory"}, "memory"));
-        storeDir = configs.getOrDefault("store_dir", "data/ai-conversations");
         // Configs 在解析时同步做下界与取值范围校验，激活期 fail-fast：
         // 非法容量若放行到运行期，会表现为静默降级或死循环（如负 hard 值令 remove(0) 持续执行）
         maxBytes = configs.atLeast("max_bytes", 1, 209715200L);

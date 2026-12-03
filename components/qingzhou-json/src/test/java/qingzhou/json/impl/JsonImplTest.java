@@ -44,6 +44,18 @@ public class JsonImplTest {
     }
 
     @Test
+    public void dataSimpleBean_toJsonPretty_returnIndentedJson() throws Exception {
+        Json json = createJsonImpl();
+        SimpleBean bean = new SimpleBean();
+        bean.setName("test");
+        bean.setAge(25);
+        String result = json.toJsonPretty(bean);
+        Assert.assertTrue(result.contains("\n"));
+        Assert.assertTrue(result.contains("\"name\" : \"test\""));
+        Assert.assertEquals(json.fromJson(result, SimpleBean.class).getName(), "test");
+    }
+
+    @Test
     public void dataNestedBean_toJson_returnNestedJson() throws Exception {
         Json json = createJsonImpl();
         OuterBean outer = new OuterBean();

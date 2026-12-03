@@ -1,14 +1,11 @@
 package qingzhou.ai.memory.impl;
 
 import java.io.File;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
-
 import qingzhou.llm.ChatMemory;
 
 public class ConversationQuotaTest {
@@ -60,9 +57,7 @@ public class ConversationQuotaTest {
     @Test
     public void fileBackend_rebuildRestoresConversations() throws Exception {
         Map<String, String> config = MemoryTestSupport.config(100);
-        config.put("store", "file");
         config.put("qingzhou.instance", new File("target").getAbsolutePath());
-        config.put("store_dir", "test-conversations-" + UUID.randomUUID());
 
         ConversationStoreImpl first = MemoryTestSupport.newStore(config);
         first.storeUserMessage("admin", "conv-file", "问题", "u-file");

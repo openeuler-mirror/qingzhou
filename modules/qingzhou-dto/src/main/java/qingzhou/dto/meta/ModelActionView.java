@@ -13,6 +13,8 @@ public class ModelActionView extends Base {
 
     public boolean show;
 
+    public boolean monitor;
+    
     public boolean list_head;
 
     public boolean list;
@@ -31,6 +33,4 @@ public class ModelActionView extends Base {
     public String popup_width = "";
 
     public String popup_height = "";
-
-    public boolean monitor;
 }
