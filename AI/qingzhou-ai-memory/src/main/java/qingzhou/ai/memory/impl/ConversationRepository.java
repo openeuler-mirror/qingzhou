@@ -59,7 +59,7 @@ final class ConversationRepository {
     synchronized void persist(String conversationId, ConversationRecord record) {
         try {
             record.id = conversationId;
-            String value = json.toJson(record);
+            String value = json.toJsonPretty(record);
             kvStore.put(conversationId, value);
             catalog.reindex(conversationId, new CatalogEntry(conversationId, record, MemoryTexts.byteSize(value)));
         } catch (Exception e) {

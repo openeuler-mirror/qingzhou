@@ -1,9 +1,6 @@
 package qingzhou.ai.memory.impl;
 
-import java.nio.file.Paths;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import org.osgi.service.component.annotations.*;
 import qingzhou.ai.chat.ConversationStore;
@@ -42,13 +39,7 @@ public class ConversationStoreImpl implements ConversationStore {
     @Activate
     public void init(Map<String, String> config) {
         limits = new MemoryLimits(config);
-        Store kvStore;
-        if (limits.isFileStore) {
-            kvStore = storeFactory.buildFileStore(
-                    Paths.get(config.get("qingzhou.instance"), limits.storeDir).toFile());
-        } else {
-            kvStore = storeFactory.buildMemoryStore();
-        }
+        Store kvStore = storeFactory.getStore("qingzhou-ai-memory");
         repository = new ConversationRepository(kvStore, json, logger);
         window = new ConversationWindow(repository, limits, logger);
         admin = new ConversationAdmin(repository, limits);
@@ -56,14 +47,12 @@ public class ConversationStoreImpl implements ConversationStore {
         compactor = new ConversationCompactor(repository, limits, logger, () -> chatModelFactory);
 
         repository.rebuild();
-        synchronized (repository) {
-            if (!limits.isFileStore) {
-                // 内存后端：超限即内存已实际占用，必须立即收敛（只归档/淘汰，不调 LLM）
-                quota.enforce(null);
-            } else if (repository.catalog().overQuota(limits)) {
-                // 文件后端：不在启动路径做破坏性动作，交由后续写入逐步收敛
-                logger.warn("conversation store already exceeds the configured quota, it will converge on subsequent writes");
-            }
+        if (!limits.isFileStore) {
+            // 内存后端：超限即内存已实际占用，必须立即收敛（只归档/淘汰，不调 LLM）
+            quota.enforce(null);
+        } else if (repository.catalog().overQuota(limits)) {
+            // 文件后端：不在启动路径做破坏性动作，交由后续写入逐步收敛
+            logger.warn("conversation store already exceeds the configured quota, it will converge on subsequent writes");
         }
     }
 
@@ -135,28 +124,26 @@ public class ConversationStoreImpl implements ConversationStore {
 
     private void append(String userId, String conversationId, StoredMessage message) {
         boolean needCompact;
-        synchronized (repository) {
-            ConversationRecord record = repository.load(conversationId);
-            if (record == null) {
-                record = new ConversationRecord();
-                record.userId = userId;
-                record.createdAt = message.createdAt;
-            } else if (!userId.equals(record.userId)) {
-                // 归属校验属信任边界：他人会话一律不写入，也不暴露其存在
-                logger.warn("conversation " + conversationId + " does not belong to user, message skipped");
-                return;
-            }
-            if (record.archived) record.archived = false; // 继续对话即重新激活，原摘要仍作背景保留
-            if (record.messages == null) record.messages = new ArrayList<>();
-            record.messages.add(message);
-            trimToHardLimit(conversationId, record);
-            record.updatedAt = message.createdAt;
-            repository.persist(conversationId, record);
-            quota.enforce(userId);
-
-            CatalogEntry entry = repository.catalog().get(conversationId);
-            needCompact = entry != null && !entry.archived && entry.messageCount > limits.softMessages;
+        ConversationRecord record = repository.load(conversationId);
+        if (record == null) {
+            record = new ConversationRecord();
+            record.userId = userId;
+            record.createdAt = message.createdAt;
+        } else if (!userId.equals(record.userId)) {
+            // 归属校验属信任边界：他人会话一律不写入，也不暴露其存在
+            logger.warn("conversation " + conversationId + " does not belong to user, message skipped");
+            return;
         }
+        if (record.archived) record.archived = false; // 继续对话即重新激活，原摘要仍作背景保留
+        if (record.messages == null) record.messages = new ArrayList<>();
+        record.messages.add(message);
+        trimToHardLimit(conversationId, record);
+        record.updatedAt = message.createdAt;
+        repository.persist(conversationId, record);
+        quota.enforce(userId);
+
+        CatalogEntry entry = repository.catalog().get(conversationId);
+        needCompact = entry != null && !entry.archived && entry.messageCount > limits.softMessages;
         if (needCompact) compactor.submit(conversationId);
     }
 

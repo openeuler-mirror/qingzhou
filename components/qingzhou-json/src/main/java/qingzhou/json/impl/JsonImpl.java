@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.module.SimpleAbstractTypeResolver;
 import com.fasterxml.jackson.databind.module.SimpleModule;
@@ -17,6 +18,7 @@ import java.util.Set;
 @Component
 public class JsonImpl implements Json {
     private ObjectMapper objectMapper;
+    private ObjectWriter prettyWriter;
 
     @Activate
     public void init() {
@@ -35,11 +37,17 @@ public class JsonImpl implements Json {
         SimpleModule module = new SimpleModule();
         module.setAbstractTypes(types);
         objectMapper.registerModule(module);
+        prettyWriter = objectMapper.writerWithDefaultPrettyPrinter();
     }
 
     @Override
     public String toJson(Object src) throws Exception {
         return objectMapper.writeValueAsString(src);
+    }
+
+    @Override
+    public String toJsonPretty(Object src) throws Exception {
+        return prettyWriter.writeValueAsString(src);
     }
 
     @Override
