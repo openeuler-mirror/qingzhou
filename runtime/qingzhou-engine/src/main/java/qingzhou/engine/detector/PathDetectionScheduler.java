@@ -10,6 +10,8 @@ import java.util.concurrent.*;
 
 import org.osgi.framework.*;
 import qingzhou.engine.QingzhouMain;
+import qingzhou.engine.detector.impl.PathDetector;
+import qingzhou.engine.detector.impl.SpringBootDetector;
 
 public class PathDetectionScheduler {
     private static final String DETECTOR_NAME = "qz-path-detector";
@@ -21,7 +23,9 @@ public class PathDetectionScheduler {
         return thread;
     });
 
-    private final PathDetector detector;
+    private final PathDetector pathDetector;
+    // 仅当清单声明 Qingzhou-Detection-SpringBoot=true 时启用；进程中心来源，不走特征文件判定
+    private final SpringBootDetector springBootDetector;
     private final String symbolicName;
     private final String bundleLocation;
     private final String detectedPathKeyPrefix;
@@ -34,7 +38,8 @@ public class PathDetectionScheduler {
     private boolean isAbsenceLogged;
 
     public PathDetectionScheduler(Bundle bundle) {
-        this.detector = new PathDetector(bundle.getHeaders());
+        this.pathDetector = new PathDetector(bundle.getHeaders());
+        this.springBootDetector = new SpringBootDetector(bundle.getHeaders());
         this.symbolicName = bundle.getSymbolicName();
         this.bundleLocation = bundle.getLocation();
         this.detectedPathKeyPrefix = "Qingzhou-Detected-Path." + symbolicName;
@@ -55,22 +60,21 @@ public class PathDetectionScheduler {
 
     private void detectOnce() {
         try {
-            Set<String> detected = detector.detect();
-            logAbsence(detected);
+            Map<String, String> detected = pathDetector.detect();
+            detected.putAll(springBootDetector.detect());
 
-            // 放在 detector.detect(); 之后，依赖他的结果
-            Map<String, String> detectedPids = detector.getDetectedPids();
+            logAbsence(detected.isEmpty());
 
             List<String> gone = new ArrayList<>(running.keySet());
-            gone.removeAll(detected);
+            gone.removeAll(detected.keySet());
             for (String path : gone) stopInstance(path);
 
             if (detected.size() == 1 && running.isEmpty()) {
-                String path = detected.iterator().next();
-                startInstance(path, 0, detectedPids.get(path));
+                String path = detected.keySet().iterator().next();
+                startInstance(path, 0, detected.get(path));
             } else {
                 // 探测结果顺序不稳定（listFiles 与 ps 输出顺序均未定义），新增路径按字典序取号，使分配结果与探测顺序无关
-                List<String> added = new ArrayList<>(detected);
+                List<String> added = new ArrayList<>(detected.keySet());
                 added.removeAll(running.keySet());
                 Collections.sort(added);
                 Set<Integer> used = new HashSet<>(running.values());
@@ -78,14 +82,14 @@ public class PathDetectionScheduler {
                     int seq = 1;
                     while (used.contains(seq)) seq++;
                     used.add(seq);
-                    startInstance(path, seq, detectedPids.get(path));
+                    startInstance(path, seq, detected.get(path));
                 }
             }
 
             // 刷新已运行实例的 PID：进程重启时 PID 变但路径不变，不重装 bundle，应用按次读取即拿到新 PID
             for (Map.Entry<String, Integer> entry : running.entrySet()) {
                 String key = addSeq(detectedPidKeyPrefix, entry.getValue());
-                writeDetectedPid(key, detectedPids.get(entry.getKey()));
+                writeDetectedPid(key, detected.get(entry.getKey()));
             }
         } catch (Exception e) {
             // 捕获并打印，保证任务不被取消；引导模块先于日志体系启动，只能直写 stderr
@@ -94,8 +98,8 @@ public class PathDetectionScheduler {
     }
 
     // 只在"未探测到 → 探测到"的状态切换处记一条，避免按探测周期重复刷屏；引导期日志体系未就绪，直写 stdout
-    private void logAbsence(Set<String> detected) {
-        if (!detected.isEmpty()) {
+    private void logAbsence(boolean isDetectedEmpty) {
+        if (!isDetectedEmpty) {
             isAbsenceLogged = false;
             return;
         }

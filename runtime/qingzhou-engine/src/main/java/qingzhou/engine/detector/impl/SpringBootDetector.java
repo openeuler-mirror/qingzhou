@@ -1,4 +1,4 @@
-package qingzhou.engine.detector;
+package qingzhou.engine.detector.impl;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -6,26 +6,33 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.*;
 
+import qingzhou.engine.detector.Detector;
+
 /**
  * Spring Boot 进程探测：进程中心来源，零侵入——只扫描命令行与读本地 jar 的 manifest，不 attach。
  * <p>
  * 判据：命令行含 {@code -jar <path>}，且该 jar/war 的 manifest 含 {@code Spring-Boot-Version}
  * 或 {@code Main-Class} 以 {@code org.springframework.boot.loader.} 开头（Spring Boot 打包插件写入的强指纹）。
  * <p>
- * 实例 key 为 jar 的规范路径（同一 jar 重启后路径不变，PID 变化不重装实例）；监视凭据为 PID，
- * 通过 {@link #getPathToPid()} 暴露，由调度器写入系统属性传递给应用。
+ * 实例 key 为 jar 的规范路径（同一 jar 重启后路径不变，PID 变化不重装实例）；监视凭据为 PID。
  */
-class SpringBootDetector {
+public class SpringBootDetector implements Detector {
     private static final String BOOT_LOADER_PREFIX = "org.springframework.boot.loader.";
     private static final long CWD_LOOKUP_TIMEOUT_MILLIS = 5_000;
 
-    /**
-     * 当次探测命中的 jar 规范路径 → PID；每次 detect() 重建
-     */
-    private final Map<String, String> pathToPid = new HashMap<>();
+    private final boolean enabled;
 
-    List<File> detect() {
-        pathToPid.clear();
+    public SpringBootDetector(Dictionary<String, String> attributes) {
+        enabled = Boolean.parseBoolean(attributes.get("Qingzhou-Detection-SpringBoot"));
+    }
+
+    /**
+     * 当次探测命中的 jar 规范路径 → PID；同一 jar 多进程时先到先得，后者忽略（文档约定不支持同 jar 多实例）
+     * SpringBoot 来源：产物是 jar 而非安装目录，判据是 manifest，已在探测器内部确认，不再过特征文件。
+     */
+    @Override
+    public Map<String, String> detect() {
+        if (!enabled) return Collections.emptyMap();
 
         List<ProcessParser.ProcessInfo> infos;
         try {
@@ -33,10 +40,10 @@ class SpringBootDetector {
         } catch (Exception e) {
             // 来源之间互不影响：进程扫描失败只丢这一路，引导期日志未就绪只能直写 stderr
             System.err.println("springboot detection failed: " + e.getMessage());
-            return new ArrayList<>();
+            return Collections.emptyMap();
         }
 
-        Map<String, File> result = new LinkedHashMap<>();
+        Map<String, String> pathToPid = new LinkedHashMap<>();
         for (ProcessParser.ProcessInfo info : infos) {
             if (info.pid == null) continue; // Windows 等拿不到 pid 的平台跳过
 
@@ -48,20 +55,8 @@ class SpringBootDetector {
 
             if (!isSpringBootJar(jarFile)) continue;
 
-            String key = canonicalPath(jarFile);
-            // 同一 jar 多进程：先到先得，后者忽略（文档约定不支持同 jar 多实例）
-            if (!result.containsKey(key)) {
-                result.put(key, jarFile);
-                pathToPid.put(key, info.pid);
-            }
+            pathToPid.putIfAbsent(canonicalPath(jarFile), info.pid);
         }
-        return new ArrayList<>(result.values());
-    }
-
-    /**
-     * 当次探测命中的 jar 规范路径 → PID，仅包含 SpringBoot 来源的条目
-     */
-    Map<String, String> getPathToPid() {
         return pathToPid;
     }
 

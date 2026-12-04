@@ -1,23 +1,23 @@
-package qingzhou.engine.detector;
+package qingzhou.engine.detector.impl;
 
 import java.io.File;
 import java.util.*;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import qingzhou.engine.detector.Detector;
+
 // 探测 = 多来源候选目录 → 特征文件判定。环境变量、扫描根（自身与一级子目录）、进程命令行反推三路候选合并去重后统一过滤：
 // 来源只决定"候选目录从哪来"，任一来源命中即计入，不再按来源短路——配置目录与运行态目录可能是不同实例，都要发现
-class PathDetector {
+public class PathDetector implements Detector {
     private static final String USER_HOME_VAR = "user.home";
 
     private final List<String> featureFileNames;
     private final List<String> envVarNames;
     private final List<String> scanRootPaths;
     private final ProcessParser processParser;
-    // 仅当清单声明 Qingzhou-Detection-SpringBoot=true 时启用；进程中心来源，不走特征文件判定
-    private final SpringBootDetector springBootDetector;
 
-    PathDetector(Dictionary<String, String> attributes) {
+    public PathDetector(Dictionary<String, String> attributes) {
         // 清单值在构造期一次解析，避免每拍探测重复 split
         featureFileNames = splitCsv(attributes.get("Qingzhou-Detection-Feature-Files"));
 
@@ -36,29 +36,20 @@ class PathDetector {
         // 从进程命令行提取安装目录的正则（须含捕获组），由清单 Qingzhou-Detection-Process-Home-Regex 配置；未配置时退回关键字前缀
         Pattern pattern = processHomeRegex == null || processHomeRegex.isEmpty() ? null : Pattern.compile(processHomeRegex);
         processParser = new ProcessParser(processKeywords, pattern);
-
-        springBootDetector = Boolean.parseBoolean(attributes.get("Qingzhou-Detection-SpringBoot"))
-                ? new SpringBootDetector() : null;
     }
 
-    // 结果无序：listFiles 与 ps 输出顺序均未定义，调用方不得依赖位次
-    Set<String> detect() {
+    // 结果无序：listFiles 与 ps 输出顺序均未定义，调用方不得依赖位次。
+    // value 为该实例的进程 PID；环境变量、扫描根、命令行反推得到的安装目录拿不到 PID，值为 null
+    @Override
+    public Map<String, String> detect() {
         List<File> candidates = new ArrayList<>();
         candidates.addAll(envCandidateDirs());
         candidates.addAll(rootCandidateDirs());
         candidates.addAll(processParser.processCandidateDirs());
 
-        Set<String> detected = candidates.stream()
-                .filter(this::hasFeatureFile)
-                .map(PathDetector::canonicalPath)
-                .collect(Collectors.toSet());
-
-        // SpringBoot 来源：产物是 jar 而非安装目录，判据是 manifest，已在探测器内部确认，不再过特征文件。
-        // 路径须与 detectedPids() 的 key 同源（规范路径），否则调度器查不到 PID
-        if (springBootDetector != null) {
-            for (File jar : springBootDetector.detect()) {
-                detected.add(canonicalPath(jar));
-            }
+        Map<String, String> detected = new HashMap<>();
+        for (File candidate : candidates) {
+            if (hasFeatureFile(candidate)) detected.put(canonicalPath(candidate), null);
         }
 
         return detected;
@@ -70,14 +61,6 @@ class PathDetector {
         } catch (Exception e) {
             return file.getAbsolutePath();
         }
-    }
-
-    /**
-     * 当次探测命中的 SpringBoot 进程 PID，key 为 jar 绝对路径（与 detect() 返回值一致）；未启用或无命中返回空映射
-     */
-    Map<String, String> getDetectedPids() {
-        if (springBootDetector == null) return Collections.emptyMap();
-        return springBootDetector.getPathToPid();
     }
 
     // 唯一的"是不是目标安装目录"判据：三路来源共用

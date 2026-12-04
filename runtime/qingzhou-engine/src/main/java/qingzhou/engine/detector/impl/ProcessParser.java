@@ -1,4 +1,4 @@
-package qingzhou.engine.detector;
+package qingzhou.engine.detector.impl;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-class ProcessParser {
+public class ProcessParser {
     // 探测调度为 5 秒一次（见 PathDetectionScheduler），进程扫描缓存须明显长于该周期
     private static final long SCAN_CACHE_MILLIS = 30_000;
     // 单次扫描读超时：子进程挂起时强杀，读阻塞随流关闭解除，避免探测线程被永久卡死
