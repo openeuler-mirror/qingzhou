@@ -1,27 +1,17 @@
 package qingzhou.app.driver;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.osgi.framework.BundleActivator;
-import org.osgi.framework.BundleContext;
-import org.osgi.framework.Constants;
-import org.osgi.framework.ServiceReference;
+import org.osgi.framework.*;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
-import qingzhou.api.ModelBase;
-import qingzhou.api.QingzhouApp;
-import qingzhou.api.Request;
+import qingzhou.api.*;
 import qingzhou.common.FileUtil;
-import qingzhou.dto.meta.App;
-import qingzhou.dto.meta.AppMeta;
-import qingzhou.dto.meta.Model;
-import qingzhou.dto.meta.ModelAction;
+import qingzhou.dto.meta.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.logger.LoggerProvider;
@@ -59,8 +49,10 @@ public class AppDriver implements BundleActivator {
         appContext.detectedPath = context.getProperty("Qingzhou-Detected-Path." + instanceName);
         // 随元数据上报，供中心区分同一应用的多实例（探测路径即实例身份）
         appMeta.getApp().detectedPath = appContext.detectedPath;
+
         // PID 由调度器每拍写入系统属性，应用运行期通过该键实时读取（进程重启后 PID 变化无需重启实例）
-        appContext.detectedPidKey = "Qingzhou-Detected-Pid." + instanceName;
+        String pidProperty = context.getProperty("Qingzhou-Detected-Pid." + instanceName);
+        if (pidProperty != null) appContext.detectedPid = Long.parseLong(pidProperty);
 
         appContext.qingzhouApp = (QingzhouApp) Class.forName(appMeta.getApp().className).getDeclaredConstructor().newInstance();
         initAppModels();

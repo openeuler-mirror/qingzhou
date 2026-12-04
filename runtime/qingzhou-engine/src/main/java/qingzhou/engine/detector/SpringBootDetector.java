@@ -1,19 +1,10 @@
 package qingzhou.engine.detector;
 
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.InputStreamReader;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.TimeUnit;
-import java.util.jar.Attributes;
-import java.util.jar.JarFile;
-import java.util.jar.Manifest;
+import java.util.jar.*;
 
 /**
  * Spring Boot 进程探测：进程中心来源，零侵入——只扫描命令行与读本地 jar 的 manifest，不 attach。
@@ -28,7 +19,9 @@ class SpringBootDetector {
     private static final String BOOT_LOADER_PREFIX = "org.springframework.boot.loader.";
     private static final long CWD_LOOKUP_TIMEOUT_MILLIS = 5_000;
 
-    /** 当次探测命中的 jar 规范路径 → PID；每次 detect() 重建 */
+    /**
+     * 当次探测命中的 jar 规范路径 → PID；每次 detect() 重建
+     */
     private final Map<String, String> pathToPid = new HashMap<>();
 
     List<File> detect() {
@@ -65,7 +58,9 @@ class SpringBootDetector {
         return new ArrayList<>(result.values());
     }
 
-    /** 当次探测命中的 jar 规范路径 → PID，仅包含 SpringBoot 来源的条目 */
+    /**
+     * 当次探测命中的 jar 规范路径 → PID，仅包含 SpringBoot 来源的条目
+     */
     Map<String, String> getPathToPid() {
         return pathToPid;
     }
@@ -112,7 +107,9 @@ class SpringBootDetector {
         }
     }
 
-    /** 读目标进程的工作目录，用于解析相对 jar 路径：Linux 走 /proc/pid/cwd，macOS 走 lsof。 */
+    /**
+     * 读目标进程的工作目录，用于解析相对 jar 路径：Linux 走 /proc/pid/cwd，macOS 走 lsof。
+     */
     private static String cwdOf(String pid) {
         if (System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) return null;
 

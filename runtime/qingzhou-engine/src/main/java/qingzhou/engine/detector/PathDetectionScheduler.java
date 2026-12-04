@@ -56,9 +56,10 @@ public class PathDetectionScheduler {
     private void detectOnce() {
         try {
             Set<String> detected = detector.detect();
-            // SpringBoot 等进程中心来源的 PID 映射，与 detect() 同拍产出，保证一致
-            Map<String, String> detectedPids = detector.detectedPids();
             logAbsence(detected);
+
+            // 放在 detector.detect(); 之后，依赖他的结果
+            Map<String, String> detectedPids = detector.getDetectedPids();
 
             List<String> gone = new ArrayList<>(running.keySet());
             gone.removeAll(detected);
@@ -83,7 +84,8 @@ public class PathDetectionScheduler {
 
             // 刷新已运行实例的 PID：进程重启时 PID 变但路径不变，不重装 bundle，应用按次读取即拿到新 PID
             for (Map.Entry<String, Integer> entry : running.entrySet()) {
-                writeDetectedPid(entry.getValue(), detectedPids.get(entry.getKey()));
+                String key = addSeq(detectedPidKeyPrefix, entry.getValue());
+                writeDetectedPid(key, detectedPids.get(entry.getKey()));
             }
         } catch (Exception e) {
             // 捕获并打印，保证任务不被取消；引导模块先于日志体系启动，只能直写 stderr
@@ -117,7 +119,7 @@ public class PathDetectionScheduler {
     private void startInstance(String path, int seq, String pid) {
         String seqLocation = addSeq(bundleLocation, seq);
         System.setProperty(addSeq(detectedPathKeyPrefix, seq), path);
-        writeDetectedPid(seq, pid);
+        writeDetectedPid(addSeq(detectedPidKeyPrefix, seq), pid);
         BundleContext bundleContext = QingzhouMain.getBundleContext();
         try (InputStream inputStream = Files.newInputStream(bundleJar)) {
             // 同 location 的 bundle 可能来自上个进程或已回收的旧路径，其内容未必对应当前路径，须卸载后重装
@@ -141,9 +143,10 @@ public class PathDetectionScheduler {
         }
     }
 
-    /** 写探测到的 PID 系统属性；pid 为 null 时清除（非进程中心来源的实例无 PID） */
-    private void writeDetectedPid(int seq, String pid) {
-        String key = addSeq(detectedPidKeyPrefix, seq);
+    /**
+     * 写探测到的 PID 系统属性；pid 为 null 时清除（非进程中心来源的实例无 PID）
+     */
+    private void writeDetectedPid(String key, String pid) {
         if (pid == null) System.clearProperty(key);
         else System.setProperty(key, pid);
     }

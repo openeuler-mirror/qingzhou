@@ -23,8 +23,7 @@ public class AppContextImpl implements AppContext {
 
     Map<String, String> appConfig;
     String detectedPath;
-    // PID 系统属性的完整键；getDetectedPid() 每次实时读取，使进程重启后的新 PID 无需重启应用实例即生效
-    String detectedPidKey;
+    Long detectedPid;
     QingzhouApp qingzhouApp;
     final Map<Model, ModelBase> modelInstances = new HashMap<>();
     final Map<String, Method> actionMethods = new HashMap<>();
@@ -73,14 +72,7 @@ public class AppContextImpl implements AppContext {
 
     @Override
     public Long getDetectedPid() {
-        if (detectedPidKey == null) return null;
-        String value = System.getProperty(detectedPidKey);
-        if (value == null || value.isEmpty()) return null;
-        try {
-            return Long.parseLong(value);
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        return detectedPid;
     }
 
     @Override

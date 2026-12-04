@@ -37,7 +37,7 @@ class PathDetector {
         Pattern pattern = processHomeRegex == null || processHomeRegex.isEmpty() ? null : Pattern.compile(processHomeRegex);
         processParser = new ProcessParser(processKeywords, pattern);
 
-        springBootDetector = "true".equalsIgnoreCase(attributes.get("Qingzhou-Detection-SpringBoot"))
+        springBootDetector = Boolean.parseBoolean(attributes.get("Qingzhou-Detection-SpringBoot"))
                 ? new SpringBootDetector() : null;
     }
 
@@ -47,10 +47,12 @@ class PathDetector {
         candidates.addAll(envCandidateDirs());
         candidates.addAll(rootCandidateDirs());
         candidates.addAll(processParser.processCandidateDirs());
+
         Set<String> detected = candidates.stream()
                 .filter(this::hasFeatureFile)
-                .map(File::getAbsolutePath)
+                .map(PathDetector::canonicalPath)
                 .collect(Collectors.toSet());
+
         // SpringBoot 来源：产物是 jar 而非安装目录，判据是 manifest，已在探测器内部确认，不再过特征文件。
         // 路径须与 detectedPids() 的 key 同源（规范路径），否则调度器查不到 PID
         if (springBootDetector != null) {
@@ -58,6 +60,7 @@ class PathDetector {
                 detected.add(canonicalPath(jar));
             }
         }
+
         return detected;
     }
 
@@ -69,8 +72,10 @@ class PathDetector {
         }
     }
 
-    /** 当次探测命中的 SpringBoot 进程 PID，key 为 jar 绝对路径（与 detect() 返回值一致）；未启用或无命中返回空映射 */
-    Map<String, String> detectedPids() {
+    /**
+     * 当次探测命中的 SpringBoot 进程 PID，key 为 jar 绝对路径（与 detect() 返回值一致）；未启用或无命中返回空映射
+     */
+    Map<String, String> getDetectedPids() {
         if (springBootDetector == null) return Collections.emptyMap();
         return springBootDetector.getPathToPid();
     }

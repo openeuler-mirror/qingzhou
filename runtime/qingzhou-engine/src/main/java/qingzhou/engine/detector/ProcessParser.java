@@ -1,13 +1,8 @@
 package qingzhou.engine.detector;
 
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.InputStreamReader;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -17,16 +12,6 @@ class ProcessParser {
     private static final long SCAN_CACHE_MILLIS = 30_000;
     // 单次扫描读超时：子进程挂起时强杀，读阻塞随流关闭解除，避免探测线程被永久卡死
     private static final long SCAN_READ_TIMEOUT_MILLIS = 10_000;
-
-    /** 单个进程的扫描快照：pid 与完整命令行。pid 在部分平台（如 Windows 当前命令）不可得，此时为 null。 */
-    static final class ProcessInfo {
-        final String pid;
-        final String args;
-        ProcessInfo(String pid, String args) {
-            this.pid = pid;
-            this.args = args;
-        }
-    }
 
     // 须为 static：探测任务全部在单线程执行器内串行执行（见 PathDetectionScheduler），访问无需加锁，故不加 volatile
     private static List<ProcessInfo> cachedScanInfos;
@@ -55,23 +40,21 @@ class ProcessParser {
 
         List<File> dirs = new ArrayList<>();
         for (String line : lines) {
-            File dir = installDirOf(line.trim());
+            File dir = dirOf(line.trim());
             if (dir != null) dirs.add(dir);
         }
         return dirs;
     }
 
-    /** 进程扫描快照（pid+args），带 30 秒缓存；供 SpringBoot 等进程中心探测复用，避免重复 ps。 */
-    static List<ProcessInfo> processInfos() throws Exception {
-        if (cachedScanInfos == null || System.currentTimeMillis() - lastScanAt >= SCAN_CACHE_MILLIS) {
-            cachedScanInfos = runProcessScan();
-            lastScanAt = System.currentTimeMillis();
-        }
-        return cachedScanInfos;
+    private List<String> processLines() throws Exception {
+        List<ProcessInfo> infos = processInfos();
+        List<String> lines = new ArrayList<>(infos.size());
+        for (ProcessInfo info : infos) lines.add(info.args);
+        return lines;
     }
 
     // 关键字确认"是目标进程"后再定位安装目录：配置了 home 提取正则就用它，否则退回关键字之前的路径前缀
-    private File installDirOf(String line) {
+    private File dirOf(String line) {
         String lowerLine = line.toLowerCase(Locale.ROOT);
         for (String keyword : processKeywords) {
             int idx = lowerLine.indexOf(keyword);
@@ -86,11 +69,15 @@ class ProcessParser {
         return null;
     }
 
-    private static List<String> processLines() throws Exception {
-        List<ProcessInfo> infos = processInfos();
-        List<String> lines = new ArrayList<>(infos.size());
-        for (ProcessInfo info : infos) lines.add(info.args);
-        return lines;
+    /**
+     * 进程扫描快照（pid+args），带 30 秒缓存；供 SpringBoot 等进程中心探测复用，避免重复 ps。
+     */
+    static List<ProcessInfo> processInfos() throws Exception {
+        if (cachedScanInfos == null || System.currentTimeMillis() - lastScanAt >= SCAN_CACHE_MILLIS) {
+            cachedScanInfos = runProcessScan();
+            lastScanAt = System.currentTimeMillis();
+        }
+        return cachedScanInfos;
     }
 
     private static List<ProcessInfo> runProcessScan() throws Exception {
@@ -159,5 +146,18 @@ class ProcessParser {
         // 直接 exec 而非经 sh -c：命令无 shell 语法，少依赖一层 shell，更利于裁剪过的基础镜像；
         // -ww 避免 macOS 长命令行被截断；pid= 用于进程中心探测（SpringBoot）取目标进程 pid
         return new String[]{"ps", "-ww", "-e", "-o", "pid=,args="};
+    }
+
+    /**
+     * 单个进程的扫描快照：pid 与完整命令行。pid 在部分平台（如 Windows 当前命令）不可得，此时为 null。
+     */
+    static class ProcessInfo {
+        final String pid;
+        final String args;
+
+        ProcessInfo(String pid, String args) {
+            this.pid = pid;
+            this.args = args;
+        }
     }
 }
