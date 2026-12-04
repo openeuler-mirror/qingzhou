@@ -19,6 +19,12 @@ public interface AppContext {
     String getDetectedPath();
 
     /**
+     * 自动探测到的目标进程 PID，仅进程中心探测（如声明 {@code Qingzhou-Detection-SpringBoot=true}）有效，
+     * 未探测到返回 {@code null}。进程重启时 PID 会变化，该值每次调用实时读取，无需重启应用实例。
+     */
+    Long getDetectedPid();
+
+    /**
      * 实例根目录。
      */
     File getRoot();
