@@ -237,6 +237,9 @@ public class Invoke implements HttpHandler, MetricProvider {
             result.put("msg", response.getMsg());
             result.put("msgLevel", response.getMsgLevel());
         }
+        if (response.getContentType() != null) {
+            result.put("contentType", response.getContentType()); // 弹出层使用这个类型：ModelAction.popup
+        }
         // 状态码与响应头来自远端 agent：非法值在 HttpResponse 侧抛 IAE，须与序列化失败同分支收尾
         try {
             if (response.getStatus() > 0) {

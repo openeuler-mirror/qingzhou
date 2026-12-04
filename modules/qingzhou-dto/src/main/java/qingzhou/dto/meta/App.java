@@ -8,6 +8,8 @@ public class App extends Base {
     public String[] name;
     public String[] info = new String[0];
     public String icon = "";
+    // 引擎自动探测到的运行时路径，仅探测型应用有值；同一应用多实例据此区分各自的运行时目录
+    public String detectedPath;
 
     // 固定顺序：qingzhou.agent.Heartbeat.fingerprints 计算指纹
     public final LinkedHashSet<Model> models = new LinkedHashSet<>();

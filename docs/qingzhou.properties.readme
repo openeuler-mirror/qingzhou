@@ -130,9 +130,10 @@ qingzhou-ai-mcp.worker_threads=MCP 工具执行线程数，范围 1~64，默认 
 qingzhou-ai-mcp.worker_queue=MCP 工具执行等待队列容量，范围 1~10000，默认 100，池满返回 503
 qingzhou-ai-mcp.queue_timeout_seconds=MCP 任务在队列中的最长等待时间，单位秒，范围 1~600，默认 60，超时不再执行
 
+# store
+qingzhou-store.store=KV 存储后端，仅支持 file（文件存储）与 memory（内存存储），其他值在激活期报错，默认 memory
+
 # ai-memory
-qingzhou-ai-memory.store=会话记忆的存储方式，仅支持 file（文件存储）与 memory（内存存储），其他值在激活期报错
-qingzhou-ai-memory.store_dir=文件存储模式的会话目录，相对实例目录，仅 file 方式生效
 qingzhou-ai-memory.max_bytes=会话数据总量上限，单位字节，超出时先淘汰归档会话，默认 200MB
 qingzhou-ai-memory.max_conversations=活跃会话总数上限，默认 1000
 qingzhou-ai-memory.max_conversations_per_user=单个用户活跃会话数上限，默认 50

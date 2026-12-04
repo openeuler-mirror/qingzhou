@@ -25,7 +25,7 @@ import qingzhou.logger.Logger;
  */
 @Component(service = SkillCatalog.class)
 public class SkillCatalogImpl implements SkillCatalog {
-    private final Map<SkillService, Map<String, Object>> skillServices = new ConcurrentHashMap<>();
+    private final Map<SkillService, Properties> skillServices = new ConcurrentHashMap<>();
 
     @Reference
     private Logger logger;
@@ -34,7 +34,10 @@ public class SkillCatalogImpl implements SkillCatalog {
 
     @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
     public void bindSkill(SkillService skill, Map<String, Object> properties) {
-        skillServices.put(skill, properties);
+        // DS 注入的是 Map，统一收敛为 Properties，供 skills() 直接随技能返回
+        Properties props = new Properties();
+        props.putAll(properties);
+        skillServices.put(skill, props);
     }
 
     // OSGI 框架根据名称规则自动识别调用此方法
@@ -43,13 +46,15 @@ public class SkillCatalogImpl implements SkillCatalog {
     }
 
     @Override
-    public Collection<Skill> skills() {
-        Collection<Skill> skills = new LinkedHashSet<>(); // 保序：技能/工具列表顺序影响模型筛选结果，须可复现
+    public Map<Skill, Properties> skills() {
+        // 保序：技能/工具列表顺序影响模型筛选结果，须可复现
+        Map<Skill, Properties> skills = new LinkedHashMap<>();
         Map<String, String> toolOwners = new HashMap<>(); // 工具名 -> 声明它的类，用于跨模块重名检测
-        for (Map.Entry<SkillService, Map<String, Object>> entry : skillServices.entrySet()) {
+        for (Map.Entry<SkillService, Properties> entry : skillServices.entrySet()) {
             try {
                 Skill skill = convertSkill(entry.getKey(), entry.getValue(), toolOwners);
-                if (skill != null) skills.add(skill);
+                // 属性随技能一起返回：调用方据此识别来源（如 Constants.SKILL_MCP）
+                if (skill != null) skills.put(skill, entry.getValue());
             } catch (Throwable t) {
                 logger.warn("skip invalid skill [" + typeName(entry.getKey()) + "]: " + t.getMessage());
             }
@@ -57,7 +62,7 @@ public class SkillCatalogImpl implements SkillCatalog {
         return skills;
     }
 
-    private Skill convertSkill(SkillService skillService, Map<String, Object> skillProp, Map<String, String> toolOwners) {
+    private Skill convertSkill(SkillService skillService, Properties skillProp, Map<String, String> toolOwners) {
         String name = text(skillProp, SkillService.SKILL_NAME);
         String description = text(skillProp, SkillService.SKILL_DESCRIPTION);
         if (name == null || description == null) {
@@ -122,7 +127,7 @@ public class SkillCatalogImpl implements SkillCatalog {
                 .toArray(Parameter[]::new);
     }
 
-    private String text(Map<String, Object> props, String key) {
+    private String text(Map<?, ?> props, String key) {
         Object value = props.get(key);
         return value == null ? null : value.toString();
     }

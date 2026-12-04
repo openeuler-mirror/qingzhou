@@ -1,12 +1,7 @@
 package qingzhou.ai.memory.impl;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.lang.reflect.*;
+import java.util.*;
 import java.util.function.BooleanSupplier;
 
 import org.testng.Assert;
@@ -37,7 +32,9 @@ final class MemoryTestSupport {
     }
 
     static ConversationStoreImpl newStore(Map<String, String> config) throws Exception {
-        return newStore(config, new StoreFactoryImpl());
+        StoreFactoryImpl storeFactory = new StoreFactoryImpl();
+        storeFactory.init(config);
+        return newStore(config, storeFactory);
     }
 
     static ConversationStoreImpl newStore(Map<String, String> config, StoreFactory storeFactory) throws Exception {

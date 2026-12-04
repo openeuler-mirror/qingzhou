@@ -2,7 +2,15 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/web/favicon.svg" />
+    <!-- 后端 context_path 可在运行期变更：以 URL 中的 /web/ 段为界推导前端基准路径。
+         必须先于其余资源标签执行，否则相对资源会按错误目录解析；dev（vite 根路径）回退为 / -->
+    <script>
+      (function() {
+        var m = location.pathname.match(/^(.*?)\/web(\/|$)/);
+        document.write('<base href="' + (m ? m[1] + '/web/' : '/') + '">');
+      })();
+    </script>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>轻舟管理平台</title>
     <!-- Set theme before page render to avoid white flash in dark mode -->
@@ -14,17 +22,16 @@
         }
       })();
     </script>
-    <script type="module" crossorigin src="/web/assets/index-56785bb3ae.js"></script>
-    <link rel="modulepreload" crossorigin href="/web/assets/vendor-0cf1701d7b.js">
-    <link rel="modulepreload" crossorigin href="/web/assets/vue-vendor-9d0dde2e7c.js">
-    <link rel="modulepreload" crossorigin href="/web/assets/ep-icons-34fb7e7a99.js">
-    <link rel="modulepreload" crossorigin href="/web/assets/element-plus-32274c9c11.js">
-    <link rel="modulepreload" crossorigin href="/web/assets/axios-DhXgJQ-8bbb22f973.js">
-    <link rel="stylesheet" crossorigin href="/web/assets/element-plus-4SRVPnFU.css">
-    <link rel="stylesheet" crossorigin href="/web/assets/index-CbDpZKGD.css">
+    <script type="module" crossorigin src="./assets/index-RNrHp-uZ.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/vendor-Bm7N-12P.js">
+    <link rel="modulepreload" crossorigin href="./assets/vue-vendor-AN9IY8mk.js">
+    <link rel="modulepreload" crossorigin href="./assets/ep-icons-xDDuk6cn.js">
+    <link rel="modulepreload" crossorigin href="./assets/element-plus-Dyg9oB9t.js">
+    <link rel="modulepreload" crossorigin href="./assets/axios-DhXgJQ-f.js">
+    <link rel="stylesheet" crossorigin href="./assets/element-plus-DzXABWot.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-CN9Twrye.css">
   </head>
   <body>
-    <div id="app"></div>
-
+    <div id="app"></div>
   </body>
 </html>

@@ -61,6 +61,11 @@ public @interface ModelAction {
     boolean show() default false;
 
     /**
+     * 是否作为监控页可执行动作。
+     */
+    boolean monitor() default false;
+
+    /**
      * 是否出现在列表页工具栏（可配合 {@link #batch()} 形成批量操作）。
      */
     boolean list_head() default false;
@@ -94,4 +99,14 @@ public @interface ModelAction {
      * 标记执行结果以弹出层展示。
      */
     boolean popup() default false;
+
+    /**
+     * 弹出层宽度，支持 px / vw / %；空串表示使用前端默认值。
+     */
+    String popup_width() default "";
+
+    /**
+     * 弹出层高度，支持 px / vh / %；空串表示使用前端默认值。
+     */
+    String popup_height() default "";
 }

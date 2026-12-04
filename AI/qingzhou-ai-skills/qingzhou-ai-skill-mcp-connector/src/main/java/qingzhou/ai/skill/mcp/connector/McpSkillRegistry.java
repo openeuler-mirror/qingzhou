@@ -12,6 +12,7 @@ import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.*;
+import qingzhou.ai.Constants;
 import qingzhou.ai.SkillService;
 import qingzhou.common.Configs;
 import qingzhou.crypto.Crypto;
@@ -52,6 +53,7 @@ public class McpSkillRegistry {
             Hashtable<String, Object> properties = new Hashtable<>();
             properties.put(SkillService.SKILL_NAME, server.id);
             properties.put(SkillService.SKILL_DESCRIPTION, description(server));
+            properties.put(Constants.SKILL_MCP, Boolean.TRUE);
             registrations.add(bundleContext.registerService(SkillService.class, skill, properties));
             skills.add(skill);
         }

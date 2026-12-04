@@ -1,10 +1,7 @@
 package qingzhou.ai.memory.impl;
 
 import java.io.File;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 import org.testng.Assert;
@@ -66,6 +63,11 @@ public class ConversationStoreImplTest {
     @Test
     public void persistFailure_storeUserMessage_throws() throws Exception {
         StoreFactory failing = new StoreFactory() {
+            @Override
+            public Store getStore(String storeName) {
+                return new FailingStore();
+            }
+
             @Override
             public Store buildMemoryStore() {
                 return new FailingStore();
