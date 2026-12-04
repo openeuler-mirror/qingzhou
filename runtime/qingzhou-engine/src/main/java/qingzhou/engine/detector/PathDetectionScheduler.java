@@ -25,6 +25,7 @@ public class PathDetectionScheduler {
     private final String symbolicName;
     private final String bundleLocation;
     private final String detectedPathKeyPrefix;
+    private final String detectedPidKeyPrefix;
     private final Path bundleJar;
 
     // 序号只作为本进程内的 bundle 身份：同路径跨拍复用同一序号，路径消失即回收该序号，
@@ -37,6 +38,7 @@ public class PathDetectionScheduler {
         this.symbolicName = bundle.getSymbolicName();
         this.bundleLocation = bundle.getLocation();
         this.detectedPathKeyPrefix = "Qingzhou-Detected-Path." + symbolicName;
+        this.detectedPidKeyPrefix = "Qingzhou-Detected-Pid." + symbolicName;
         // location 由 toURI() 生成（见 QingzhouMain），须按 URI 解码，否则含空格/中文的路径读不到
         this.bundleJar = Paths.get(URI.create(bundleLocation));
     }
@@ -54,6 +56,8 @@ public class PathDetectionScheduler {
     private void detectOnce() {
         try {
             Set<String> detected = detector.detect();
+            // SpringBoot 等进程中心来源的 PID 映射，与 detect() 同拍产出，保证一致
+            Map<String, String> detectedPids = detector.detectedPids();
             logAbsence(detected);
 
             List<String> gone = new ArrayList<>(running.keySet());
@@ -62,8 +66,7 @@ public class PathDetectionScheduler {
 
             if (detected.size() == 1 && running.isEmpty()) {
                 String path = detected.iterator().next();
-                int seq = 0;
-                startInstance(path, seq);
+                startInstance(path, 0, detectedPids.get(path));
             } else {
                 // 探测结果顺序不稳定（listFiles 与 ps 输出顺序均未定义），新增路径按字典序取号，使分配结果与探测顺序无关
                 List<String> added = new ArrayList<>(detected);
@@ -74,8 +77,13 @@ public class PathDetectionScheduler {
                     int seq = 1;
                     while (used.contains(seq)) seq++;
                     used.add(seq);
-                    startInstance(path, seq);
+                    startInstance(path, seq, detectedPids.get(path));
                 }
+            }
+
+            // 刷新已运行实例的 PID：进程重启时 PID 变但路径不变，不重装 bundle，应用按次读取即拿到新 PID
+            for (Map.Entry<String, Integer> entry : running.entrySet()) {
+                writeDetectedPid(entry.getValue(), detectedPids.get(entry.getKey()));
             }
         } catch (Exception e) {
             // 捕获并打印，保证任务不被取消；引导模块先于日志体系启动，只能直写 stderr
@@ -99,15 +107,17 @@ public class PathDetectionScheduler {
             Integer seq = running.get(path);
             QingzhouMain.getBundleContext().getBundle(addSeq(bundleLocation, seq)).stop();
             System.clearProperty(addSeq(detectedPathKeyPrefix, seq));
+            System.clearProperty(addSeq(detectedPidKeyPrefix, seq));
             running.remove(path);
         } catch (BundleException e) {
             logWarn("App " + symbolicName + " failed to stop, path: " + path + " : " + e.getMessage());
         }
     }
 
-    private void startInstance(String path, int seq) {
+    private void startInstance(String path, int seq, String pid) {
         String seqLocation = addSeq(bundleLocation, seq);
         System.setProperty(addSeq(detectedPathKeyPrefix, seq), path);
+        writeDetectedPid(seq, pid);
         BundleContext bundleContext = QingzhouMain.getBundleContext();
         try (InputStream inputStream = Files.newInputStream(bundleJar)) {
             // 同 location 的 bundle 可能来自上个进程或已回收的旧路径，其内容未必对应当前路径，须卸载后重装
@@ -118,6 +128,7 @@ public class PathDetectionScheduler {
         } catch (Exception e) {
             // 启动失败不留半成品：清掉探测标记，下一拍按新序号重试
             System.clearProperty(addSeq(detectedPathKeyPrefix, seq));
+            System.clearProperty(addSeq(detectedPidKeyPrefix, seq));
             logWarn("App " + symbolicName + " failed to start, path: " + path + " : " + e.getMessage());
             Bundle bundle = bundleContext.getBundle(seqLocation);
             if (bundle != null) {
@@ -128,6 +139,13 @@ public class PathDetectionScheduler {
                 }
             }
         }
+    }
+
+    /** 写探测到的 PID 系统属性；pid 为 null 时清除（非进程中心来源的实例无 PID） */
+    private void writeDetectedPid(int seq, String pid) {
+        String key = addSeq(detectedPidKeyPrefix, seq);
+        if (pid == null) System.clearProperty(key);
+        else System.setProperty(key, pid);
     }
 
     private static String addSeq(String str, int seq) {
