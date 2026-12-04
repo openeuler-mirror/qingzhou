@@ -129,7 +129,7 @@ public class AiChat implements HttpHandler, MetricProvider {
 
         SseChatListener sseListener = null;
         try {
-            Collection<Skill> skills = skillCatalog.skills(); // 只转换一次，开销统计与实际注入同源
+            Collection<Skill> skills = skillCatalog.skills().keySet(); // 只转换一次，开销统计与实际注入同源
 
             // 历史快照须在提问落库前取定：chat() 会把它拼在本轮提问之前，落库后再取会重复注入本轮问题
             List<ChatMemory.Message> memory = conversationStore.getMessageList(request.userId, request.conversationId,
