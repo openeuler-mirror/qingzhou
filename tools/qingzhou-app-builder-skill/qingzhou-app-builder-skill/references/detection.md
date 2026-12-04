@@ -51,13 +51,51 @@ Tomcat 以 `java -Dcatalina.home=... org.apache.catalina.startup.Bootstrap` 启�
 | `Qingzhou-Detection-Scan-Roots`         | 否  | -       | 扫描根路径列表，逗号分隔，仅扫描根目录及其一级子目录。整项等于 `user.home` 时替换为当前用户主目录（不做字符串内嵌替换）。清单未配置时回落到系统属性同名项。                                                                                   |
 | `Qingzhou-Detection-Process-Names`      | 否  | -       | 命令行关键字列表，逗号分隔，小写匹配。命中后默认取关键字**之前的命令行片段**作为候选安装目录（关键字位于行首则丢弃）；仅在前两种策略均未命中时启用。对于以 `java -D... MainClass` 启动的 JVM 进程，关键字前缀通常是 JDK 路径而非目标安装目录，须配合 `Process-Home-Regex` 提取。 |
 | `Qingzhou-Detection-Process-Home-Regex` | 否  | -       | 从命中进程的命令行提取安装目录的**正则表达式**，须含一个捕获组。配了则优先用捕获组取值，取不到再退回关键字前缀。用于 JVM 进程从 `-Dxxx.home=` / `-Dxxx.base=` 等系统属性中定位安装目录，如 Tomcat 配 `-Dcatalina\.home=(\S+)`。                   |
+| `Qingzhou-Detection-SpringBoot`          | 否  | `false` | 设为 `true` 启用**进程中心探测**：扫描 `java -jar` 进程，读 jar 的 manifest 确认是 Spring Boot，命中即启动实例（不走 `Feature-Files`）。应用通过 `AppContext.getDetectedPid()` 取目标进程 PID 做 attach 监视。详见下文。                                                                                                      |
+
+## 进程中心探测：Spring Boot
+
+Spring Boot 应用通常以 `java -jar app.war` 启动，没有传统安装目录与特征文件，前三路来源无法识别。启用进程中心探测：
+
+```xml
+<manifestEntries>
+    <Qingzhou-Detection-Enabled>true</Qingzhou-Detection-Enabled>
+    <Qingzhou-Detection-SpringBoot>true</Qingzhou-Detection-SpringBoot>
+</manifestEntries>
+```
+
+引擎每拍按以下规则发现 Spring Boot 实例：
+
+1. 命令行含 `-jar <path>` 的进程作为候选；
+2. 相对路径按目标进程的工作目录解析为绝对路径（Linux 读 `/proc/<pid>/cwd`，macOS 用 `lsof`）；
+3. 读该 jar/war 的 `META-INF/MANIFEST.MF`，含 `Spring-Boot-Version` 或 `Main-Class` 以 `org.springframework.boot.loader.` 开头即确认（Spring Boot 打包插件写入的强指纹）；
+4. 命中即启动一个应用实例，**不经过 `Feature-Files` 校验**（产物是 jar 而非安装目录）。
+
+实例 key 为 jar 的规范路径：进程重启后路径不变、仅 PID 变化，应用实例不重装。应用在运行期通过 `getDetectedPid()` 取 PID——每次调用实时读取，进程重启后自动拿到新 PID，再以 attach 方式监视目标 JVM：
+
+```java
+public class MyApp implements QingzhouApp {
+    @Override
+    public void start(AppContext context) {
+        String jarPath = context.getDetectedPath(); // jar 规范路径
+        Long pid = context.getDetectedPid();        // 目标进程 PID，未发现为 null
+        if (pid != null) {
+            // 按 pid attach 监视目标 JVM
+        }
+    }
+}
+```
+
+限制：仅支持以 `-jar` 方式启动的 Spring Boot（`java -cp ... JarLauncher` 等开发模式不识别）；同一 jar 同时跑多个进程只取其一（不支持同 jar 多实例）；Windows 下当前进程扫描拿不到完整命令行，暂不支持 Spring Boot 进程发现；发现阶段不 attach（零侵入），仅监视阶段 attach，目标 JVM 若禁用 attach 机制则无法监视。
 
 ## 探测流程
 
 1. `Env-Vars`：变量值即候选目录。
 2. `Scan-Roots`：根目录及其一级子目录作为候选目录。
 3. `Process-Names`：从运行中的进程命令行提取候选目录（Windows 用 PowerShell 取 Path，其他平台用 `ps -ww -e -o args=`）。命中关键字后，若配置了 `Process-Home-Regex` 则用其捕获组取目录，否则取关键字之前的命令行片段。
-4. 每个候选目录按 `Feature-Files` 校验，命中任一特征文件即收集；探测返回全部命中目录，逐个启动应用实例。
+4. 以上每个候选目录按 `Feature-Files` 校验，命中任一特征文件即收集。
+5. `SpringBoot`（需 `Qingzhou-Detection-SpringBoot=true`）：进程中心来源，独立于 `Feature-Files`，命中的 jar 路径直接收集，并记录对应进程 PID。
+6. 探测返回全部命中路径，逐个启动应用实例；SpringBoot 来源的实例额外注入 PID，供 `getDetectedPid()` 读取。
 
 ## 获取探测结果
 

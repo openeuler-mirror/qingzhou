@@ -57,6 +57,8 @@ public class AppDriver implements BundleActivator {
 
         // 探测结果按符号名+序号分键，避免多 bundle 互相覆盖与清除竞态（见 PathDetectionScheduler）
         appContext.detectedPath = context.getProperty("Qingzhou-Detected-Path." + instanceName);
+        // PID 由调度器每拍写入系统属性，应用运行期通过该键实时读取（进程重启后 PID 变化无需重启实例）
+        appContext.detectedPidKey = "Qingzhou-Detected-Pid." + instanceName;
 
         appContext.qingzhouApp = (QingzhouApp) Class.forName(appMeta.getApp().className).getDeclaredConstructor().newInstance();
         initAppModels();

@@ -193,6 +193,8 @@
                 <include>${project.groupId}:qingzhou-app-zookeeper</include>
                 <include>${project.groupId}:qingzhou-app-oauth</include>
                 <include>${project.groupId}:qingzhou-app-nginx</include>
+                <include>${project.groupId}:qingzhou-app-jetty</include>
+                <include>${project.groupId}:qingzhou-app-springboot</include>
             </includes>
             <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>
             <useProjectArtifact>false</useProjectArtifact>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>qingzhou</groupId>
+        <artifactId>apps</artifactId>
+        <version>${revision}</version>
+    </parent>
+    <artifactId>qingzhou-app-jetty</artifactId>
+
+    <build>
+        <plugins>
+            <plugin>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <Qingzhou-Detection-Enabled>true</Qingzhou-Detection-Enabled>
+                            <Qingzhou-Detection-Feature-Files>
+                                etc/jetty.xml, start.jar, bin/jetty.sh
+                            </Qingzhou-Detection-Feature-Files>
+                            <Qingzhou-Detection-Env-Vars>
+                                JETTY_HOME
+                            </Qingzhou-Detection-Env-Vars>
+                            <Qingzhou-Detection-Scan-Roots>
+                                user.home,/usr/local,/opt,/opt/homebrew/opt,/Users/fuderong/develop/common
+                            </Qingzhou-Detection-Scan-Roots>
+                            <Qingzhou-Detection-Process-Names>
+                                org.eclipse.jetty.start.Main,start.jar
+                            </Qingzhou-Detection-Process-Names>
+                            <Qingzhou-Detection-Process-Home-Regex>-Djetty\.home=(\S+)</Qingzhou-Detection-Process-Home-Regex>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -18,6 +18,8 @@
         <module>qingzhou-app-nginx</module>
         <module>qingzhou-app-zookeeper</module>
         <module>qingzhou-app-nacos</module>
+        <module>qingzhou-app-jetty</module>
+        <module>qingzhou-app-springboot</module>
     </modules>
 
     <dependencies>

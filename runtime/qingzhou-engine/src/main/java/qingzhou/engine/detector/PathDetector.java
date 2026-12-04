@@ -14,6 +14,8 @@ class PathDetector {
     private final List<String> envVarNames;
     private final List<String> scanRootPaths;
     private final ProcessParser processParser;
+    // 仅当清单声明 Qingzhou-Detection-SpringBoot=true 时启用；进程中心来源，不走特征文件判定
+    private final SpringBootDetector springBootDetector;
 
     PathDetector(Dictionary<String, String> attributes) {
         // 清单值在构造期一次解析，避免每拍探测重复 split
@@ -34,6 +36,9 @@ class PathDetector {
         // 从进程命令行提取安装目录的正则（须含捕获组），由清单 Qingzhou-Detection-Process-Home-Regex 配置；未配置时退回关键字前缀
         Pattern pattern = processHomeRegex == null || processHomeRegex.isEmpty() ? null : Pattern.compile(processHomeRegex);
         processParser = new ProcessParser(processKeywords, pattern);
+
+        springBootDetector = "true".equalsIgnoreCase(attributes.get("Qingzhou-Detection-SpringBoot"))
+                ? new SpringBootDetector() : null;
     }
 
     // 结果无序：listFiles 与 ps 输出顺序均未定义，调用方不得依赖位次
@@ -42,10 +47,32 @@ class PathDetector {
         candidates.addAll(envCandidateDirs());
         candidates.addAll(rootCandidateDirs());
         candidates.addAll(processParser.processCandidateDirs());
-        return candidates.stream()
+        Set<String> detected = candidates.stream()
                 .filter(this::hasFeatureFile)
                 .map(File::getAbsolutePath)
                 .collect(Collectors.toSet());
+        // SpringBoot 来源：产物是 jar 而非安装目录，判据是 manifest，已在探测器内部确认，不再过特征文件。
+        // 路径须与 detectedPids() 的 key 同源（规范路径），否则调度器查不到 PID
+        if (springBootDetector != null) {
+            for (File jar : springBootDetector.detect()) {
+                detected.add(canonicalPath(jar));
+            }
+        }
+        return detected;
+    }
+
+    private static String canonicalPath(File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (Exception e) {
+            return file.getAbsolutePath();
+        }
+    }
+
+    /** 当次探测命中的 SpringBoot 进程 PID，key 为 jar 绝对路径（与 detect() 返回值一致）；未启用或无命中返回空映射 */
+    Map<String, String> detectedPids() {
+        if (springBootDetector == null) return Collections.emptyMap();
+        return springBootDetector.getPathToPid();
     }
 
     // 唯一的"是不是目标安装目录"判据：三路来源共用
