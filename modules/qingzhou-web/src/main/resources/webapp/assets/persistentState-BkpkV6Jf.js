@@ -1,0 +1,1 @@
+function a(r,t){try{const e=localStorage.getItem(r);if(e===null)return null;const n=JSON.parse(e);return t(n)?n:null}catch{return null}}function s(r,t){try{localStorage.setItem(r,JSON.stringify(t))}catch{}}function i(r){return Array.isArray(r)&&r.every(t=>typeof t=="string")}export{i,a as r,s as w};
