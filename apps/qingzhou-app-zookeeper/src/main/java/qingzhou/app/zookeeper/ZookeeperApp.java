@@ -1,20 +1,33 @@
 package qingzhou.app.zookeeper;
 
-import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
-import java.util.*;
-
 import qingzhou.api.AppContext;
 import qingzhou.api.QingzhouApp;
 import qingzhou.api.annotations.App;
 import qingzhou.api.annotations.Menu;
-import qingzhou.app.zookeeper.util.*;
-import qingzhou.http.client.*;
+import qingzhou.app.zookeeper.util.FileUtil;
+import qingzhou.app.zookeeper.util.Util;
+import qingzhou.app.zookeeper.util.ZkJaaSConfigExtractor;
+import qingzhou.app.zookeeper.util.ZkPathExtractor;
+import qingzhou.http.client.HttpClient;
+import qingzhou.http.client.HttpMethod;
+import qingzhou.http.client.Request;
+import qingzhou.http.client.Response;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 
-/** Zookeeper 应用入口：启动时探测安装路径、加载配置并初始化监控元数据。 */
+import java.io.*;
+import java.net.ConnectException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Properties;
+
+/**
+ * Zookeeper 应用入口：启动时探测安装路径、加载配置并初始化监控元数据。
+ */
 @App(icon = "Cloud", roles = "admin",
         name = {"Zookeeper应用", "en:Zookeeper Application"},
         info = {"用于演示Zookeeper的核心功能，包括服务注册发现、配置管理等。", "en:Zookeeper application demo with service discovery and configuration management."})
@@ -50,7 +63,9 @@ public class ZookeeperApp implements QingzhouApp {
         httpClient = appContext.getService(HttpClient.class);
         json = appContext.getService(Json.class);
         String detectionPath = appContext.getDetectedPath();
-        logger.info("zk install path：" + detectionPath);
+        if (logger.isDebugEnabled()) {
+            logger.debug("zk install path：" + detectionPath);
+        }
         String zooFilePath = "";
         String zkCmd = findZK();
         if (Util.notBlank(zkCmd)) {
@@ -165,7 +180,9 @@ public class ZookeeperApp implements QingzhouApp {
         return zkCmd == null ? "" : zkCmd;
     }
 
-    /** 执行命令并在输出中查找 ZooKeeper 主进程（QuorumPeerMain）命令行 */
+    /**
+     * 执行命令并在输出中查找 ZooKeeper 主进程（QuorumPeerMain）命令行
+     */
     private String runAndFind(String[] cmd) {
         Process process = null;
         try {
@@ -186,7 +203,9 @@ public class ZookeeperApp implements QingzhouApp {
         }
     }
 
-    /** Linux 兜底：直接读取 /proc/<pid>/cmdline（参数以 \0 分隔，需替换为空格） */
+    /**
+     * Linux 兜底：直接读取 /proc/<pid>/cmdline（参数以 \0 分隔，需替换为空格）
+     */
     private String findZkFromProc() {
         File proc = new File("/proc");
         File[] pidDirs = proc.listFiles(f -> f.isDirectory() && f.getName().matches("\\d+"));
@@ -231,8 +250,10 @@ public class ZookeeperApp implements QingzhouApp {
                     version = zkVersion.contains("-") ? zkVersion.split("-")[0] : zkVersion;
                 }
             } catch (Exception e) {
-                if (logger.isWarnEnabled()) {
-                    logger.warn(environmentUrl, e);
+                if (!(e instanceof ConnectException)) {
+                    if (logger.isWarnEnabled()) {
+                        logger.warn(environmentUrl, e);
+                    }
                 }
             }
         }
