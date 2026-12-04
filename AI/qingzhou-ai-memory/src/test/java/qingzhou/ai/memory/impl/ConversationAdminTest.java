@@ -61,4 +61,52 @@ public class ConversationAdminTest {
         Assert.assertTrue(store.listConversations("admin").isEmpty());
         Assert.assertTrue(store.listMessages("admin", "conv-single").isEmpty());
     }
+
+    @Test
+    public void search_titleHitsRankedBeforeMessageHits() throws Exception {
+        ConversationStoreImpl store = MemoryTestSupport.newStore(MemoryTestSupport.config(100));
+        store.storeUserMessage("admin", "old", "请导出报表", "u-old");
+        Assert.assertTrue(store.rename("admin", "old", "报表导出"));
+        Thread.sleep(10); // updatedAt 只有毫秒精度
+        store.storeUserMessage("admin", "new", "报表导出又失败了", "u-new");
+
+        SearchResult result = store.search("admin", "报表", 20, 0);
+
+        Assert.assertEquals(result.total, 3);
+        Assert.assertEquals(result.hits.get(0).matchField, "title");
+        Assert.assertEquals(result.hits.get(0).conversationId, "old");
+        Assert.assertEquals(result.hits.get(1).conversationId, "new");
+        Assert.assertEquals(result.hits.get(1).messageId, "u-new");
+        Assert.assertEquals(result.hits.get(2).conversationId, "old");
+    }
+
+    @Test
+    public void search_limitsPerConversationAndIgnoresOtherUsers() throws Exception {
+        ConversationStoreImpl store = MemoryTestSupport.newStore(MemoryTestSupport.config(100));
+        for (int i = 0; i < 5; i++) {
+            store.storeUserMessage("admin", "conv", "命中" + i, "m" + i);
+        }
+        store.storeUserMessage("bob", "conv-bob", "命中", "m-bob");
+
+        SearchResult result = store.search("admin", "命中", 20, 0);
+
+        Assert.assertEquals(result.total, 3);
+        // 同一会话按消息时间倒序取最新 3 条
+        Assert.assertEquals(result.hits.get(0).messageId, "m4");
+        Assert.assertEquals(result.hits.get(2).messageId, "m2");
+        // 分页：total 与偏移口径一致
+        Assert.assertEquals(store.search("admin", "命中", 2, 2).hits.size(), 1);
+    }
+
+    @Test
+    public void search_snippetOffsetsPointAtMatch() throws Exception {
+        ConversationStoreImpl store = MemoryTestSupport.newStore(MemoryTestSupport.config(100));
+        store.storeUserMessage("admin", "conv", "前缀内容\n报表后缀内容", "m1");
+
+        SearchHit hit = store.search("admin", "报表", 20, 0).hits.get(0);
+
+        // 换行被替换为空格，偏移仍与片段一致（前端据此切片高亮）
+        Assert.assertEquals(hit.snippet.substring(hit.matchStart, hit.matchEnd), "报表");
+        Assert.assertFalse(hit.snippet.contains("\n"));
+    }
 }

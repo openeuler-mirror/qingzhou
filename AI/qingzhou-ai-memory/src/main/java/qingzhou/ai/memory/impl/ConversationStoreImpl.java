@@ -90,6 +90,10 @@ public class ConversationStoreImpl implements ConversationStore {
         return admin.messages(userId, conversationId);
     }
 
+    SearchResult search(String userId, String keyword, int limit, int offset) {
+        return admin.search(userId, keyword, limit, offset);
+    }
+
     boolean rename(String userId, String conversationId, String title) {
         return admin.rename(userId, conversationId, title);
     }
