@@ -78,8 +78,8 @@ public class ProcessSnapshot {
         return processes;
     }
 
-    // ps -o pid=,args= 每行形如 "<pid> <命令行>"（pid 前有填充空格）；Windows 命令只输出进程 Path，
-    // 首 token 非纯数字即判定无 pid，整行作为命令行，无需再按平台分支
+    // 两路扫描命令均输出 "<pid> <命令行>"：ps 的 pid 前有填充空格，trim 后首 token 为纯数字；
+    // 首 token 非数字时仍按命令行整体保留，避免单行脏数据影响后续进程扫描
     private ProcessInfo parseProcessLine(String line) {
         String trimmed = line.trim();
         if (trimmed.isEmpty()) return null;
@@ -103,9 +103,13 @@ public class ProcessSnapshot {
 
     private String[] processScanCommand() {
         if (System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) {
-            // wmic 已在新版 Windows 中被移除；-ErrorAction SilentlyContinue 屏蔽读取受保护进程 Path 的报错，防止其混入输出
+            // wmic 已在新版 Windows 中被移除，改取 WMI 的 ProcessId + CommandLine；
+            // Get-WmiObject 随 Windows PowerShell 全版本可用（2.0~5.1），比 Get-CimInstance 覆盖更广；
+            // CommandLine 中的换行会拆行，必须先压平；输出编码固定为 UTF-8 与读取端一致
             return new String[]{"powershell", "-NoProfile", "-Command",
-                    "Get-Process | Select-Object -ExpandProperty Path -ErrorAction SilentlyContinue"};
+                    "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding -ArgumentList $false; "
+                            + "Get-WmiObject Win32_Process -ErrorAction SilentlyContinue | ForEach-Object { "
+                            + "if ($_.CommandLine) { '{0} {1}' -f $_.ProcessId, ($_.CommandLine -replace '\\r|\\n', ' ') } }"};
         }
         // 直接 exec 而非经 sh -c：命令无 shell 语法，少依赖一层 shell，更利于裁剪过的基础镜像；
         // -ww 避免 macOS 长命令行被截断；pid= 供进程产物探测（Process-Jar-SpringBoot）取目标进程 pid
@@ -113,7 +117,7 @@ public class ProcessSnapshot {
     }
 
     /**
-     * 单个进程的条目：pid 与完整命令行。pid 在部分平台（如 Windows 当前命令）不可得，此时为 null。
+     * 单个进程的条目：pid 与完整命令行。pid 由扫描命令解析；首 token 非数字时为 null。
      */
     public static final class ProcessInfo {
         public final String pid;

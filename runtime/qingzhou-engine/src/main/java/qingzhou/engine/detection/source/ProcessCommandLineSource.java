@@ -58,10 +58,34 @@ public class ProcessCommandLineSource implements CandidateSource {
 
         if (homeRegex != null) {
             Matcher matcher = homeRegex.matcher(line);
-            if (matcher.find()) return new File(matcher.group(1).trim());
+            if (matcher.find()) {
+                String path = firstGroup(matcher);
+                if (path != null) return new File(unquote(path.trim()));
+            }
         }
 
         return cut > 0 ? new File(line.substring(0, cut).trim()) : null;
+    }
+
+    // 兼容“带引号路径”和“多个候选捕获组”的写法：取第一个非空捕获组；
+    // Windows 命令行中的 -Dxxx.home 值通常带双引号，路径含空格时也只能由引号界定
+    private static String firstGroup(Matcher matcher) {
+        for (int i = 1; i <= matcher.groupCount(); i++) {
+            String value = matcher.group(i);
+            if (value != null && !value.isEmpty()) return value;
+        }
+        return null;
+    }
+
+    // 只剥离首尾成对引号，避免把路径内部的引号误当成分隔符
+    private static String unquote(String value) {
+        if (value.length() < 2) return value;
+        char first = value.charAt(0);
+        char last = value.charAt(value.length() - 1);
+        if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
+            return value.substring(1, value.length() - 1);
+        }
+        return value;
     }
 
     // 取所有关键字中最靠左的出现位置：入口名最早出现处才是程序路径的起点，其后的同名片段属参数。

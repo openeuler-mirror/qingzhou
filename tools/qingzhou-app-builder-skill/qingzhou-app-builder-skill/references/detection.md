@@ -17,7 +17,7 @@
                 <Qingzhou-Detection-Env-Vars>DEMO_HOME</Qingzhou-Detection-Env-Vars>
                 <Qingzhou-Detection-Scan-Roots>user.home,/usr/local,/opt</Qingzhou-Detection-Scan-Roots>
                 <Qingzhou-Detection-Process-Keywords>com.example.demo.Server,demo.jar</Qingzhou-Detection-Process-Keywords>
-                <Qingzhou-Detection-Process-Home-Regex>-Ddemo\.home=(\S+)</Qingzhou-Detection-Process-Home-Regex>
+                <Qingzhou-Detection-Process-Home-Regex>-Ddemo\.home=(?:"([^"]+)"|(\S+))</Qingzhou-Detection-Process-Home-Regex>
             </manifestEntries>
         </archive>
     </configuration>
@@ -35,11 +35,11 @@
     <Qingzhou-Detection-Scan-Roots>user.home,/usr/local,/opt</Qingzhou-Detection-Scan-Roots>
     <Qingzhou-Detection-Process-Keywords>org.apache.catalina.startup.Bootstrap,bootstrap.jar
     </Qingzhou-Detection-Process-Keywords>
-    <Qingzhou-Detection-Process-Home-Regex>-Dcatalina\.home=(\S+)</Qingzhou-Detection-Process-Home-Regex>
+    <Qingzhou-Detection-Process-Home-Regex>-Dcatalina\.home=(?:"([^"]+)"|(\S+))</Qingzhou-Detection-Process-Home-Regex>
 </manifestEntries>
 ```
 
-Tomcat 以 `java -Dcatalina.home=... org.apache.catalina.startup.Bootstrap` 启动，关键字前缀是 JDK 路径而非安装目录，因此用 `Process-Home-Regex` 从 `-Dcatalina.home=` 提取安装目录。
+Tomcat 以 `java -Dcatalina.home=... org.apache.catalina.startup.Bootstrap` 启动，关键字前缀是 JDK 路径而非安装目录，因此用 `Process-Home-Regex` 从 `-Dcatalina.home=` 提取安装目录。Windows 下该值常被双引号包裹且路径可能含空格，故用“引号内路径 + 无空格路径”两个候选捕获组，引擎取第一个非空捕获组并剥离成对引号。
 
 ## 参数详解
 
@@ -59,7 +59,7 @@ Tomcat 以 `java -Dcatalina.home=... org.apache.catalina.startup.Bootstrap` 启�
 | `Qingzhou-Detection-Env-Vars`           | 否  | -   | 环境变量名列表，逗号分隔。变量值**直接作为**安装目录（不再下钻子目录），如 `JAVA_HOME`、`M2_HOME`。                                                                                                    |
 | `Qingzhou-Detection-Scan-Roots`         | 否  | -   | 扫描根路径列表，逗号分隔，仅扫描根目录及其一级子目录。整项等于 `user.home` 时替换为当前用户主目录（不做字符串内嵌替换）。清单值与同名系统属性合并，全局参数不会覆盖应用清单。                                                                                   |
 | `Qingzhou-Detection-Process-Keywords`   | 否  | -   | 命令行关键字列表，逗号分隔，大小写不敏感匹配。关键字既是目标进程的**身份**（配了就须命中，否则不产出候选），也是入口锚点：取所有关键字中**最靠左**的出现位置之前的命令行片段作为候选安装目录（位于行首则无前缀可用）。三路来源并存，不因某一路命中而跳过另两路。对于以 `java -D... MainClass` 启动的 JVM 进程，关键字前缀通常是 JDK 路径而非目标安装目录，须配合 `Process-Home-Regex` 提取。该路命中时同时给出命中进程的 PID，可经 `getDetectedPid()` 读取。 |
-| `Qingzhou-Detection-Process-Home-Regex` | 否  | -   | 从命中进程的命令行提取安装目录的**正则表达式**，须含一个捕获组。配了则优先用捕获组取值，取不到再退回关键字前缀；可单独使用——未配 `Process-Keywords` 时对全部进程逐一尝试，配了则只在关键字命中的进程上尝试。用于 JVM 进程从 `-Dxxx.home=` / `-Dxxx.base=` 等系统属性中定位安装目录，如 Tomcat 配 `-Dcatalina\.home=(\S+)`。                   |
+| `Qingzhou-Detection-Process-Home-Regex` | 否  | -   | 从命中进程的命令行提取安装目录的**正则表达式**，须含捕获组；可写多个候选捕获组，引擎取第一个非空组并剥离首尾成对引号。配了则优先用捕获组取值，取不到再退回关键字前缀；可单独使用——未配 `Process-Keywords` 时对全部进程逐一尝试，配了则只在关键字命中的进程上尝试。用于 JVM 进程从 `-Dxxx.home=` / `-Dxxx.base=` 等系统属性中定位安装目录，如 Tomcat 配 `-Dcatalina\.home=(?:"([^"]+)"|(\S+))`。                   |
 
 **进程产物探测：Spring Boot 可执行包**
 
@@ -106,7 +106,7 @@ public class MyApp implements QingzhouApp {
 
 1. `Env-Vars`：变量值即候选目录。
 2. `Scan-Roots`：根目录及其一级子目录作为候选目录。
-3. `Process-Keywords`：从运行中的进程命令行提取候选目录（Windows 用 PowerShell 取 Path，其他平台用 `ps -ww -e -o args=`）。配了关键字即须命中，命中后若配置了 `Process-Home-Regex` 则用其捕获组取目录，否则取关键字之前的命令行片段；该路同时带出命中进程的 PID。
+3. `Process-Keywords`：从运行中的进程命令行提取候选目录（Windows 用 PowerShell WMI 取 `ProcessId + CommandLine`，其他平台用 `ps -ww -e -o pid=,args=`）。配了关键字即须命中，命中后若配置了 `Process-Home-Regex` 则用其捕获组取目录，否则取关键字之前的命令行片段；该路同时带出命中进程的 PID。
 4. 以上每个候选目录按 `Feature-Files` 校验，命中任一特征文件即收集；同一目录多路命中时取带 PID 的那条。
 5. `Process-Jar-SpringBoot`（需 `Qingzhou-Detection-Process-Jar-SpringBoot=true`）：进程产物一路，独立于 `Feature-Files`，命中的 jar 路径直接收集，并记录对应进程 PID。
 6. 探测返回全部命中路径，逐个启动应用实例；来自进程命令行与进程产物一路的实例额外注入 PID，供 `getDetectedPid()` 读取。

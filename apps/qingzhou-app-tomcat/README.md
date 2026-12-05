@@ -33,7 +33,7 @@ mvn clean install
 
 1. **环境变量**：读取 `CATALINA_HOME` / `TOMCAT_HOME` 指向的目录；
 2. **扫描根**：在 `Qingzhou-Detection-Scan-Roots` 指定的根目录及其一级子目录下扫特征文件（`bin/catalina.sh` + `conf/server.xml`）；
-3. **进程匹配**：扫描本机进程命令行，找到含 `org.apache.catalina.startup.Bootstrap` 的 JVM，从命令行里的 `-Dcatalina.home=XXX` / `-Dcatalina.base=XXX` 提取安装目录，再用特征文件验证。
+3. **进程匹配**：扫描本机进程命令行，找到含 `org.apache.catalina.startup.Bootstrap` 的 JVM，从命令行里的 `-Dcatalina.home=XXX` / `-Dcatalina.base=XXX` 提取安装目录，再用特征文件验证；Windows 下路径带引号或含空格时由探测正则兼容。
 
 > 进程匹配适合 Tomcat 已运行但不在环境变量与扫描根覆盖范围内的场景。探测结果会显示在「首页」的"安装路径"字段中。
 
