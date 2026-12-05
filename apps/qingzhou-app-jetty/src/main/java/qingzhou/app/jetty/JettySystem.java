@@ -40,7 +40,6 @@ public class JettySystem extends JettyModelBase implements Monitor {
 
     @Override
     public Map<String, String> monitor(String id) throws Exception {
-        return JettyProcess.read(getJettyBaseDir(),
-                (server, pid) -> JettyMetrics.systemStats(server, pid));
+        return read((server, pid) -> JettyMetrics.systemStats(server, pid));
     }
 }

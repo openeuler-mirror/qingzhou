@@ -21,6 +21,17 @@ public class JettyModelBase extends ModelBase {
         return basePath;
     }
 
+    /** 引擎每拍维护的目标 PID；进程重启后按次读取即拿到新值。 */
+    protected final long pid() {
+        Long pid = getAppContext().getDetectedPid();
+        if (pid == null) throw new JettyNotRunningException(getJettyBaseDir());
+        return pid;
+    }
+
+    protected final <T> T read(JettyProcess.Reader<T> reader) throws Exception {
+        return JettyProcess.read(getJettyBaseDir(), pid(), reader);
+    }
+
     /** 监视动作由前端以 POST /{model}/monitor + body{id} 调用，路径中无 id，需从参数兜底。 */
     static String monitorId(Request request) {
         String id = request.getId();

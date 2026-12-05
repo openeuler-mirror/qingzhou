@@ -23,8 +23,7 @@ public class JettyApplications extends JettyListModel implements Page {
 
     @Override
     protected List<Map<String, String>> loadData() throws Exception {
-        String home = getJettyBaseDir();
-        return JettyProcess.read(home, (server, pid) -> JettyJmx.applications(server));
+        return read((server, pid) -> JettyJmx.applications(server));
     }
 
     @Override

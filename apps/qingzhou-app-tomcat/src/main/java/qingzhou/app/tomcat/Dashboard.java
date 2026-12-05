@@ -33,7 +33,7 @@ public class Dashboard extends TomcatModelBase implements Show, Monitor {
     @Override
     public Map<String, String> show(String id) {
         try {
-            Map<String, String> stats = TomcatJmx.read(getTomcatBaseDir(), TomcatJmx::stats);
+            Map<String, String> stats = read(TomcatJmx::stats);
             stats.put("path", getAppContext().getDetectedPath());
             stats.put("running", "运行");
             return stats;

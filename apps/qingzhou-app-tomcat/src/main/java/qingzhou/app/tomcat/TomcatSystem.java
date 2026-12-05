@@ -40,6 +40,6 @@ public class TomcatSystem extends TomcatModelBase implements Monitor {
 
     @Override
     public Map<String, String> monitor(String id) throws Exception {
-        return TomcatJmx.read(getTomcatBaseDir(), TomcatJmx::systemStats);
+        return read(TomcatJmx::systemStats);
     }
 }

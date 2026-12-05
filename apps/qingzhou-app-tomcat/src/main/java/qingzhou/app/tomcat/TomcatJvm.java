@@ -38,6 +38,6 @@ public class TomcatJvm extends TomcatModelBase implements Monitor {
 
     @Override
     public Map<String, String> monitor(String id) throws Exception {
-        return TomcatJmx.read(getTomcatBaseDir(), TomcatJmx::jvmStats);
+        return read(TomcatJmx::jvmStats);
     }
 }

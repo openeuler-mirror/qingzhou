@@ -38,7 +38,7 @@ public class Dashboard extends JettyModelBase implements Show, Monitor {
         stats.put("path", home);
         stats.put("running", "未启动");
         try {
-            stats.putAll(JettyProcess.read(home, (server, pid) -> {
+            stats.putAll(read((server, pid) -> {
                 Map<String, String> values = new LinkedHashMap<>();
                 values.put("running", "运行");
                 values.put("serverInfo", JettyJmx.version(server));

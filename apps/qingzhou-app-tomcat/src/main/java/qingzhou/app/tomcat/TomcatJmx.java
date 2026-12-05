@@ -2,7 +2,9 @@ package qingzhou.app.tomcat;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStreamReader;
+import java.lang.reflect.InvocationTargetException;
 import java.net.InetAddress;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -26,16 +28,24 @@ import javax.management.remote.JMXServiceURL;
  * JDK 8 的 attach API 只存在于 tools.jar 且不在启动 classpath 中，故用独立类加载器按需加载。
  */
 final class TomcatJmx {
-    private static final String BOOTSTRAP = "org.apache.catalina.startup.Bootstrap";
     private static TomcatJmx shared;
 
+    private final String tomcatHome;
+    private final long pid;
     private final JMXConnector connector;
     private final MBeanServerConnection mBeanServer;
-    private String pid;
 
-    static synchronized TomcatJmx get(String tomcatHome) throws Exception {
-        if (shared == null) {
-            shared = new TomcatJmx(tomcatHome);
+    static synchronized TomcatJmx get(String tomcatHome, long pid) throws Exception {
+        if (shared == null || !shared.tomcatHome.equals(tomcatHome) || shared.pid != pid) {
+            if (shared != null) {
+                try {
+                    shared.connector.close();
+                } catch (Exception e) {
+                    // 关闭失败不影响重建
+                }
+                shared = null;
+            }
+            shared = new TomcatJmx(tomcatHome, pid);
         }
         return shared;
     }
@@ -63,18 +73,20 @@ final class TomcatJmx {
      * Tomcat 重启会让缓存的 JMX 连接失效，此处丢弃旧连接并整体重试一次，避免重启后首次访问报错。
      * TomcatNotRunningException(Error) 会穿透 catch(Exception)，直接上抛给拦截器。
      */
-    static <T> T read(String tomcatHome, Reader<T> reader) throws Exception {
+    static <T> T read(String tomcatHome, long pid, Reader<T> reader) throws Exception {
         try {
-            return reader.read(get(tomcatHome));
+            return reader.read(get(tomcatHome, pid));
         } catch (Exception e) {
             invalidate();
-            return reader.read(get(tomcatHome));
+            return reader.read(get(tomcatHome, pid));
         }
     }
 
-    private TomcatJmx(String tomcatHome) throws Exception {
+    private TomcatJmx(String tomcatHome, long pid) throws Exception {
+        this.tomcatHome = tomcatHome;
+        this.pid = pid;
         Class<?> vmClass = attachClass();
-        Object vm = attachTomcat(vmClass, tomcatHome);
+        Object vm = attachTomcat(vmClass, pid, tomcatHome);
         try {
             String address = (String) vmClass.getMethod("startLocalManagementAgent").invoke(vm);
             connector = JMXConnectorFactory.connect(new JMXServiceURL(address), null);
@@ -209,7 +221,7 @@ final class TomcatJmx {
      * 进程级指标：PID、启动时间、常驻内存、文件句柄与 JVM 参数，便于排查进程层面问题。
      */
     private void addProcessStats(Map<String, String> stats) throws Exception {
-        stats.put("pid", pid);
+        stats.put("pid", String.valueOf(pid));
         ObjectName runtime = new ObjectName("java.lang:type=Runtime");
         stats.put("startTime", DateKit.format(new Date(number(runtime, "StartTime"))));
         stats.put("jvmName", attribute(runtime, "VmName") + " " + attribute(runtime, "VmVersion"));
@@ -232,7 +244,7 @@ final class TomcatJmx {
      */
     private long rssKb() {
         try {
-            Process process = new ProcessBuilder("ps", "-o", "rss=", "-p", pid).start();
+            Process process = new ProcessBuilder("ps", "-o", "rss=", "-p", String.valueOf(pid)).start();
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 String line = reader.readLine();
                 return line == null || line.trim().isEmpty() ? 0 : Long.parseLong(line.trim());
@@ -477,38 +489,37 @@ final class TomcatJmx {
     }
 
     /**
-     * 多个 Tomcat 进程并存时，以 catalina.home 与探测到的安装路径匹配，避免连错实例。
+     * 按探测 PID attach，并核对 catalina.home 与探测安装路径一致，防止 PID 复用后连错实例。
      */
-    private Object attachTomcat(Class<?> vmClass, String tomcatHome) throws Exception {
-        List<?> descriptors = (List<?>) vmClass.getMethod("list").invoke(null);
-        for (Object descriptor : descriptors) {
-            String displayName = (String) descriptor.getClass().getMethod("displayName").invoke(descriptor);
-            if (displayName == null || !displayName.contains(BOOTSTRAP)) {
-                continue;
+    private Object attachTomcat(Class<?> vmClass, long pid, String tomcatHome) throws Exception {
+        Object vm;
+        try {
+            vm = vmClass.getMethod("attach", String.class).invoke(null, String.valueOf(pid));
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException
+                    || (cause != null && "com.sun.tools.attach.AttachNotSupportedException".equals(cause.getClass().getName()))) {
+                throw new TomcatNotRunningException(tomcatHome);
             }
-            String targetPid = (String) descriptor.getClass().getMethod("id").invoke(descriptor);
-            Object vm = null;
-            boolean matched = false;
-            try {
-                vm = vmClass.getMethod("attach", String.class).invoke(null, targetPid);
-                Properties props = (Properties) vmClass.getMethod("getSystemProperties").invoke(vm);
-                matched = samePath(tomcatHome, props.getProperty("catalina.home"));
-                if (matched) {
-                    pid = targetPid;
-                    return vm;
-                }
-            } catch (Exception e) {
-                // 单个进程 attach 或读属性失败（权限不足、进程已退出）不应中断对其余候选的匹配
-            } finally {
-                if (!matched && vm != null) {
-                    try {
-                        vmClass.getMethod("detach").invoke(vm);
-                    } catch (Exception ignored) {
-                    }
+            throw new IllegalStateException("attach 目标进程失败，pid=" + pid, cause);
+        }
+        boolean keep = false;
+        try {
+            Properties props = (Properties) vmClass.getMethod("getSystemProperties").invoke(vm);
+            if (!samePath(tomcatHome, props.getProperty("catalina.home"))) {
+                throw new TomcatNotRunningException(tomcatHome);
+            }
+            keep = true;
+            return vm;
+        } finally {
+            if (!keep) {
+                try {
+                    vmClass.getMethod("detach").invoke(vm);
+                } catch (Exception ignored) {
+                    // 关闭失败不影响原异常上抛
                 }
             }
         }
-        throw new TomcatNotRunningException(tomcatHome);
     }
 
     private static boolean samePath(String left, String right) {
