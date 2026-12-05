@@ -37,6 +37,7 @@ public class InstanceReconciler {
     // 重启后重新探测、重新取号即可（实例隔离靠不同 bundle 的类加载器，与重启前后序号是否一致无关）
     private final Map<String, Integer> running = new HashMap<>();
     private boolean isAbsenceLogged;
+    private boolean isPlaceholderRunning;
 
     public InstanceReconciler(Bundle bundle, BundleContext bundleContext) {
         // 清单只解析一次，两个探测器共享同一份配置
@@ -74,8 +75,14 @@ public class InstanceReconciler {
 
             logAbsence(detected.isEmpty());
 
+            // 真实实例出现时先停占位：单实例要复用 0 号身份，且不能让占位与真实实例同时注册
+            if (!detected.isEmpty() && isPlaceholderRunning && !stopPlaceholder()) return;
+
             stopGone(detected);
             startAdded(detected);
+
+            // 全部实例消失且已停止干净时补占位：仅注册应用元数据，不执行应用与模块的 start
+            if (detected.isEmpty() && running.isEmpty() && !isPlaceholderRunning) startPlaceholder();
 
             // 刷新已运行实例的 PID：进程重启时 PID 变但路径不变，不重装 bundle，应用按次读取即拿到新 PID
             for (Map.Entry<String, Integer> entry : running.entrySet()) {
@@ -132,6 +139,27 @@ public class InstanceReconciler {
         }
     }
 
+    private void startPlaceholder() {
+        try {
+            bundleInstances.start(0, null, null);
+            isPlaceholderRunning = true;
+        } catch (Exception e) {
+            logWarn("App " + symbolicName + " failed to start placeholder: " + e.getMessage());
+        }
+    }
+
+    private boolean stopPlaceholder() {
+        try {
+            bundleInstances.stop(0);
+            isPlaceholderRunning = false;
+            return true;
+        } catch (BundleException e) {
+            // 停止失败留到下一拍重试，本拍不让真实实例与占位并存
+            logWarn("App " + symbolicName + " failed to stop placeholder: " + e.getMessage());
+            return false;
+        }
+    }
+
     // 只在"未探测到 → 探测到"的状态切换处记一条，避免按探测周期重复刷屏；引导期日志体系未就绪，直写 stdout
     private void logAbsence(boolean isDetectedEmpty) {
         if (!isDetectedEmpty) {
@@ -140,7 +168,7 @@ public class InstanceReconciler {
         }
         if (isAbsenceLogged) return;
         isAbsenceLogged = true;
-        logInfo(RECONCILER_NAME + ": no instance of " + symbolicName + " detected, keep probing");
+        logInfo(RECONCILER_NAME + ": no instance of " + symbolicName + " detected, start placeholder");
     }
 
     private static void logInfo(String message) {

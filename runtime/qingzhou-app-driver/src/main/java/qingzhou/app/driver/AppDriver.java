@@ -1,17 +1,27 @@
 package qingzhou.app.driver;
 
-import java.io.*;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.osgi.framework.*;
+import org.osgi.framework.BundleActivator;
+import org.osgi.framework.BundleContext;
+import org.osgi.framework.Constants;
+import org.osgi.framework.ServiceReference;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
-import qingzhou.api.*;
+import qingzhou.api.ModelBase;
+import qingzhou.api.QingzhouApp;
+import qingzhou.api.Request;
 import qingzhou.common.FileUtil;
-import qingzhou.dto.meta.*;
+import qingzhou.dto.meta.App;
+import qingzhou.dto.meta.AppMeta;
+import qingzhou.dto.meta.Model;
+import qingzhou.dto.meta.ModelAction;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.logger.LoggerProvider;
@@ -53,8 +63,13 @@ public class AppDriver implements BundleActivator {
         // 只记键不缓存值：收敛器每拍刷新 PID，应用运行期按次读取才能拿到进程重启后的新值
         appContext.detectedPidKey = "Qingzhou-Detected-Pid." + instanceName;
 
-        appContext.qingzhouApp = (QingzhouApp) Class.forName(appMeta.getApp().className).getDeclaredConstructor().newInstance();
-        initAppModels();
+        // 占位实例由收敛器在未探测到目标时启动：只注册元数据，不加载应用类、不执行应用与模块生命周期
+        appContext.isPlaceholder = Boolean.parseBoolean(
+                context.getProperty("Qingzhou-Detected-Placeholder." + instanceName));
+        if (!appContext.isPlaceholder) {
+            appContext.qingzhouApp = (QingzhouApp) Class.forName(appMeta.getApp().className).getDeclaredConstructor().newInstance();
+            initAppModels();
+        }
 
         appContext.start();
     }

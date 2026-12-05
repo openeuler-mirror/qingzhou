@@ -1,6 +1,6 @@
 # 自动发现
 
-轻舟应用用于管理目标软件，实施时两者通常独立部署，应用需要等待目标软件就绪后再工作。为此应用可在 `META-INF/MANIFEST.MF` 中配置 `Qingzhou-Detection-*`，由引擎每 5 秒探测一次：所有命中的安装目录各启动一个应用 bundle 实例（应用 code 追加 `:<序号>`，`AppContext.getDetectedPath()` 返回各自目录）；全部未命中时停止该 bundle，无需人工干预。未启用时应用按常规方式随轻舟启动。
+轻舟应用用于管理目标软件，实施时两者通常独立部署，应用需要等待目标软件就绪后再工作。为此应用可在 `META-INF/MANIFEST.MF` 中配置 `Qingzhou-Detection-*`，由引擎每 5 秒探测一次：所有命中的安装目录各启动一个应用 bundle 实例（应用 code 追加 `[序号]`，`AppContext.getDetectedPath()` 返回各自目录）；全部未命中时启动一个占位实例，只注册应用元数据（不执行 `QingzhouApp.start` 与 `ModelBase.start`），应用仍正常注册，命中后自动切换为真实实例，无需人工干预。未启用时应用按常规方式随轻舟启动。
 
 ## 配置方式
 
@@ -110,6 +110,7 @@ public class MyApp implements QingzhouApp {
 4. 以上每个候选目录按 `Feature-Files` 校验，命中任一特征文件即收集；同一目录多路命中时取带 PID 的那条。
 5. `Process-Jar-SpringBoot`（需 `Qingzhou-Detection-Process-Jar-SpringBoot=true`）：进程产物一路，独立于 `Feature-Files`，命中的 jar 路径直接收集，并记录对应进程 PID。
 6. 探测返回全部命中路径，逐个启动应用实例；来自进程命令行与进程产物一路的实例额外注入 PID，供 `getDetectedPid()` 读取。
+7. 全部未命中时启动一个占位实例，只注册应用元数据（不执行 `QingzhouApp.start` 与 `ModelBase.start`），任何动作返回"未探测到"；命中后自动切换为真实实例。
 
 ## 获取探测结果
 
@@ -117,12 +118,9 @@ public class MyApp implements QingzhouApp {
 public class MyApp implements QingzhouApp {
     @Override
     public void start(AppContext context) {
+        // 探测型应用只在命中后启动，此处 detectedPath 即命中的安装/产物路径
         String detectedPath = context.getDetectedPath();
-        if (detectedPath != null) {
-            // 目标软件已发现，执行初始化逻辑
-        } else {
-            // 尚未发现：保持等待，不要抛异常终止应用，引擎会在下次探测命中后重新启动
-        }
+        // 执行初始化逻辑
     }
 }
 ```
