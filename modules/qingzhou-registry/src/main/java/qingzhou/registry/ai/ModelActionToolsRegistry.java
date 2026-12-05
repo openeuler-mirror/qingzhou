@@ -6,7 +6,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.ComponentContext;
-import org.osgi.service.component.annotations.*;
+import org.osgi.service.component.annotations.Activate;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.Reference;
 import qingzhou.ai.ToolInterceptor;
 import qingzhou.ai.ToolService;
 import qingzhou.dto.RequestImpl;
@@ -14,7 +17,12 @@ import qingzhou.dto.ResponseImpl;
 import qingzhou.dto.meta.App;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
-import qingzhou.registry.*;
+import qingzhou.logger.audit.AuditEvent;
+import qingzhou.logger.audit.AuditLogger;
+import qingzhou.registry.AppStub;
+import qingzhou.registry.Constants;
+import qingzhou.registry.PermissionChecker;
+import qingzhou.registry.Registry;
 import qingzhou.registry.web.WebParameters;
 
 @Component(immediate = true)
@@ -32,6 +40,11 @@ public class ModelActionToolsRegistry {
     private Json json;
     @Reference
     private PermissionChecker permissionChecker;
+    @Reference
+    private AuditLogger auditLogger;
+
+    // 授权与执行由调用方在同一线程上先后触发（McpMethods、Utils 均先拦截后执行），执行侧据此取回认证主体
+    private static final ThreadLocal<String> ACTOR = new ThreadLocal<>();
 
     private BundleContext bundleContext;
     private final List<ServiceRegistration> registrations = new ArrayList<>();
@@ -114,8 +127,14 @@ public class ModelActionToolsRegistry {
                     }
 
                     boolean allowed = permissionChecker.isAllowed(appStub.getAppMeta().getApp(), modelCode, actionCode, roles);
-                    if (allowed) return null;
-                    else return "操作执行失败：当前身份缺少对应工具执行权限，请检查权限配置后重试。";
+                    if (allowed) {
+                        ACTOR.set(c.getPrincipal());
+                        return null;
+                    } else {
+                        audit(c.getPrincipal(), actionCode, modelCode, (String) toolArgs.get(WebParameters.DATA_ID),
+                                "denied", "forbidden");
+                        return "操作执行失败：当前身份缺少对应工具执行权限，请检查权限配置后重试。";
+                    }
                 }
             }
             return null;// 不拦截
@@ -133,6 +152,9 @@ public class ModelActionToolsRegistry {
     }
 
     private String invokeActionTool(String actionCode, Map<String, Object> toolArgs) {
+        String actor = ACTOR.get();
+        ACTOR.remove(); // 身份只消费一次：先取值再清理，线程复用时不会把上一次的主体带进本次调用
+
         AppStub appStub = retrieveAppStub(toolArgs);
         if (appStub == null) return null;
 
@@ -151,23 +173,34 @@ public class ModelActionToolsRegistry {
         String error = preInvoke(actionCode, toolArgs, request);
         if (error != null) return error;
 
+        String detail = "instance=" + instanceId + ", app=" + app.code;
         try {
             appStub.invokeApp(request);
         } catch (Throwable e) {
             logger.error(e.getMessage(), e);
             // 不得吞成默认的 success=true：AI 会据此误判业务已写入成功
             request.getResponse().success(false).message("操作执行失败，请查看服务端日志");
+            detail = "error=" + e.getClass().getSimpleName();
         }
         ResponseImpl response = request.getResponse();
 
         try {
             String result = json.toJson(response);
             String postInvokeMsg = postInvoke(actionCode, response);
+            audit(actor, actionCode, modelCode, dataId, response.isSuccess() ? "success" : "failure", detail);
             return postInvokeMsg == null ? result : postInvokeMsg + "\n" + result;
         } catch (Exception e) {
             logger.error(e.getMessage(), e);
+            audit(actor, actionCode, modelCode, dataId, "failure", "serialize failed");
             return null;
         }
+    }
+
+    // 目标描述与 web 通道保持一致：model 或 model/id
+    private void audit(String actor, String actionCode, String modelCode, String dataId, String result, String detail) {
+        if (Constants.READ_ONLY_ACTIONS.contains(actionCode)) return;
+        String targetId = modelCode + (dataId == null || dataId.isEmpty() ? "" : "/" + dataId);
+        auditLogger.record(AuditEvent.of(actor, actionCode, "model", targetId, result, "", "", detail));
     }
 
     private void applyToolParameters(String actionCode, int index, Hashtable<String, String> properties) {
@@ -202,7 +235,8 @@ public class ModelActionToolsRegistry {
                 } catch (Exception e) {
                     return DATA + " 须为 JSON 对象字符串，形如 {\"字段编码\":\"值\"}";
                 }
-                if (data == null) return DATA + " 须为 JSON 对象字符串，形如 {\"字段编码\":\"值\"}"; // JSON 字面量 null：解析成功但无可写字段
+                if (data == null)
+                    return DATA + " 须为 JSON 对象字符串，形如 {\"字段编码\":\"值\"}"; // JSON 字面量 null：解析成功但无可写字段
                 for (Map.Entry<String, Object> entry : data.entrySet()) {
                     request.setParameter(entry.getKey(), stringify(entry.getValue()));
                 }

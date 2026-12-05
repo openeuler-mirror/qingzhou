@@ -43,7 +43,7 @@ public class LoggerImpl implements Logger, LoggerProvider {
 
         // tinylog 会把 writer 级别抬到不低于全局级别：全局高于 info 时审计的 info 事件会被静默丢弃
         if (names.contains(AuditLogger.LOGGER_NAME)) {
-            String level = configs.getOrDefault("level", "trace");
+            String level = configs.getOrDefault("level", "info");
             if (level.equalsIgnoreCase("warn") || level.equalsIgnoreCase("error") || level.equalsIgnoreCase("off")) {
                 throw new IllegalArgumentException("qingzhou-logger level must be info or lower when audit is enabled, got: " + level);
             }

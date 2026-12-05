@@ -42,9 +42,6 @@ public class Invoke implements HttpHandler, MetricProvider {
     // 参数表上限：单个请求体可解析出百万级小参数（每条目数十字节开销），须限数量与单值长度
     private static final int MAX_PARAMETERS = 1000;
     private static final int MAX_PARAMETER_CHARS = 1024 * 1024;
-    private static final Set<String> READ_ONLY_ACTIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            Constants.ACTION_CODE_PAGE, Constants.ACTION_CODE_SHOW, Constants.ACTION_CODE_MONITOR,
-            Constants.ACTION_CODE_FILE, Constants.ACTION_CODE_CURRENT)));
 
     @Reference
     private Registry registry;
@@ -128,7 +125,7 @@ public class Invoke implements HttpHandler, MetricProvider {
     // 只审计非只读动作：自定义动作无法判定读写，按写操作保守处理
     private static boolean isAuditable(RequestImpl request) {
         if (Constants.HELPER_ACTION_MODEL_CODE.equals(request.getModel())) return false;
-        return !READ_ONLY_ACTIONS.contains(request.getAction());
+        return !Constants.READ_ONLY_ACTIONS.contains(request.getAction());
     }
 
     private void audit(RequestImpl request, String result, String detail, HttpRequest httpRequest) {
