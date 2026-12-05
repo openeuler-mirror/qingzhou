@@ -4,7 +4,6 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.OutputStream;
 import java.lang.annotation.Annotation;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -172,38 +171,8 @@ public class BundleConverter {
         JsonImpl jsonImpl = new JsonImpl();
         jsonImpl.init();
         // 仅写入非默认值：缺省字段由 AppDriver 反序列化时按 DTO 初值（与注解默认值一致）补齐
-        String json = jsonImpl.toJson(toSparseMeta(app));
+        String json = jsonImpl.toJsonNonDefault(app);
         Files.write(jsonPath, json.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static final Map<Class<?>, Object> DEFAULT_META_INSTANCES = new HashMap<>();
-
-    /**
-     * DTO 默认实例即注解默认值：作为精简基准，只输出非默认值，缺省字段由 AppDriver 反序列化时按 DTO 初值补齐
-     */
-    private static Map<String, Object> toSparseMeta(Object meta) throws Exception {
-        Class<?> metaType = meta.getClass();
-        Object defaultInstance = DEFAULT_META_INSTANCES.get(metaType);
-        if (defaultInstance == null) {
-            DEFAULT_META_INSTANCES.put(metaType, defaultInstance = metaType.getDeclaredConstructor().newInstance());
-        }
-
-        Map<String, Object> sparse = new LinkedHashMap<>();
-        for (Field field : metaType.getFields()) {
-            Object value = field.get(meta);
-            if (Objects.deepEquals(value, field.get(defaultInstance))) continue; // 默认值（含空集合）一律省略
-
-            if (value instanceof Collection) { // 集合按声明顺序展开为精简后的元素
-                List<Object> items = new ArrayList<>();
-                for (Object item : (Collection<?>) value) {
-                    items.add(toSparseMeta(item));
-                }
-                value = items;
-            }
-
-            sparse.put(field.getName(), value);
-        }
-        return sparse;
     }
 
     private void parseAnnotations(CtClass ctClass, qingzhou.dto.meta.App metaApp, String appJarName) throws Exception {

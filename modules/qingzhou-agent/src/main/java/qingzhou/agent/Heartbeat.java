@@ -211,8 +211,9 @@ public class Heartbeat implements MetricProvider {
                     agentDomainService.aadForRegistry(agentCipherManager.getAgentDomain(), cachedInstance.getId()),
                     Constants.REMOTE_PARAMETER_INSTANCE_ID + "=" + encode(cachedInstance.getId()));
         } else {
+            // 元数据树按 DTO 初值精简后发送：缺省字段由中心反序列化补齐，规模与 annotation.json 同量级
             return new Payload(agentCipherManager.getAgentCipher(),
-                    json.toJson(cachedInstance),
+                    json.toJsonNonDefault(cachedInstance),
                     agentDomainService.aadForRegistry(agentCipherManager.getAgentDomain(), null),
                     "");
         }

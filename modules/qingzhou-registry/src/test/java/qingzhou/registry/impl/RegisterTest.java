@@ -24,6 +24,7 @@ import qingzhou.dto.RequestImpl;
 import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
+import qingzhou.dto.meta.Model;
 import qingzhou.http.client.HttpClient;
 import qingzhou.http.client.Request;
 import qingzhou.http.client.Response;
@@ -102,6 +103,37 @@ public class RegisterTest {
         Assert.assertEquals(registered.getHost(), REMOTE_HOST); // 未开启 trust_advertised_host：不采信自报地址
         Assert.assertEquals(registered.getContextPath(), agentSide.getContextPath());
         Assert.assertTrue(registered.getRefreshTime() > 0);
+    }
+
+    @Test
+    public void firstRegistration_nonDefaultPayload_restoresOmittedMetadata() throws Exception {
+        InstanceInfo agentSide = newInstanceInfo();
+        AppMeta appMeta = new AppMeta();
+        App app = new App();
+        app.code = "sparse-app";
+        app.icon = "icon.png";
+        Model model = new Model();
+        model.code = "sparse-model";
+        model.order = 3;
+        app.models.add(model);
+        appMeta.setApp(app);
+        agentSide.getAppMetas().add(appMeta);
+
+        // 缺省字段不出现在报文里：体积优化一旦退化为全量输出，此断言先于体积回归告警
+        String payload = json.toJsonNonDefault(agentSide);
+        Assert.assertFalse(payload.contains("\"roles\""));
+        Assert.assertTrue(payload.contains("\"icon\":\"icon.png\""));
+
+        CapturedResponse response = handle(null, firstRegistrationBody(agentSide));
+
+        Assert.assertEquals(response.status, 200);
+        // 精简只减体积：缺省字段由中心按 DTO 初值补齐，非默认值须原样到达
+        App registered = registry.getRemoteInstance(registeredInstanceId(response.body)).getAppMetas().get(0).getApp();
+        Assert.assertEquals(registered.code, "sparse-app");
+        Assert.assertEquals(registered.icon, "icon.png");
+        Assert.assertEquals(registered.roles, "");
+        Assert.assertEquals(registered.models.iterator().next().order, 3);
+        Assert.assertEquals(registered.models.iterator().next().menu, "");
     }
 
     @Test
@@ -222,10 +254,10 @@ public class RegisterTest {
         return response;
     }
 
-    // agent 首注册：域密钥加密，AAD 无实例 ID
+    // agent 首注册：域密钥加密，AAD 无实例 ID；报文按 DTO 初值精简，与 annotation.json 同一规则
     private byte[] firstRegistrationBody(InstanceInfo instanceInfo) throws Exception {
         return agentDomainService.getDomainCipher(DOMAIN).encrypt(
-                json.toJson(instanceInfo).getBytes(StandardCharsets.UTF_8),
+                json.toJsonNonDefault(instanceInfo).getBytes(StandardCharsets.UTF_8),
                 agentDomainService.aadForRegistry(DOMAIN, null));
     }
 
