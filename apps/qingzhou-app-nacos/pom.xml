@@ -23,7 +23,7 @@
                             <Qingzhou-Detection-Env-Vars>
                                 nacos.home,NACOS_HOME
                             </Qingzhou-Detection-Env-Vars>
-                            <Qingzhou-Detection-Process-Names/>
+                            <Qingzhou-Detection-Process-Keywords/>
                         </manifestEntries>
                     </archive>
                 </configuration>

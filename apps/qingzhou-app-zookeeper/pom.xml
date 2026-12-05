@@ -19,7 +19,7 @@
                             <Qingzhou-Detection-Enabled>true</Qingzhou-Detection-Enabled>
                             <Qingzhou-Detection-Feature-Files>conf/zoo_sample.cfg</Qingzhou-Detection-Feature-Files>
                             <Qingzhou-Detection-Env-Vars/>
-                            <Qingzhou-Detection-Process-Names/>
+                            <Qingzhou-Detection-Process-Keywords/>
                         </manifestEntries>
                     </archive>
                 </configuration>

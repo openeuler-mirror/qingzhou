@@ -32,7 +32,7 @@
 | `Qingzhou-Detection-Feature-Files` | `conf/nginx.conf`、`bin/nginx`、`bin/nginx.exe`、`sbin/nginx`、`sbin/nginx.exe`、`nginx.exe` |
 | `Qingzhou-Detection-Env-Vars` | `NGINX_HOME`、`NGINX_PREFIX`（变量值须为安装目录） |
 | `Qingzhou-Detection-Scan-Roots` | `user.home`、`/usr`、`/usr/local`、`/opt`、`/opt/homebrew/opt`、`/opt/homebrew`、`/usr/share`、`/etc`，以及 Windows 的 `C:\nginx`、`C:\Program Files\nginx`、`C:\Program Files (x86)\nginx`、`C:\ProgramData\nginx` |
-| `Qingzhou-Detection-Process-Names` | `sbin/nginx`、`bin/nginx`、`nginx.exe` |
+| `Qingzhou-Detection-Process-Keywords` | `sbin/nginx`、`bin/nginx`、`nginx.exe` |
 | `Qingzhou-Detection-Process-Home-Regex` | `-p\s+(\S+)`（优先从 `nginx -p <prefix>` 提取安装目录） |
 
 说明：

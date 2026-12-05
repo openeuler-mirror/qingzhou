@@ -45,14 +45,13 @@ public class AppDriver implements BundleActivator {
         if (code != null && !code.trim().isEmpty()) appMeta.getApp().code = code.trim();
         if (multiInstance) appMeta.getApp().code += "[" + seq.trim() + "]";
 
-        // 探测结果按符号名+序号分键，避免多 bundle 互相覆盖与清除竞态（见 PathDetectionScheduler）
+        // 探测结果按符号名+序号分键，避免多 bundle 互相覆盖与清除竞态（见 InstanceReconciler）
         appContext.detectedPath = context.getProperty("Qingzhou-Detected-Path." + instanceName);
         // 随元数据上报，供中心区分同一应用的多实例（探测路径即实例身份）
         appMeta.getApp().detectedPath = appContext.detectedPath;
 
-        // PID 由调度器每拍写入系统属性，应用运行期通过该键实时读取（进程重启后 PID 变化无需重启实例）
-        String pidProperty = context.getProperty("Qingzhou-Detected-Pid." + instanceName);
-        if (pidProperty != null) appContext.detectedPid = Long.parseLong(pidProperty);
+        // 只记键不缓存值：收敛器每拍刷新 PID，应用运行期按次读取才能拿到进程重启后的新值
+        appContext.detectedPidKey = "Qingzhou-Detected-Pid." + instanceName;
 
         appContext.qingzhouApp = (QingzhouApp) Class.forName(appMeta.getApp().className).getDeclaredConstructor().newInstance();
         initAppModels();

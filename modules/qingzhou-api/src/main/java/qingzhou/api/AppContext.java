@@ -19,7 +19,9 @@ public interface AppContext {
     String getDetectedPath();
 
     /**
-     * 自动探测到的目标进程 PID，仅进程中心探测（如声明 {@code Qingzhou-Detection-SpringBoot=true}）有效，
+     * 自动探测到的目标进程 PID，仅在来源能定位到目标进程时有值：进程命令行来源
+     * （{@code Qingzhou-Detection-Process-Keywords} / {@code -Process-Home-Regex}）与进程产物一路
+     * （{@code Qingzhou-Detection-Process-Jar-SpringBoot=true}）；环境变量、扫描根来源给不出 PID。
      * 未探测到返回 {@code null}。进程重启时 PID 会变化，该值每次调用实时读取，无需重启应用实例。
      */
     Long getDetectedPid();

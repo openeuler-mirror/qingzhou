@@ -1,50 +1,56 @@
-package qingzhou.engine.detector.impl;
+package qingzhou.engine.detection.impl;
 
-import java.io.*;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
-import java.util.jar.*;
+import java.util.jar.Attributes;
+import java.util.jar.JarFile;
+import java.util.jar.Manifest;
 
-import qingzhou.engine.detector.Detector;
+import qingzhou.engine.detection.DetectionAttributes;
+import qingzhou.engine.detection.InstanceDetector;
+import qingzhou.engine.detection.ProcessSnapshot;
 
 /**
- * Spring Boot 进程探测：进程中心来源，零侵入——只扫描命令行与读本地 jar 的 manifest，不 attach。
+ * 进程类探测器：以进程命令行 + 产物自证，不自建候选来源，也不经特征文件。
  * <p>
- * 判据：命令行含 {@code -jar <path>}，且该 jar/war 的 manifest 含 {@code Spring-Boot-Version}
- * 或 {@code Main-Class} 以 {@code org.springframework.boot.loader.} 开头（Spring Boot 打包插件写入的强指纹）。
+ * 零侵入——只扫描命令行与读本地 jar 的 manifest，不 attach。判据：命令行含 {@code -jar <path>}，
+ * 且该 jar/war 的 manifest 含 {@code Spring-Boot-Version} 或 {@code Main-Class} 以
+ * {@code org.springframework.boot.loader.} 开头（Spring Boot 打包插件写入的强指纹）。
  * <p>
  * 实例 key 为 jar 的规范路径（同一 jar 重启后路径不变，PID 变化不重装实例）；监视凭据为 PID。
+ * 同一 jar 多进程会各产一条，去重由调用方按 path 先到先得。
  */
-public class SpringBootDetector implements Detector {
+public class SpringBootDetector implements InstanceDetector {
     private static final String BOOT_LOADER_PREFIX = "org.springframework.boot.loader.";
     private static final long CWD_LOOKUP_TIMEOUT_MILLIS = 5_000;
 
-    private final boolean enabled;
+    private final boolean isEnabled;
+    private final ProcessSnapshot processSnapshot;
 
-    public SpringBootDetector(Dictionary<String, String> attributes) {
-        enabled = Boolean.parseBoolean(attributes.get("Qingzhou-Detection-SpringBoot"));
+    public SpringBootDetector(DetectionAttributes attributes, ProcessSnapshot processSnapshot) {
+        isEnabled = attributes.isProcessJarSpringBootEnabled();
+        this.processSnapshot = processSnapshot;
     }
 
-    /**
-     * 当次探测命中的 jar 规范路径 → PID；同一 jar 多进程时先到先得，后者忽略（文档约定不支持同 jar 多实例）
-     * SpringBoot 来源：产物是 jar 而非安装目录，判据是 manifest，已在探测器内部确认，不再过特征文件。
-     */
     @Override
-    public Map<String, String> detect() {
-        if (!enabled) return Collections.emptyMap();
+    public List<DetectedInstance> detect() {
+        if (!isEnabled) return Collections.emptyList();
 
-        List<ProcessParser.ProcessInfo> infos;
+        List<ProcessSnapshot.ProcessInfo> infos;
         try {
-            infos = ProcessParser.processInfos();
+            infos = processSnapshot.processes();
         } catch (Exception e) {
             // 来源之间互不影响：进程扫描失败只丢这一路，引导期日志未就绪只能直写 stderr
             System.err.println("springboot detection failed: " + e.getMessage());
-            return Collections.emptyMap();
+            return Collections.emptyList();
         }
 
-        Map<String, String> pathToPid = new LinkedHashMap<>();
-        for (ProcessParser.ProcessInfo info : infos) {
+        List<DetectedInstance> detected = new ArrayList<>();
+        for (ProcessSnapshot.ProcessInfo info : infos) {
             if (info.pid == null) continue; // Windows 等拿不到 pid 的平台跳过
 
             String jarArg = jarArgOf(info.args);
@@ -55,13 +61,12 @@ public class SpringBootDetector implements Detector {
 
             if (!isSpringBootJar(jarFile)) continue;
 
-            pathToPid.putIfAbsent(canonicalPath(jarFile), info.pid);
+            detected.add(new DetectedInstance(jarFile, info.pid));
         }
-        return pathToPid;
+        return detected;
     }
 
-    private static String jarArgOf(String args) {
-        if (args == null) return null;
+    private String jarArgOf(String args) {
         String[] tokens = args.split("\\s+");
         for (int i = 0; i < tokens.length - 1; i++) {
             if ("-jar".equals(tokens[i])) return tokens[i + 1];
@@ -69,7 +74,7 @@ public class SpringBootDetector implements Detector {
         return null;
     }
 
-    private static File resolveJarFile(String jarArg, String pid) {
+    private File resolveJarFile(String jarArg, String pid) {
         File jarFile = new File(jarArg);
         if (jarFile.isAbsolute()) return jarFile;
 
@@ -78,7 +83,7 @@ public class SpringBootDetector implements Detector {
         return new File(cwd, jarArg);
     }
 
-    private static boolean isSpringBootJar(File jarFile) {
+    private boolean isSpringBootJar(File jarFile) {
         if (!jarFile.isFile()) return false;
         try (JarFile jar = new JarFile(jarFile)) {
             Manifest manifest = jar.getManifest();
@@ -94,18 +99,10 @@ public class SpringBootDetector implements Detector {
         }
     }
 
-    private static String canonicalPath(File file) {
-        try {
-            return file.getCanonicalPath();
-        } catch (Exception e) {
-            return file.getAbsolutePath();
-        }
-    }
-
     /**
      * 读目标进程的工作目录，用于解析相对 jar 路径：Linux 走 /proc/pid/cwd，macOS 走 lsof。
      */
-    private static String cwdOf(String pid) {
+    private String cwdOf(String pid) {
         if (System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) return null;
 
         File procCwd = new File("/proc/" + pid + "/cwd");

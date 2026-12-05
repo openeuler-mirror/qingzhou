@@ -29,7 +29,7 @@ public abstract class SpringBootModelBase extends ModelBase {
         return path;
     }
 
-    /** 引擎实时维护的目标 PID；进程重启后由调度器刷新，无需重启应用实例。 */
+    /** 引擎每拍维护的目标 PID；进程重启后按次读取即拿到新值，无需重启应用实例。 */
     protected final long pid() {
         Long pid = getAppContext().getDetectedPid();
         if (pid == null) throw new SpringBootNotRunningException(jarPath());

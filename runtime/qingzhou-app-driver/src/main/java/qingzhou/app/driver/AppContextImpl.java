@@ -23,7 +23,7 @@ public class AppContextImpl implements AppContext {
 
     Map<String, String> appConfig;
     String detectedPath;
-    Long detectedPid;
+    String detectedPidKey;
     QingzhouApp qingzhouApp;
     final Map<Model, ModelBase> modelInstances = new HashMap<>();
     final Map<String, Method> actionMethods = new HashMap<>();
@@ -72,7 +72,9 @@ public class AppContextImpl implements AppContext {
 
     @Override
     public Long getDetectedPid() {
-        return detectedPid;
+        // 按次读取而非缓存：目标进程重启后 PID 变化、实例不重装，只有重新读属性才能拿到新值
+        String pid = bundleContext.getProperty(detectedPidKey);
+        return pid == null ? null : Long.parseLong(pid);
     }
 
     @Override
