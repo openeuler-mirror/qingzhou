@@ -10,8 +10,7 @@ import qingzhou.api.FieldType;
 import qingzhou.api.InputType;
 
 /**
- * 声明一个模块字段。同一份声明被复用于表单控件、列表列、搜索条件、后端校验与接口参数，
- * {@link #code()} 是应用代码、请求参数、动作返回 Map 三方对齐的唯一键。
+ * 声明一个模块字段。同一份声明被复用于表单控件、列表列、搜索条件、后端校验与接口参数。
  * <p>
  * 只扫描 {@code public} 字段，且字段初值会作为表单默认值下发。校验只在 {@code add}/{@code update} 动作上执行，
  * 且只校验请求中出现的字段。本注解只描述结构，不具备源数据查询能力：
@@ -20,11 +19,6 @@ import qingzhou.api.InputType;
 @Target(ElementType.FIELD)
 @Retention(RetentionPolicy.CLASS)
 public @interface ModelField {
-    /**
-     * 数据 key，缺省为字段名。须与请求参数名、{@code Show}/{@code Monitor} 返回 Map 的 key 一致。
-     */
-    String code() default "";
-
     /**
      * 字段用途，决定进入表单通道还是监视通道。
      */

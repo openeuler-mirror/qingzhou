@@ -194,11 +194,12 @@ public class AppDriver implements BundleActivator {
 
                 model.fields.forEach(modelField -> {
                     try {
-                        Object val = modelBase.getClass().getField(modelField.code).get(modelBase);
+                        // code 是请求参数与返回 Map 的键，可与 Java 字段名不同，取值只能按字段名反射
+                        Object val = modelBase.getClass().getField(modelField.fieldName).get(modelBase);
                         if (val != null) modelField.default_value = val.toString();
                     } catch (Throwable e) {
                         String msg = "failed to parse default value, model: " + model.code
-                                + ", field: " + modelField.code + ", cause: " + e;
+                                + ", field: " + modelField.fieldName + ", cause: " + e;
                         Logger logger = getService(Logger.class, null);
                         // Logger 服务未注册时降级 stderr，不掩盖原始解析异常
                         if (logger != null) logger.warn(msg);

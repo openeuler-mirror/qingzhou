@@ -59,7 +59,7 @@ public class DefaultAction {
             code = Constants.ACTION_CODE_ADD, icon = "Check", order = 1,
             name = {"保存", "en:Add"}, add = true,
             info = {"保存新建的记录。", "en:Save the newly created record."})
-    public static void add(Add add, Request request) throws Exception {
+    public static void defaultAdd(Add add, Request request) throws Exception {
         Map<String, String> saveData = toSaveData(request, modelField -> modelField.add);
         add.add(saveData);
     }
@@ -68,7 +68,7 @@ public class DefaultAction {
             code = Constants.ACTION_CODE_UPDATE, icon = "Check", order = 1,
             name = {"更新", "en:Update"}, update = true,
             info = {"更新这个模块的配置信息。", "en:Update the configuration information for this module."})
-    public static void update(Update update, Request request) throws Exception {
+    public static void defaultUpdate(Update update, Request request) throws Exception {
         Map<String, String> saveData = toSaveData(request, modelField -> modelField.update);
 
         for (String idField : filterFields(request, FieldType.form, field -> field.id)) {
@@ -81,7 +81,7 @@ public class DefaultAction {
             code = Constants.ACTION_CODE_SHOW, icon = "Document",
             name = {"查看", "en:Show"}, list = true, show = true,
             info = {"查看该组件的相关信息。", "en:View the information of this model."})
-    public static void show(Show show, Request request) throws Exception {
+    public static void defaultShow(Show show, Request request) throws Exception {
         writeFilteredResponse(request, show.show(request.getId()), FieldType.form, field -> field.show);
     }
 
@@ -89,7 +89,7 @@ public class DefaultAction {
             code = Constants.ACTION_CODE_MONITOR, icon = "TrendCharts",
             name = {"监视", "en:Monitor"},
             info = {"查看该模块的实时监视数据。", "en:View the real-time monitoring data of this model."})
-    public static void monitor(Monitor monitor, Request request) throws Exception {
+    public static void defaultMonitor(Monitor monitor, Request request) throws Exception {
         writeFilteredResponse(request, monitor.monitor(request.getId()), FieldType.monitor, field -> true);
     }
 
@@ -97,7 +97,7 @@ public class DefaultAction {
             code = Constants.ACTION_CODE_PAGE, icon = "List",
             name = {"列表", "en:List"},
             info = {"展示该类型的所有组件数据或界面。", "en:Show all component data or interfaces of this type."})
-    public static void page(Page page, Request request) throws Exception {
+    public static void defaultPage(Page page, Request request) throws Exception {
         Map<String, String> query = new HashMap<>();
         for (String search : filterFields(request, FieldType.form, field -> field.search)) {
             String parameter = request.getParameter(search);
@@ -135,7 +135,7 @@ public class DefaultAction {
             name = {"删除", "en:Delete"}, list = true, batch = true,
             confirm = {"确认删除该记录？此操作不可恢复。", "en:Confirm delete this record? This action cannot be undone."},
             info = {"删除该模块。", "en:Delete this module."})
-    public static void delete(Delete delete, Request request) throws Exception {
+    public static void defaultDelete(Delete delete, Request request) throws Exception {
         String id = request.getId();
         String ids = request.getParameter(REQUEST_PARAMETER_IDS);
         boolean hasSingle = id != null && !id.isEmpty();
@@ -170,7 +170,7 @@ public class DefaultAction {
             code = Constants.ACTION_CODE_NAMESPACE, icon = "Switch",
             name = {"命名空间", "en:Namespace"},
             info = {"切换至此命名空间。", "en:Switch to this namespace."})
-    public static void namespace(Namespace namespace, Request request) throws Exception {
+    public static void defaultNamespace(Namespace namespace, Request request) throws Exception {
         String id = request.getId();
         if (id == null || id.isEmpty()) {
             request.getResponse().error(ERROR_EMPTY_NAMESPACE);
@@ -183,7 +183,7 @@ public class DefaultAction {
             code = Constants.ACTION_CODE_CURRENT,
             name = {"当前空间", "en:Current Space"},
             info = {"显示已切换至的空间。", "en:Displays the currently active space."})
-    public static void current(Namespace namespace, Request request) {
+    public static void defaultCurrent(Namespace namespace, Request request) {
         String currentSpace = namespace.current();
         ResponseImpl response = (ResponseImpl) request.getResponse();
         Map<String, String> data = new HashMap<>();
@@ -195,7 +195,7 @@ public class DefaultAction {
             code = "file", icon = "Download", order = 3,
             name = {"文件列表", "en:File List"}, list_head = true, show = true, update = true,
             info = {"获取可下载的文件列表。", "en:Get the list of downloadable files."})
-    public static void file(Download download, Request request) throws Exception {
+    public static void defaultFile(Download download, Request request) throws Exception {
         ResponseImpl response = (ResponseImpl) request.getResponse();
         if (response.getData() != null) return;
 
@@ -226,7 +226,7 @@ public class DefaultAction {
             code = "download", icon = "Download",
             name = {"下载", "en:Download"},
             info = {"下载选择的文件。", "en:Download the selected files."})
-    public static void download(Download download, Request request) throws Exception {
+    public static void defaultDownload(Download download, Request request) throws Exception {
         AppContext appContext = ((ModelBase) download).getAppContext();
         ResponseImpl response = (ResponseImpl) request.getResponse();
 
