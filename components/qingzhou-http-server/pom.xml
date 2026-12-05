@@ -159,6 +159,12 @@
         </dependency>
 
         <dependency>
+            <artifactId>qingzhou-logger</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
             <artifactId>qingzhou-json</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
@@ -189,7 +195,7 @@
                             org.osgi.framework,
                             qingzhou.common,
                             qingzhou.crypto,
-                            qingzhou.logger,qingzhou.logger.util,
+                            qingzhou.logger,qingzhou.logger.util,qingzhou.logger.audit,
                             qingzhou.json,
                             qingzhou.http.client,
                             qingzhou.monitor.api,

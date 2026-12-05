@@ -6,19 +6,29 @@ import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 
-import org.osgi.service.component.annotations.*;
+import org.osgi.service.component.annotations.Activate;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Reference;
 import qingzhou.api.InputType;
 import qingzhou.common.ExpiredFileCleaner;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
 import qingzhou.dto.meta.Model;
 import qingzhou.dto.meta.ModelField;
-import qingzhou.http.server.*;
+import qingzhou.http.server.HttpHandler;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
+import qingzhou.logger.audit.AuditEvent;
+import qingzhou.logger.audit.AuditLogger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
-import qingzhou.registry.*;
+import qingzhou.registry.AppStub;
+import qingzhou.registry.Constants;
+import qingzhou.registry.PermissionChecker;
+import qingzhou.registry.Registry;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST",
@@ -32,6 +42,9 @@ public class Invoke implements HttpHandler, MetricProvider {
     // 参数表上限：单个请求体可解析出百万级小参数（每条目数十字节开销），须限数量与单值长度
     private static final int MAX_PARAMETERS = 1000;
     private static final int MAX_PARAMETER_CHARS = 1024 * 1024;
+    private static final Set<String> READ_ONLY_ACTIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            Constants.ACTION_CODE_PAGE, Constants.ACTION_CODE_SHOW, Constants.ACTION_CODE_MONITOR,
+            Constants.ACTION_CODE_FILE, Constants.ACTION_CODE_CURRENT)));
 
     @Reference
     private Registry registry;
@@ -41,6 +54,8 @@ public class Invoke implements HttpHandler, MetricProvider {
     private Logger logger;
     @Reference
     private PermissionChecker permissionChecker;
+    @Reference
+    private AuditLogger auditLogger;
 
     private File uploadBase;
     // 拒绝与清理口径：上传残留只在惰性清理时下降，积压速率必须可见
@@ -91,6 +106,7 @@ public class Invoke implements HttpHandler, MetricProvider {
         Prepared prepared = prepare(httpRequest, httpResponse);
         if (prepared == null) return;
 
+        boolean audited = isAuditable(prepared.request);
         try {
             if (!parseBodyParameters(httpRequest, prepared.request)) {
                 httpResponse.status(400); // 参数规模超限：明确拒绝，不让参数表把内存撑爆
@@ -98,12 +114,34 @@ public class Invoke implements HttpHandler, MetricProvider {
             }
             prepared.app.invokeApp(prepared.request);
         } catch (Throwable e) {
+            if (audited) audit(prepared.request, "failure", "error=" + e.getClass().getSimpleName(), httpRequest);
             logger.error("http invoke failed", e);
             httpResponse.status(500);
             return;
         }
 
+        if (audited) audit(prepared.request, "success",
+                "instance=" + prepared.request.getInstance() + ", app=" + prepared.request.getApp(), httpRequest);
         sendResponse(prepared.request, httpResponse);
+    }
+
+    // 只审计非只读动作：自定义动作无法判定读写，按写操作保守处理
+    private static boolean isAuditable(RequestImpl request) {
+        if (Constants.HELPER_ACTION_MODEL_CODE.equals(request.getModel())) return false;
+        return !READ_ONLY_ACTIONS.contains(request.getAction());
+    }
+
+    private void audit(RequestImpl request, String result, String detail, HttpRequest httpRequest) {
+        String targetId = request.getModel() + (request.getId() == null ? "" : "/" + request.getId());
+        if (request.getAction().equals(Constants.ACTION_CODE_DELETE)) {
+            String ids = request.getParameter(Constants.REQUEST_PARAMETER_IDS);
+            boolean hasBatch = ids != null && !ids.isEmpty();
+            if (hasBatch) {
+                targetId = targetId + "(" + ids + ")";
+            }
+        }
+        auditLogger.record(AuditEvent.of(httpRequest.getPrincipal(), request.getAction(), "model", targetId,
+                result, httpRequest.getRemoteHost(), "", detail));
     }
 
     // 聚合与流式共用的请求准备：校验路由/应用/权限；错误分支须提前收尾，流式链路不能等到 onComplete
@@ -142,6 +180,7 @@ public class Invoke implements HttpHandler, MetricProvider {
             logger.warn("forbidden: app=" + forLog(request.getApp()) + ", model=" + forLog(request.getModel())
                     + ", action=" + forLog(request.getAction()) + ", user=" + forLog(httpRequest.getPrincipal())
                     + ", host=" + forLog(httpRequest.getRemoteHost()));
+            audit(request, "denied", "forbidden", httpRequest);
             httpResponse.status(403).send("Forbidden").finish();
             return true;
         }

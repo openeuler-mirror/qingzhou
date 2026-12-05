@@ -1,6 +1,8 @@
 package qingzhou.ai.memory.impl;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 import org.osgi.service.component.annotations.*;
 import qingzhou.ai.chat.ConversationStore;
@@ -25,6 +27,7 @@ public class ConversationStoreImpl implements ConversationStore {
     private Logger logger;
     @Reference
     private StoreFactory storeFactory;
+
     // 可选：未加载 llm 时仅丧失摘要能力，会话存取与查询不受影响
     @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.OPTIONAL)
     private volatile ChatModelFactory chatModelFactory;

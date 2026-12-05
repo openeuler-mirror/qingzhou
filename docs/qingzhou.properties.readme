@@ -94,6 +94,12 @@ qingzhou-logger.default.writer_file.buffered=是否缓冲写入日志文件
 qingzhou-logger.default.writer_file.charset=日志文件字符集
 qingzhou-logger.default.writer_file.convert=滚动后历史日志的压缩方式，如 gzip，为空则不压缩
 qingzhou-logger.default.throttle_window_ms=同一失败日志消息的聚合窗口，单位毫秒，默认 30000
+qingzhou-logger.audit.writer_file=审计日志文件输出器，只落文件；将 audit 加入 loggers 后由 AuditLogger 写入单行 k=v（time、actor、action、targetType、targetId、result、clientIp、traceId、detail）
+qingzhou-logger.audit.writer_file.file=审计日志文件路径模板，相对实例目录
+qingzhou-logger.audit.writer_file.format=审计落盘格式，应为 {message}，避免前缀破坏 k=v 单行
+qingzhou-logger.audit.writer_file.policies=审计滚动策略，按合规要求设置
+qingzhou-logger.audit.writer_file.backups=审计保留份数，按合规要求设置
+qingzhou-logger.audit.writer_file.level=审计保留级别，须为 info；启用审计时 qingzhou-logger.default.level 不得高于 info，否则审计事件会被 tinylog 过滤
 
 # jdbc
 qingzhou-jdbc~h2.url=数据源连接地址，h2 为数据源名称，应用按名称获取该数据源

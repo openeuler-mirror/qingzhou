@@ -12,7 +12,10 @@ public interface Constants {
     String ACTION_CODE_CURRENT = "current";
     String ACTION_CODE_MONITOR = "monitor";
     String ACTION_CODE_NAMESPACE = "namespace";
+    String ACTION_CODE_FILE = "file";
+    String ACTION_CODE_DOWNLOAD = "download";
 
+    String REQUEST_PARAMETER_IDS = "ids";
     String WEB_REQUEST_PARAMETER_PAGE_NUM = "pageNum";
     String WEB_REQUEST_PARAMETER_PAGE_SIZE = "pageSize";
     String WEB_RESPONSE_PARAMETER_PAGE_NUM = "pageNum";

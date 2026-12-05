@@ -118,6 +118,13 @@ public class TokenService {
         return token;
     }
 
+    // 仅用于审计取主体：不校验有效期，登出时令牌已由 revokeToken 判定是否有效
+    String getPrincipal(HttpRequest request) {
+        String token = retrieveToken(request);
+        Map<String, Object> map = token == null ? null : parseToken(token);
+        return map == null ? null : (String) map.get(USER);
+    }
+
     public void revokeToken(HttpRequest request, HttpResponse response) {
         String token = retrieveToken(request);
         // 仅吊销真实有效的令牌：伪造令牌不入表，防止未认证请求高频调用灌爆吊销表（内存 DoS）

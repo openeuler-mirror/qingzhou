@@ -31,7 +31,6 @@ public class DefaultAction {
     private static final String REQUEST_PARAMETER_FILE_NAMES = "download_file_names";
     private static final String REQUEST_PARAMETER_OFFSET = "download_offset";
     private static final String REQUEST_PARAMETER_BYTES = "download_bytes";
-    private static final String REQUEST_PARAMETER_IDS = "ids";
 
     // 与 Page#page 契约保持一致：缺省 10，上限 100
     private static final int DEFAULT_PAGE_SIZE = 10;
@@ -137,7 +136,7 @@ public class DefaultAction {
             info = {"删除该模块。", "en:Delete this module."})
     public static void defaultDelete(Delete delete, Request request) throws Exception {
         String id = request.getId();
-        String ids = request.getParameter(REQUEST_PARAMETER_IDS);
+        String ids = request.getParameter(Constants.REQUEST_PARAMETER_IDS);
         boolean hasSingle = id != null && !id.isEmpty();
         boolean hasBatch = ids != null && !ids.isEmpty();
         if (hasSingle && hasBatch) {
@@ -192,7 +191,7 @@ public class DefaultAction {
     }
 
     @ModelAction(
-            code = "file", icon = "Download", order = 3,
+            code = Constants.ACTION_CODE_FILE, icon = "Download", order = 3,
             name = {"文件列表", "en:File List"}, list_head = true, show = true, update = true,
             info = {"获取可下载的文件列表。", "en:Get the list of downloadable files."})
     public static void defaultFile(Download download, Request request) throws Exception {
@@ -223,7 +222,7 @@ public class DefaultAction {
     }
 
     @ModelAction(
-            code = "download", icon = "Download",
+            code = Constants.ACTION_CODE_DOWNLOAD, icon = "Download",
             name = {"下载", "en:Download"},
             info = {"下载选择的文件。", "en:Download the selected files."})
     public static void defaultDownload(Download download, Request request) throws Exception {

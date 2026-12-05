@@ -5,14 +5,23 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-import org.osgi.service.component.annotations.*;
-import qingzhou.common.ContextPath;
+import org.osgi.service.component.annotations.Activate;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ConfigurationPolicy;
+import org.osgi.service.component.annotations.Reference;
 import qingzhou.common.Configs;
+import qingzhou.common.ContextPath;
 import qingzhou.crypto.Cipher;
 import qingzhou.crypto.Crypto;
-import qingzhou.http.client.*;
-import qingzhou.http.server.*;
+import qingzhou.http.client.HttpClient;
+import qingzhou.http.client.HttpMethod;
+import qingzhou.http.client.Response;
+import qingzhou.http.server.HttpHandler;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
+import qingzhou.logger.audit.AuditEvent;
+import qingzhou.logger.audit.AuditLogger;
 
 @Component(configurationPid = "qingzhou-http-server", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=" + OAuthHandler.ROOT_PATH,
@@ -36,6 +45,8 @@ public class OAuthHandler implements HttpHandler {
     private Crypto crypto;
     @Reference
     private TokenService tokenService;
+    @Reference
+    private AuditLogger auditLogger;
 
     private boolean enabled;
     // 全局挂载前缀：注册路径与 request.getPath() 均已剥离前缀，但浏览器侧 URL 与 Cookie Path 须带前缀
@@ -123,6 +134,7 @@ public class OAuthHandler implements HttpHandler {
     private void callback(HttpRequest request, HttpResponse response) throws Exception {
         String csrfToken = request.getParameter("state"); // OAUTH 协议要求 state 必须传递
         if (csrfToken == null || !csrfToken.equals(request.getCookie(CSRF_COOKIE_NAME))) {
+            audit("", "failure", "oauth state invalid", request);
             response.status(400); // 拦截 csrf 攻击
             return;
         }
@@ -131,22 +143,33 @@ public class OAuthHandler implements HttpHandler {
 
         String code = request.getParameter("code");
         if (code == null) {
+            audit("", "failure", "oauth code missing", request);
             response.status(400);
             return;
         }
 
         String accessToken = exchangeCodeForAccessToken(code, response);
-        if (accessToken == null) return;
+        if (accessToken == null) {
+            audit("", "failure", "oauth token exchange failed", request);
+            return;
+        }
 
         Map<String, Object> userInfo = getUserInfo(accessToken);
         String user = userInfo == null ? null : pickUsername(userInfo);
         if (user == null) {
+            audit("", "failure", "oauth userinfo invalid", request);
             response.status(500);
             return;
         }
 
         tokenService.sendToken(user, resolveRoles(pickRoles(userInfo)), request, response);
+        audit(user, "success", "oauth", request);
         response.redirect(contextPath + WEB_PATH); // 管控台前端入口，前端资源与接口分处不同路径，登录后须回到此处
+    }
+
+    private void audit(String actor, String result, String detail, HttpRequest request) {
+        auditLogger.record(AuditEvent.of(actor, "login", "auth", actor, result,
+                request.getRemoteHost(), "", detail));
     }
 
     private String exchangeCodeForAccessToken(String code, HttpResponse response) throws Exception {
