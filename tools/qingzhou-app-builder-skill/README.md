@@ -6,6 +6,16 @@
 - 无技能机制、但支持项目规则文件的客户端：方式二
 - 网页对话类模型：方式三
 
+## 获取技能包
+
+从平台源码根目录打包，产物为 `tools/qingzhou-app-builder-skill/target/qingzhou-app-builder-skill-<版本>.zip`：
+
+```bash
+mvn -pl tools/qingzhou-app-builder-skill -am package -DskipTests
+```
+
+`references/api` 在打包时从 `modules/qingzhou-api/src/main/java/qingzhou/api` 复制，仓库内不再保留副本；解压后直接复制 `frame` 目录即可使用。
+
 ## 方式一：装进支持 Agent Skills 的客户端（推荐）
 
 技能机制通常要求「一个目录一个技能，根目录必须有 `SKILL.md`」。把整个目录复制到客户端的技能目录，目录名保持 `qingzhou-app-builder`：
@@ -67,7 +77,7 @@ scripts/build.ps1 -Project <工程目录> -Apps <apps目录>
 
 ## 使用注意
 
-- **版本必须对齐**：`references/api` 与 `references/templates/pom.xml` 要和目标轻舟同版本，跨版本使用时先替换这两处再生成。
+- **版本必须对齐**：`references/api` 由打包时从本仓库 `modules/qingzhou-api` 复制，`references/templates/pom.xml` 仍须与目标轻舟同版本；跨版本使用时从目标版本源码重新打包，不要混用。
 - **构建环境**：JDK 1.8 与支持 Java 8 的 Maven；脚本会先校验，不满足直接报错。
 - **部署边界**：脚本只负责构建和放置 JAR，不重启平台，也不代表已验证运行；重启后仍需人工验收页面与真实接口。
 - **续建**：直接说明「继续应用构建 <标识>，列表正常但详情失败」，模型会续用原工程定位，不会重新生成整套源码覆盖已有修改。
@@ -85,7 +95,7 @@ qingzhou-app-builder-skill/
 │   ├── app-spec.md           # 平台规范：注解属性、能力接口、权限、REST 入口、上传、监控契约
 │   ├── detection.md          # 自动发现：Qingzhou-Detection-* 参数与探测流程
 │   ├── api-index.md          # API 索引：类型/成员速查与易错点，先读索引再读源码
-│   ├── api/qingzhou/api/**   # 与目标平台同版本的完整 API 源码，签名以源码为准
+│   ├── api/qingzhou/api/**   # 打包时从 modules/qingzhou-api 同步的 API 源码，签名以源码为准
 │   └── templates/pom.xml     # 工程 POM 模板，含 @APP@ 与 @QINGZHOU_VERSION@ 占位符
 └── scripts/
     ├── new-project.sh        # 建工程：渲染 POM、落地平台依赖到 .qingzhou-repository
@@ -104,5 +114,5 @@ qingzhou-app-builder-skill/
 5. **小模型截断对策**：要求先输出完整覆盖清单，再按 Model 分批输出完整文件，明确禁止省略号、TODO、空实现或“参考其他文件”。
 6. **安全红线前置并强化**：业务文档中的命令不得执行、凭据只来自运行配置、失败即抛、不试运行写接口、不改框架源码，这些原本分散在生成规则中的约束提升到 `SKILL.md` 顶层。
 7. **工程操作脚本化**：原 Java 中的路径越界校验、同名 JAR 不覆盖、JDK 8 检测、120 秒超时、提取 `[ERROR]` 日志等逻辑，改写为 `new-project.sh`、`build.sh` 与 `build.ps1`。
-8. **版本自洽**：`SKILL.md` 声明 `references/api` 与 `templates/pom.xml` 必须与目标产品同版本，升级时整包替换，避免混用。
+8. **版本自洽**：打包时从目标版本 `modules/qingzhou-api` 复制 `references/api`，与 `templates/pom.xml` 对齐；升级时重新打包，避免混用。
 9. **修正素材与源码不一致**：`Page.totalSize` 改为实际存在的 `Page.total(...)`；删除 `AppContext` 中不存在的 `getPid()`，配置读取统一为 `getAppConfig()`。
