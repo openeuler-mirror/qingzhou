@@ -8,6 +8,7 @@ import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Reference;
+import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpServer;
@@ -94,9 +95,23 @@ public class AgentInstanceManager {
     private List<String> fingerprints(List<AppMeta> appMetas) throws Exception {
         List<String> fingerprints = new ArrayList<>(appMetas.size());
         for (AppMeta appMeta : appMetas) {
-            fingerprints.add(json.toJson(appMeta));
+            fingerprints.add(fingerprint(appMeta));
         }
         return fingerprints;
+    }
+
+    // 图标 base64 只在应用包重建时变化（重建必然重新注册），临时剔除后比较，
+    // 避免每拍序列化并缓存整段图标内容。appMeta 是注册在册的共享实例，
+    // 必须在 finally 还原，否则注册报文与 /icon 会取到空图标
+    private String fingerprint(AppMeta appMeta) throws Exception {
+        App app = appMeta.getApp();
+        String iconBase64 = app.iconBase64;
+        app.iconBase64 = null; // 保持与 qingzhou.dto.meta.App.iconBase64 默认一样
+        try {
+            return json.toJson(appMeta);
+        } finally {
+            app.iconBase64 = iconBase64;
+        }
     }
 
     private static class CachedInstanceInfo {

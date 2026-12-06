@@ -18,6 +18,7 @@ import qingzhou.api.ModelBase;
 import qingzhou.api.QingzhouApp;
 import qingzhou.api.Request;
 import qingzhou.common.FileUtil;
+import qingzhou.crypto.Crypto;
 import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.Model;
@@ -59,6 +60,9 @@ public class AppDriver implements BundleActivator {
         appContext.detectedPath = context.getProperty("Qingzhou-Detected-Path." + instanceName);
         // 随元数据上报，供中心区分同一应用的多实例（探测路径即实例身份）
         appMeta.getApp().detectedPath = appContext.detectedPath;
+        // 图标内容在此一次性读入元数据，/icon 请求只读取不再落盘；与 detectedPath 同属启动期补齐的运行期字段。
+        // 它必须在元数据注册前完成：中心侧应答 /icon 时直接取这个值，不再回源到本实例
+        appMeta.getApp().iconBase64 = loadIconBase64(appMeta.getApp().icon);
 
         // 只记键不缓存值：收敛器每拍刷新 PID，应用运行期按次读取才能拿到进程重启后的新值
         appContext.detectedPidKey = "Qingzhou-Detected-Pid." + instanceName;
@@ -154,6 +158,22 @@ public class AppDriver implements BundleActivator {
              ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
             FileUtil.copyStream(inputStream, bos);
             return getService(Json.class, null).fromJson(new String(bos.toByteArray(), StandardCharsets.UTF_8), App.class);
+        }
+    }
+
+    // 返回 null 表示无图标（图标名、路径缺失或资源不存在），须与 App.iconBase64 的默认值一致：
+    // 改成空串会让无图标的应用也把该字段写进注册报文
+    private String loadIconBase64(String icon) throws IOException {
+        if (icon == null || !icon.startsWith("/")) return null; // return null 保持与 qingzhou.dto.meta.App.iconBase64 默认一样
+
+        try (InputStream resource = AppDriver.class.getResourceAsStream(icon)) {
+            if (resource == null) return null; // return null 保持与 qingzhou.dto.meta.App.iconBase64 默认一样
+
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            FileUtil.copyStream(resource, bos);
+
+            Crypto crypto = getService(Crypto.class, null);
+            return crypto.getBase64Coder().encode(bos.toByteArray());
         }
     }
 

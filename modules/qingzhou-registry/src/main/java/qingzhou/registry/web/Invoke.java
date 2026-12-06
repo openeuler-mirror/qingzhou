@@ -4,12 +4,10 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.*;
 import qingzhou.api.InputType;
 import qingzhou.common.ExpiredFileCleaner;
 import qingzhou.dto.RequestImpl;
@@ -53,6 +51,9 @@ public class Invoke implements HttpHandler, MetricProvider {
     private PermissionChecker permissionChecker;
     @Reference
     private AuditLogger auditLogger;
+    // 系统内置请求的处理能力由各实现自注册：新增同类请求无需改动本类
+    @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
+    private final Set<BuiltinAppHandler> builtinHandlers = ConcurrentHashMap.newKeySet();
 
     private File uploadBase;
     // 拒绝与清理口径：上传残留只在惰性清理时下降，积压速率必须可见
@@ -103,6 +104,14 @@ public class Invoke implements HttpHandler, MetricProvider {
         Prepared prepared = prepare(httpRequest, httpResponse);
         if (prepared == null) return;
 
+        BuiltinAppHandler builtin = BuiltinAppHandler.find(builtinHandlers,
+                prepared.request.getModel(), prepared.request.getAction());
+        if (builtin != null) { // 系统内置请求不进应用侧分发，也不写模型审计
+            builtin.handle(prepared.app, prepared.request);
+            sendResponse(prepared.request, httpResponse);
+            return;
+        }
+
         boolean audited = isAuditable(prepared.request);
         try {
             if (!parseBodyParameters(httpRequest, prepared.request)) {
@@ -122,9 +131,8 @@ public class Invoke implements HttpHandler, MetricProvider {
         sendResponse(prepared.request, httpResponse);
     }
 
-    // 只审计非只读动作：自定义动作无法判定读写，按写操作保守处理
+    // 只审计非只读动作：自定义动作无法判定读写，按写操作保守处理。系统内置请求在 handle 中已提前返回
     private static boolean isAuditable(RequestImpl request) {
-        if (Constants.HELPER_ACTION_MODEL_CODE.equals(request.getModel())) return false;
         return !Constants.READ_ONLY_ACTIONS.contains(request.getAction());
     }
 

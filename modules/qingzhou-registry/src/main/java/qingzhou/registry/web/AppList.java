@@ -1,6 +1,9 @@
 package qingzhou.registry.web;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 import org.osgi.service.component.annotations.Component;
@@ -9,7 +12,9 @@ import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.json.Json;
-import qingzhou.registry.*;
+import qingzhou.registry.AppStub;
+import qingzhou.registry.I18nService;
+import qingzhou.registry.Registry;
 
 @Component(property = HttpHandler.HANDLE_PATH + "=/app/list",
         service = {AppList.class, HttpHandler.class})
@@ -62,7 +67,7 @@ public class AppList extends AbstractMetaHandler {
         Map<String, String> appInfo = new HashMap<>();
         appInfo.put(WebParameters.INSTANCE_ID, instanceInfo.getId());
         appInfo.put(WebParameters.APP_CODE, app.code);
-        appInfo.put("icon", app.icon);
+        appInfo.put("icon", app.icon); // 只给图标名或路径，图片内容由客户端另行请求 /-/icon
         appInfo.put("name", i18nService.getI18n(app.name, lang));
         appInfo.put("info", i18nService.getI18n(app.info, lang));
         // 探测型应用才有值，用于前端区分同名的多实例

@@ -3,20 +3,28 @@ package qingzhou.registry.impl;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.ReferenceCardinality;
+import org.osgi.service.component.annotations.ReferencePolicy;
 import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.Model;
 import qingzhou.dto.meta.ModelAction;
-import qingzhou.registry.Constants;
 import qingzhou.registry.PermissionChecker;
+import qingzhou.registry.web.BuiltinAppHandler;
 
 /**
  * 应用/模块/操作的角色判定：REST、AI 工具与监控端点共用同一 fail-closed 闸门。
  */
 @Component
 public class PermissionCheckerImpl implements PermissionChecker {
+    // 与 Invoke 共用同一批处理器与同一匹配规则：能应答的请求才谈得上豁免模型级校验
+    @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
+    private final Set<BuiltinAppHandler> builtinHandlers = ConcurrentHashMap.newKeySet();
+
     @Override
     public boolean isAllowed(App targetApp, String targetModel, String targetAction, String[] userRoles) {
         if (targetApp == null) return false; // 元数据缺失时不得放行
@@ -39,7 +47,9 @@ public class PermissionCheckerImpl implements PermissionChecker {
             return false;
         }
 
-        return Constants.HELPER_ACTION_MODEL_CODE.equals(targetModel);
+        // 系统内置请求不对应任何应用模块，走不到模型/动作级校验，因此这里在应用级角色通过后放行；
+        // 是否属于内置请求只看是否有处理器注册，不要放宽为任意模型/动作
+        return BuiltinAppHandler.find(builtinHandlers, targetModel, targetAction) != null;
     }
 
     // 返回第一个已声明的角色（fail-closed：全未声明则返回 null，由 matchesRoles 拒绝）。

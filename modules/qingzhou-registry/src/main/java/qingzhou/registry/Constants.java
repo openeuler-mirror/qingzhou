@@ -6,8 +6,6 @@ import java.util.HashSet;
 import java.util.Set;
 
 public interface Constants {
-    String HELPER_ACTION_MODEL_CODE = "-";
-
     // 平台内部动作码
     String ACTION_CODE_ADD = "add";
     String ACTION_CODE_UPDATE = "update";
