@@ -21,7 +21,8 @@ import qingzhou.registry.web.BuiltinAppHandler;
  */
 @Component
 public class PermissionCheckerImpl implements PermissionChecker {
-    // 与 Invoke 共用同一批处理器与同一匹配规则：能应答的请求才谈得上豁免模型级校验
+    // 与 Invoke 共用同一批处理器与同一匹配规则：能应答的请求才谈得上豁免模型级校验。
+    // 处理器由各自组件注册，启动瞬间可能尚未就绪，此窗口内内置请求按无权限处理（短暂 403），不属错误
     @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
     private final Set<BuiltinAppHandler> builtinHandlers = ConcurrentHashMap.newKeySet();
 

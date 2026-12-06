@@ -28,6 +28,8 @@ import qingzhou.logger.Logger;
 import qingzhou.logger.LoggerProvider;
 
 public class AppDriver implements BundleActivator {
+    // 单应用图标上限取自注册协议常量（qingzhou.registry.Constants.MAX_ICON_BYTES），中心侧按同一值换算校验；
+    // 超限只忽略图标并报错，不阻断应用启动。本类已导入 OSGi 的同名 Constants，故此处用全限定名
     private BundleContext context;
     private AppMeta appMeta;
     private AppContextImpl appContext;
@@ -161,19 +163,40 @@ public class AppDriver implements BundleActivator {
         }
     }
 
-    // 返回 null 表示无图标（图标名、路径缺失或资源不存在），须与 App.iconBase64 的默认值一致：
-    // 改成空串会让无图标的应用也把该字段写进注册报文
-    private String loadIconBase64(String icon) throws IOException {
-        if (icon == null || !icon.startsWith("/")) return null; // return null 保持与 qingzhou.dto.meta.App.iconBase64 默认一样
+    // 返回 null 表示无图标：图标名、路径缺失、资源不存在、读取失败或超出上限。
+    // 须与 App.iconBase64 的默认值一致，改成空串会让无图标的应用也把该字段写进注册报文；
+    // 图标只用于展示，任何失败都只记录并忽略，不阻断应用启动
+    private String loadIconBase64(String icon) {
+        if (icon == null || !icon.startsWith("/")) return null;
 
         try (InputStream resource = AppDriver.class.getResourceAsStream(icon)) {
-            if (resource == null) return null; // return null 保持与 qingzhou.dto.meta.App.iconBase64 默认一样
+            if (resource == null) return null;
 
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             FileUtil.copyStream(resource, bos);
+            byte[] bytes = bos.toByteArray();
+            if (bytes.length > qingzhou.registry.Constants.MAX_ICON_BYTES) {
+                logIconIssue("app icon ignored, exceeds " + qingzhou.registry.Constants.MAX_ICON_BYTES
+                        + " bytes: app=" + appMeta.getApp().code + ", icon=" + icon + ", bytes=" + bytes.length, null);
+                return null;
+            }
 
             Crypto crypto = getService(Crypto.class, null);
-            return crypto.getBase64Coder().encode(bos.toByteArray());
+            return crypto.getBase64Coder().encode(bytes);
+        } catch (IOException e) {
+            logIconIssue("failed to read app icon: app=" + appMeta.getApp().code + ", icon=" + icon, e);
+            return null;
+        }
+    }
+
+    // 图标只用于展示：日志能力缺失时放弃记录，不得反过来阻断应用启动
+    private void logIconIssue(String message, Throwable error) {
+        try {
+            Logger logger = getService(Logger.class, null);
+            if (error == null) logger.error(message);
+            else logger.error(message, error);
+        } catch (Exception ignored) {
+            // 记录失败不影响主流程
         }
     }
 

@@ -14,7 +14,7 @@ import qingzhou.registry.AppStub;
  */
 @Component
 public class IconAppHandler implements BuiltinAppHandler {
-    // 客户端以 /-/icon 单独读取图标：模型段 "-" 与动作 "icon" 属对外约定，改名需同步前端与 IconRequestHandler。
+    // 客户端以 /-/icon 单独读取图标：模型段 "-" 与动作 "icon" 属对外约定，改名需同步前端与本类。
     // 图标内容本身随注册元数据上报；请求是否属系统内置、能否豁免模型级校验，只看对应处理器是否注册
     public static final String BUILTIN_MODEL_CODE = "-";
     public static final String BUILTIN_ACTION_CODE_ICON = "icon";

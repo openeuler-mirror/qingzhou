@@ -104,10 +104,7 @@ public class Invoke implements HttpHandler, MetricProvider {
         Prepared prepared = prepare(httpRequest, httpResponse);
         if (prepared == null) return;
 
-        BuiltinAppHandler builtin = BuiltinAppHandler.find(builtinHandlers,
-                prepared.request.getModel(), prepared.request.getAction());
-        if (builtin != null) { // 系统内置请求不进应用侧分发，也不写模型审计
-            builtin.handle(prepared.app, prepared.request);
+        if (handleBuiltin(prepared.app, prepared.request)) { // 系统内置请求不进应用侧分发，也不写模型审计
             sendResponse(prepared.request, httpResponse);
             return;
         }
@@ -129,6 +126,19 @@ public class Invoke implements HttpHandler, MetricProvider {
         if (audited) audit(prepared.request, "success",
                 "instance=" + prepared.request.getInstance() + ", app=" + prepared.request.getApp(), httpRequest);
         sendResponse(prepared.request, httpResponse);
+    }
+
+    // 与 handleBuiltin 同一匹配规则：拒绝分支据此跳过模型审计
+    private boolean isBuiltinRequest(RequestImpl request) {
+        return BuiltinAppHandler.find(builtinHandlers, request.getModel(), request.getAction()) != null;
+    }
+
+    // 聚合与流式两条入口共用：命中内置请求即由处理器直接填响应
+    private boolean handleBuiltin(AppStub app, RequestImpl request) {
+        BuiltinAppHandler builtin = BuiltinAppHandler.find(builtinHandlers, request.getModel(), request.getAction());
+        if (builtin == null) return false;
+        builtin.handle(app, request);
+        return true;
     }
 
     // 只审计非只读动作：自定义动作无法判定读写，按写操作保守处理。系统内置请求在 handle 中已提前返回
@@ -185,7 +195,7 @@ public class Invoke implements HttpHandler, MetricProvider {
             logger.warn("forbidden: app=" + forLog(request.getApp()) + ", model=" + forLog(request.getModel())
                     + ", action=" + forLog(request.getAction()) + ", user=" + forLog(httpRequest.getPrincipal())
                     + ", host=" + forLog(httpRequest.getRemoteHost()));
-            audit(request, "denied", "forbidden", httpRequest);
+            if (!isBuiltinRequest(request)) audit(request, "denied", "forbidden", httpRequest); // 内置请求不写模型审计
             httpResponse.status(403).send("Forbidden").finish();
             return true;
         }
@@ -395,7 +405,7 @@ public class Invoke implements HttpHandler, MetricProvider {
             try {
                 parser.feed(new byte[0], true);
                 applyParserResults(parser, request);
-                app.invokeApp(request);
+                if (!handleBuiltin(app, request)) app.invokeApp(request); // 流式入口与聚合入口共用内置请求分派
             } catch (MultipartStreamParser.MalformedException e) {
                 logger.warn("malformed multipart body: " + forLog(e.getMessage()));
                 httpResponse.status(400);

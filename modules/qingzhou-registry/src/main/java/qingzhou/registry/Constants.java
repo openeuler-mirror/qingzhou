@@ -22,6 +22,9 @@ public interface Constants {
     Set<String> READ_ONLY_ACTIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             ACTION_CODE_PAGE, ACTION_CODE_SHOW, ACTION_CODE_MONITOR, ACTION_CODE_FILE, ACTION_CODE_CURRENT)));
 
+    // 单应用图标原文上限：应用侧编码前按此丢弃，中心侧按 Base64 膨胀 4/3 换算后校验，两侧共用同一个值
+    int MAX_ICON_BYTES = 64 * 1024;
+
     String REQUEST_PARAMETER_IDS = "ids";
     String WEB_REQUEST_PARAMETER_PAGE_NUM = "pageNum";
     String WEB_REQUEST_PARAMETER_PAGE_SIZE = "pageSize";

@@ -16,7 +16,7 @@ public class App extends Base {
     // 引擎自动探测到的运行时路径，仅探测型应用有值；同一应用多实例据此区分各自的运行时目录
     public String detectedPath;
 
-    // 固定顺序：qingzhou.agent.Heartbeat.fingerprints 计算指纹
+    // 固定顺序：qingzhou.agent.AgentInstanceManager.fingerprints 计算指纹
     public final LinkedHashSet<Model> models = new LinkedHashSet<>();
     public final LinkedHashSet<Menu> menus = new LinkedHashSet<>();
     public final LinkedHashSet<I18n> i18ns = new LinkedHashSet<>();
