@@ -17,6 +17,7 @@ final class ResponseHeaders {
     private final String permissionsPolicy;
     private final String coop;
     private final String corp;
+    private final String frameOptions; // 空表示不下发 X-Frame-Options
     private final List<String> corsAllowedOrigins; // 允许的跨域来源；空表示不开放跨域
     private final boolean hstsPreload;
     private final boolean hstsIncludeSubdomains; // 子域部署时应关闭，避免把 HSTS 强加到未启用 https 的兄弟子域
@@ -30,6 +31,8 @@ final class ResponseHeaders {
         this.permissionsPolicy = configs.getOrDefault("permissions_policy", "geolocation=(), microphone=(), camera=()");
         this.coop = configs.getOrDefault("coop", "");
         this.corp = configs.getOrDefault("corp", "");
+        // 现代浏览器只认 CSP 的 frame-ancestors；老浏览器不识别该指令，需按部署形态决定是否补发该头
+        this.frameOptions = configs.enumValue("frame_options", new String[]{"", "DENY", "SAMEORIGIN"}, "");
         this.corsAllowedOrigins = configs.splitList("cors_allowed_origins");
         this.hstsPreload = configs.getOrDefault("hsts_preload", false);
         this.hstsIncludeSubdomains = configs.getOrDefault("hsts_include_subdomains", true);
@@ -39,12 +42,11 @@ final class ResponseHeaders {
     // 须在任何 return 之前调用：400/401/404/413/503 等分支同样需要安全头
     void apply(HttpServerRequest request, HttpServerResponse response) {
         response.header("X-Content-Type-Options", "nosniff")
-                // 与 CSP 的 frame-ancestors 并存：不支持 CSP 的老浏览器仅认此头，二者不冲突
-                .header("X-Frame-Options", "SAMEORIGIN")
                 .header("Referrer-Policy", "no-referrer")
                 .header("Permissions-Policy", permissionsPolicy)
                 // 默认不缓存：认证后的页面与接口数据不得落入代理/浏览器缓存；handler 需要缓存时自行覆盖
                 .header(HttpHeaderNames.CACHE_CONTROL, HttpHeaderValues.NO_STORE);
+        if (!frameOptions.isEmpty()) response.header("X-Frame-Options", frameOptions);
         if (csp != null && !csp.isEmpty() && !csp.equals("none")) {
             response.header("Content-Security-Policy", csp);
         }

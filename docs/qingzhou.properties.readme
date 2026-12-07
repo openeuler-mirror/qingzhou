@@ -34,6 +34,7 @@ qingzhou-http-server.permissions_policy=Permissions-Policy 响应头取值，为
 qingzhou-http-server.csp=Content-Security-Policy 响应头取值，为空或 none 表示不下发该头
 qingzhou-http-server.coop=Cross-Origin-Opener-Policy 响应头取值，为空则不下发该头
 qingzhou-http-server.corp=Cross-Origin-Resource-Policy 响应头取值，为空则不下发该头
+qingzhou-http-server.frame_options=X-Frame-Options 响应头取值，仅支持 DENY 或 SAMEORIGIN，为空则不下发该头
 qingzhou-http-server.cors_allowed_origins=跨域来源白名单，逗号分隔，为空表示不开放跨域，星号表示放开全部
 qingzhou-http-server.auth_username=管理员登录用户名，启动前必须配置
 qingzhou-http-server.auth_password=管理员登录密码的摘要值而非明文，由 init 命令或 sh bin/digest.sh 生成
