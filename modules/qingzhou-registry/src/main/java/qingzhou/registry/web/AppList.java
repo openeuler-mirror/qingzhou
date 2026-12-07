@@ -13,6 +13,7 @@ import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.json.Json;
 import qingzhou.registry.AppStub;
+import qingzhou.registry.AppStubLocal;
 import qingzhou.registry.I18nService;
 import qingzhou.registry.Registry;
 
@@ -38,6 +39,8 @@ public class AppList extends AbstractMetaHandler {
         for (String localApp : registry.getAllLocalApps()) {
             App app = localAppMeta(localApp);
             if (app != null) {
+                // 探测型应用的状态随时间变化，输出前现取一次
+                app.state = AppStubLocal.detectState(registry.getLocalApp(localApp));
                 appBasicInfoList.add(appInfo(registry.getLocalInstance(), app, lang));
             }
         }
@@ -72,6 +75,8 @@ public class AppList extends AbstractMetaHandler {
         appInfo.put("info", i18nService.getI18n(app.info, lang));
         // 探测型应用才有值，用于前端区分同名的多实例
         appInfo.put("detectedPath", app.detectedPath);
+        // 探测型应用才有状态；内置型应用不上报该字段
+        appInfo.put("state", app.state);
         return appInfo;
     }
 }

@@ -16,6 +16,29 @@ public class App extends Base {
     // 引擎自动探测到的运行时路径，仅探测型应用有值；同一应用多实例据此区分各自的运行时目录
     public String detectedPath;
 
+    // 探测型应用的状态，由后端判定后随应用列表给前端展示；内置型应用不设置（默认值 null，不随注册报文下发）。
+    // 状态只反映探测结果：只把结论给前端，不对外暴露进程号等探测细节
+    public String state;
+
+    /** 未发现：没有探测到安装目录 */
+    public static final String STATE_NOT_FOUND = "notFound";
+    /** 运行中：探测到安装目录，且探测到对应进程 */
+    public static final String STATE_RUNNING = "running";
+    /** 未运行：探测到安装目录，但没有探测到对应进程（不代表进程一定没有运行） */
+    public static final String STATE_NOT_RUNNING = "notRunning";
+
+    /**
+     * 探测型应用的状态，判定规则只在这里定义。
+     *
+     * @param detectedPath 探测到的安装目录，没有则为 null
+     * @param pid          探测到的进程号，没有则为 null
+     * @return 未发现、未运行、运行中三者之一
+     */
+    public static String detectState(String detectedPath, Long pid) {
+        if (detectedPath == null || detectedPath.isEmpty()) return STATE_NOT_FOUND;
+        return pid == null ? STATE_NOT_RUNNING : STATE_RUNNING;
+    }
+
     // 固定顺序：qingzhou.agent.AgentInstanceManager.fingerprints 计算指纹
     public final LinkedHashSet<Model> models = new LinkedHashSet<>();
     public final LinkedHashSet<Menu> menus = new LinkedHashSet<>();

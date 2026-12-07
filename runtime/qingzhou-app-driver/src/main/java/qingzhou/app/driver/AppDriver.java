@@ -68,6 +68,10 @@ public class AppDriver implements BundleActivator {
 
         // 只记键不缓存值：收敛器每拍刷新 PID，应用运行期按次读取才能拿到进程重启后的新值
         appContext.detectedPidKey = "Qingzhou-Detected-Pid." + instanceName;
+        // 探测型应用的初始状态：与探测路径同属启动期补齐的字段。进程状态之后还会变化，
+        // 由应用列表接口和实例注册在输出前现取刷新
+        appMeta.getApp().state = qingzhou.dto.meta.App.detectState(
+                appContext.detectedPath, appContext.getDetectedPid());
 
         // 占位实例由收敛器在未探测到目标时启动：只注册元数据，不加载应用类、不执行应用与模块生命周期
         appContext.isPlaceholder = Boolean.parseBoolean(
