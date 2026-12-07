@@ -6,7 +6,7 @@ import qingzhou.api.QingzhouApp;
 import qingzhou.api.annotations.App;
 import qingzhou.api.annotations.I18n;
 
-@App(icon = "/icons/logo.png", roles = "admin",
+@App(icon = "/logo.png", roles = "admin",
         name = {"Tomcat管理", "en:Tomcat Manager"},
         info = {"Tomcat管理应用，提供连接器配置、应用部署、线程池监控、日志查看等功能。", "en:Tomcat management application with connector, deployment, thread pool, and log features."})
 

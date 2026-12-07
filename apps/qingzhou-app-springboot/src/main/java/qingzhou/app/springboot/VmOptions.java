@@ -1,14 +1,13 @@
 package qingzhou.app.springboot;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 
-/** JVM 启动参数与 VM 标志：核对目标进程是否带上预期的 -X / -XX / -D 参数。 */
+/**
+ * JVM 启动参数与 VM 标志：核对目标进程是否带上预期的 -X / -XX / -D 参数。
+ */
 @Model(code = "vmOptions", menu = "diagnose", order = 4, icon = "Setting",
         name = {"VM 参数", "en:VM Options"},
         info = {"目标进程的启动参数与 HotSpot VM 标志（敏感参数已脱敏）", "en:JVM input arguments and HotSpot flags, secrets masked"})

@@ -1,6 +1,11 @@
 package qingzhou.app.redis.service;
 
-import qingzhou.api.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+import qingzhou.api.ChartType;
+import qingzhou.api.FieldType;
 import qingzhou.api.action.Monitor;
 import qingzhou.api.action.Page;
 import qingzhou.api.annotations.Model;
@@ -11,16 +16,12 @@ import qingzhou.app.redis.store.MetricsStore;
 import qingzhou.app.redis.store.model.MetricPoint;
 import qingzhou.app.redis.util.RedisUtil;
 
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.*;
-
 @Model(code = "appStatistics", icon = "Histogram", menu = "redis-monitor", order = 5,
         name = {"应用统计", "en:App Statistics"},
         info = {"Redis 应用关键统计指标趋势", "en:Key Redis application statistics and trends"})
 public class AppStatistics extends RedisModelBase implements Monitor, Page {
 
-    
+
     @ModelField(field_type = FieldType.monitor,
             name = {"统计时间", "en:Stats Time"},
             info = {"统计时间", "en:Statistics time"})
@@ -86,7 +87,7 @@ public class AppStatistics extends RedisModelBase implements Monitor, Page {
             info = {"当前使用内存占 maxmemory 比例（无限制时显示 -1）", "en:Used memory as percentage of maxmemory"})
     public String memoryUsageRate;
 
-    
+
     @ModelField(id = true, list = true,
             name = {"统计时间", "en:Stats Time"},
             info = {"指标统计时间", "en:Metric statistics time"})
@@ -120,10 +121,10 @@ public class AppStatistics extends RedisModelBase implements Monitor, Page {
         long usedMemory = Long.parseLong(info.getOrDefault("used_memory", "0"));
         data.put("usedMemory", RedisUtil.formatBytes(usedMemory));
 
-        
+
         data.put("avgOps5m", String.format("%.2f", avgMetric(metricsStore, "redis.instantaneous_ops_per_sec", 5 * 60 * 1000)));
 
-        
+
         long now = System.currentTimeMillis();
         List<MetricPoint> memPoints = metricsStore.query("redis.used_memory", now - 60 * 60 * 1000, now);
         double growthMb = 0;
@@ -134,7 +135,7 @@ public class AppStatistics extends RedisModelBase implements Monitor, Page {
         }
         data.put("memoryGrowth1h", String.format("%.2f", growthMb));
 
-        
+
         long slowLogLen = util.execute(jedis -> jedis.slowlogLen());
         data.put("slowLogTotal", String.valueOf(slowLogLen));
 

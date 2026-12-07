@@ -1,12 +1,12 @@
 package qingzhou.app.redis.service;
 
+import java.util.*;
+
 import qingzhou.api.action.Page;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 import qingzhou.app.redis.RedisModelBase;
 import redis.clients.jedis.Jedis;
-
-import java.util.*;
 
 @Model(code = "clientList", icon = "UserFilled", menu = "redis-monitor", order = 4,
         name = {"客户端列表", "en:Client List"},
@@ -72,7 +72,9 @@ public class ClientList extends RedisModelBase implements Page {
         return false;
     }
 
-    /** 采集全部客户端行：集群遍历所有节点，单机直接执行。 */
+    /**
+     * 采集全部客户端行：集群遍历所有节点，单机直接执行。
+     */
     private List<String[]> collectAllClients() {
         List<String[]> allClients = Collections.synchronizedList(new ArrayList<>());
         if (getRedisUtil().isCluster()) {

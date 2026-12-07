@@ -2,16 +2,11 @@ package qingzhou.app.zookeeper.service;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
+import qingzhou.api.action.*;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
-import qingzhou.api.action.Monitor;
-import qingzhou.api.action.Page;
-import qingzhou.api.action.Show;
 import qingzhou.app.zookeeper.ZookeeperApp;
 
 @Model(code = "connections", order = 3, icon = "icon icon-minus",
@@ -138,7 +133,9 @@ public class Connections extends AbstractZkCommandService implements Monitor, Pa
         return null;
     }
 
-    /** 解析 admin server 返回的 connections 列表 */
+    /**
+     * 解析 admin server 返回的 connections 列表
+     */
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> listConnections() throws Exception {
         Map<String, Object> response = sendHttp();

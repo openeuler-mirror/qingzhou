@@ -1,21 +1,20 @@
 package qingzhou.app.redis.service;
 
-import qingzhou.api.*;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+import qingzhou.api.InputType;
+import qingzhou.api.Request;
 import qingzhou.api.action.Page;
 import qingzhou.api.action.Show;
-import qingzhou.api.annotations.Model;
-import qingzhou.api.annotations.ModelAction;
-import qingzhou.api.annotations.ModelField;
+import qingzhou.api.annotations.*;
 import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.RedisModelBase;
 import qingzhou.app.redis.diagnosis.DiagnosticEngine;
 import qingzhou.app.redis.store.model.DiagnosisReport;
 import qingzhou.app.redis.util.RedisUtil;
-
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.util.*;
 
 @Model(code = "problemDiagnosis", icon = "FirstAidKit", menu = "redis-ops", order = 3,
         name = {"诊断分析", "en:Diagnostic Analysis"},

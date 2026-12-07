@@ -1,12 +1,12 @@
 package qingzhou.app.redis.diagnosis;
 
+import java.util.*;
+
 import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.store.DiagnosisStore;
 import qingzhou.app.redis.store.MetricsStore;
 import qingzhou.app.redis.store.model.DiagnosisReport;
 import qingzhou.app.redis.util.RedisUtil;
-
-import java.util.*;
 
 public class DiagnosticEngine implements Runnable {
 

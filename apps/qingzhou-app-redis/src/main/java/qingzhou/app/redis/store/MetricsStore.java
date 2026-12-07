@@ -1,11 +1,11 @@
 package qingzhou.app.redis.store;
 
-import qingzhou.api.AppContext;
-import qingzhou.app.redis.store.model.MetricPoint;
-
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
+
+import qingzhou.api.AppContext;
+import qingzhou.app.redis.store.model.MetricPoint;
 
 public class MetricsStore {
 

@@ -1,16 +1,15 @@
 package qingzhou.app.redis.service;
 
-import qingzhou.api.*;
+import java.text.SimpleDateFormat;
+import java.util.*;
+
+import qingzhou.api.ChartType;
+import qingzhou.api.FieldType;
 import qingzhou.api.action.Monitor;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 import qingzhou.app.redis.RedisModelBase;
 import qingzhou.app.redis.util.HostInfoUtil;
-
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 @Model(code = "hostEnvironment", icon = "Platform", menu = "redis-ops", order = 1,
         name = {"宿主环境", "en:Host Environment"},

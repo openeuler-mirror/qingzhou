@@ -8,7 +8,9 @@ import qingzhou.api.action.Monitor;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 
-/** JVM 详细指标：运行时、内存、线程、类加载、GC 与操作系统。 */
+/**
+ * JVM 详细指标：运行时、内存、线程、类加载、GC 与操作系统。
+ */
 @Model(code = "jvm", menu = "jvm", order = 1, icon = "Cpu",
         name = {"JVM 监控", "en:JVM Monitor"},
         info = {"目标进程的 JVM / 内存 / 线程 / GC / 系统指标", "en:JVM, memory, thread, GC and OS metrics"})

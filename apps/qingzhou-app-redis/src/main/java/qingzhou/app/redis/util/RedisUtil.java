@@ -1,14 +1,14 @@
 package qingzhou.app.redis.util;
 
+import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 import redis.clients.jedis.*;
 import redis.clients.jedis.exceptions.JedisException;
 import redis.clients.jedis.params.ScanParams;
 import redis.clients.jedis.resps.ScanResult;
-
-import java.util.*;
-import java.util.function.Consumer;
-import java.util.function.Function;
 
 public class RedisUtil {
 
@@ -180,8 +180,6 @@ public class RedisUtil {
     }
 
 
-
-
     private GenericObjectPoolConfig<Connection> createClusterPoolConfig() {
         GenericObjectPoolConfig<Connection> poolConfig = new GenericObjectPoolConfig<>();
         poolConfig.setMaxTotal(50);
@@ -205,8 +203,6 @@ public class RedisUtil {
     }
 
 
-
-
     public long latencyPing() {
         long start = System.currentTimeMillis();
         try {
@@ -221,13 +217,9 @@ public class RedisUtil {
     }
 
 
-
-
     public Map<String, String> infoSection(String section) {
         return executeAny(jedis -> parseInfo(section, jedis.info(section)));
     }
-
-
 
 
     public String configGetValue(String key) {
@@ -240,8 +232,6 @@ public class RedisUtil {
             return null;
         }
     }
-
-
 
 
     public Map<String, String> nodeHealth() {
@@ -278,8 +268,6 @@ public class RedisUtil {
         }
         return result;
     }
-
-
 
 
     public List<Map.Entry<String, Long>> findBigKeys(int sampleSize) {
@@ -332,8 +320,6 @@ public class RedisUtil {
     }
 
 
-
-
     public boolean isVersionAtLeast(String minVersion) {
         String current = getRedisVersion();
         if ("unknown".equals(current)) return true;
@@ -380,9 +366,6 @@ public class RedisUtil {
     }
 
 
-
-
-
     public <T> T execute(Function<Jedis, T> function) {
         try (Jedis jedis = getJedis()) {
             return function.apply(jedis);
@@ -406,15 +389,11 @@ public class RedisUtil {
     }
 
 
-
-
     private Jedis getJedis() {
         if (jedisSentinelPool != null) return jedisSentinelPool.getResource();
         if (jedisPool != null) return jedisPool.getResource();
         throw new JedisException("Redis 连接池未初始化");
     }
-
-
 
 
     public <T> T executeWithCluster(Function<JedisCluster, T> function) {
@@ -425,14 +404,9 @@ public class RedisUtil {
     }
 
 
-
-
-
     public void executeOnAllClusterNodes(Consumer<Jedis> consumer) {
         executeOnClusterNodes(consumer, false);
     }
-
-
 
 
     public void executeOnAllClusterNodesIncludingReplicas(Consumer<Jedis> consumer) {
@@ -452,8 +426,6 @@ public class RedisUtil {
             }
         }
     }
-
-
 
 
     private volatile Set<String> replicaNodeIds;
@@ -494,8 +466,6 @@ public class RedisUtil {
         } catch (Exception ignored) {
         }
     }
-
-
 
 
     public <T> T executeOnFirstClusterNode(Function<Jedis, T> function) {
@@ -682,13 +652,13 @@ public class RedisUtil {
                 long total = hitVal + missVal;
                 aggregated.put("hit_rate", total > 0 ? String.format("%.2f", hitVal * 100.0 / total) : "0");
                 aggregated.put("instantaneous_ops_per_sec", statsInfo.getOrDefault("instantaneous_ops_per_sec", "0"));
-            aggregated.put("rejected_connections", statsInfo.getOrDefault("rejected_connections", "0"));
-            aggregated.put("blocked_clients", clientsInfo.getOrDefault("blocked_clients", "0"));
-            aggregated.put("pubsub_channels", clientsInfo.getOrDefault("pubsub_channels", "0"));
-            aggregated.put("expired_keys", statsInfo.getOrDefault("expired_keys", "0"));
-            aggregated.put("evicted_keys", statsInfo.getOrDefault("evicted_keys", "0"));
-            aggregated.put("keyspace_hits", String.valueOf(hitVal));
-            aggregated.put("keyspace_misses", String.valueOf(missVal));
+                aggregated.put("rejected_connections", statsInfo.getOrDefault("rejected_connections", "0"));
+                aggregated.put("blocked_clients", clientsInfo.getOrDefault("blocked_clients", "0"));
+                aggregated.put("pubsub_channels", clientsInfo.getOrDefault("pubsub_channels", "0"));
+                aggregated.put("expired_keys", statsInfo.getOrDefault("expired_keys", "0"));
+                aggregated.put("evicted_keys", statsInfo.getOrDefault("evicted_keys", "0"));
+                aggregated.put("keyspace_hits", String.valueOf(hitVal));
+                aggregated.put("keyspace_misses", String.valueOf(missVal));
                 return aggregated;
             });
         }

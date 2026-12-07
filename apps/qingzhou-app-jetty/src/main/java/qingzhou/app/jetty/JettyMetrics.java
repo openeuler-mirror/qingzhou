@@ -5,11 +5,7 @@ import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.util.Date;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
-
+import java.util.*;
 import javax.management.MBeanServerConnection;
 import javax.management.ObjectName;
 import javax.management.openmbean.CompositeData;
@@ -26,7 +22,9 @@ final class JettyMetrics {
     private JettyMetrics() {
     }
 
-    /** JVM 指标：内存、CPU、线程、GC、运行时长。 */
+    /**
+     * JVM 指标：内存、CPU、线程、GC、运行时长。
+     */
     static Map<String, String> jvmStats(MBeanServerConnection server) throws Exception {
         Map<String, String> stats = new LinkedHashMap<>();
         stats.put("statsTime", DateKit.now());
@@ -64,7 +62,9 @@ final class JettyMetrics {
         return stats;
     }
 
-    /** 进程级指标：PID、启动时间、常驻内存、文件句柄与 JVM 参数。 */
+    /**
+     * 进程级指标：PID、启动时间、常驻内存、文件句柄与 JVM 参数。
+     */
     static Map<String, String> systemStats(MBeanServerConnection server, String pid) throws Exception {
         Map<String, String> stats = new LinkedHashMap<>();
         stats.put("statsTime", DateKit.now());
@@ -88,7 +88,9 @@ final class JettyMetrics {
         return stats;
     }
 
-    /** Connector 运行指标：端口是否监听、当前已建立连接数。 */
+    /**
+     * Connector 运行指标：端口是否监听、当前已建立连接数。
+     */
     static Map<String, String> connectorStats(JettyJmx.ConnectorConfig connector) {
         Map<String, String> stats = new LinkedHashMap<>();
         stats.put("statsTime", DateKit.now());

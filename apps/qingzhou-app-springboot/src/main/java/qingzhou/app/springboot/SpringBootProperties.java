@@ -3,12 +3,7 @@ package qingzhou.app.springboot;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-
+import java.util.*;
 import javax.management.MBeanServerConnection;
 import javax.management.openmbean.CompositeData;
 import javax.management.openmbean.TabularData;
@@ -16,7 +11,9 @@ import javax.management.openmbean.TabularData;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 
-/** 系统属性与环境变量：核对目标进程实际生效的配置；口令、Token 等敏感项已脱敏。 */
+/**
+ * 系统属性与环境变量：核对目标进程实际生效的配置；口令、Token 等敏感项已脱敏。
+ */
 @Model(code = "properties", menu = "diagnose", order = 3, icon = "Document",
         name = {"系统属性", "en:Properties"},
         info = {"目标进程的系统属性与环境变量（Linux 读取 /proc，敏感项已脱敏）", "en:System properties and environment, secrets masked"})
@@ -71,7 +68,9 @@ public class SpringBootProperties extends SpringBootListModel {
         return properties;
     }
 
-    /** 环境变量仅在 Linux 可通过 /proc/<pid>/environ 读取，其他平台返回空。 */
+    /**
+     * 环境变量仅在 Linux 可通过 /proc/<pid>/environ 读取，其他平台返回空。
+     */
     private static Map<String, String> environment(String pid) {
         Map<String, String> environment = new LinkedHashMap<>();
         File environ = new File("/proc/" + pid + "/environ");

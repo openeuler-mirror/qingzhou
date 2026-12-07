@@ -29,7 +29,8 @@
                             <Qingzhou-Detection-Process-Keywords>
                                 org.apache.catalina.startup.Bootstrap
                             </Qingzhou-Detection-Process-Keywords>
-                            <Qingzhou-Detection-Process-Home-Regex>-Dcatalina\.home=(?:"([^"]+)"|(\S+))</Qingzhou-Detection-Process-Home-Regex>
+                            <Qingzhou-Detection-Process-Home-Regex>-Dcatalina\.home=(?:"([^"]+)"|(\S+))
+                            </Qingzhou-Detection-Process-Home-Regex>
                         </manifestEntries>
                     </archive>
                 </configuration>

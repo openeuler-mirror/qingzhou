@@ -6,15 +6,8 @@ import java.util.Map;
 
 import qingzhou.api.InputType;
 import qingzhou.api.Request;
-import qingzhou.api.annotations.Model;
-import qingzhou.api.annotations.ModelAction;
-import qingzhou.api.annotations.ModelField;
-import qingzhou.api.action.Add;
-import qingzhou.api.action.Delete;
-import qingzhou.api.action.Download;
-import qingzhou.api.action.Page;
-import qingzhou.api.action.Show;
-import qingzhou.api.action.Update;
+import qingzhou.api.action.*;
+import qingzhou.api.annotations.*;
 
 /**
  * 订单管理：演示复杂表单（单选/多选/级联/日期等），主键为业务单号 {@code orderNo}。
@@ -66,7 +59,9 @@ public class Order extends AbstractCrudModel implements Page, Show, Add, Update,
         return id;
     }
 
-    /** 自定义 Action 示例：仅回显一段文本。 */
+    /**
+     * 自定义 Action 示例：仅回显一段文本。
+     */
     @ModelAction
     public void abc(Request request) {
         request.getResponse().data("我来自 ModelAction.。");

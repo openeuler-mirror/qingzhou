@@ -6,7 +6,9 @@ import java.util.Map;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 
-/** 内存池明细：按堆 / 非堆分区展示用量与历史峰值，定位内存泄漏时先看这里。 */
+/**
+ * 内存池明细：按堆 / 非堆分区展示用量与历史峰值，定位内存泄漏时先看这里。
+ */
 @Model(code = "memoryPool", menu = "jvm", order = 2, icon = "Coin",
         name = {"内存池", "en:Memory Pools"},
         info = {"目标 JVM 各内存分区用量、峰值与 GC 后残留", "en:Usage, peak and post-GC usage per memory pool"})

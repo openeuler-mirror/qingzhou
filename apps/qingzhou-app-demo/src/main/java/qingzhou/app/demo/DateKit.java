@@ -1,7 +1,7 @@
 package qingzhou.app.demo;
 
-import java.time.LocalDateTime;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 /**
@@ -17,12 +17,16 @@ final class DateKit {
     private DateKit() {
     }
 
-    /** 标准展示时间：{@code yyyy-MM-dd HH:mm:ss}。 */
+    /**
+     * 标准展示时间：{@code yyyy-MM-dd HH:mm:ss}。
+     */
     static String now() {
         return LocalDateTime.now().format(FMT);
     }
 
-    /** 纯数字日期：{@code yyyyMMdd}，用于拼装订单号等业务主键。 */
+    /**
+     * 纯数字日期：{@code yyyyMMdd}，用于拼装订单号等业务主键。
+     */
     static String dateNum() {
         return LocalDate.now().format(NUM);
     }

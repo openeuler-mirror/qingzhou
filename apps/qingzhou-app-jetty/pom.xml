@@ -29,7 +29,8 @@
                             <Qingzhou-Detection-Process-Keywords>
                                 org.eclipse.jetty.start.Main,start.jar
                             </Qingzhou-Detection-Process-Keywords>
-                            <Qingzhou-Detection-Process-Home-Regex>-Djetty\.home=(\S+)</Qingzhou-Detection-Process-Home-Regex>
+                            <Qingzhou-Detection-Process-Home-Regex>-Djetty\.home=(\S+)
+                            </Qingzhou-Detection-Process-Home-Regex>
                         </manifestEntries>
                     </archive>
                 </configuration>
