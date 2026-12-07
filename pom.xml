@@ -16,6 +16,7 @@
         <module>qingzhou</module>
         <module>AI</module>
         <module>common</module>
+        <module>tools</module>
     </modules>
 
     <properties>

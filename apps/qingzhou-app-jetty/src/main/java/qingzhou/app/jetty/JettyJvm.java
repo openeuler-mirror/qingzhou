@@ -38,6 +38,6 @@ public class JettyJvm extends JettyModelBase implements Monitor {
 
     @Override
     public Map<String, String> monitor(String id) throws Exception {
-        return JettyProcess.read(getJettyBaseDir(), (server, pid) -> JettyMetrics.jvmStats(server));
+        return read((server, pid) -> JettyMetrics.jvmStats(server));
     }
 }

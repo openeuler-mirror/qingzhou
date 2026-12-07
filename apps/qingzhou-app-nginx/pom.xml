@@ -31,8 +31,8 @@
                                 user.home,/usr,/usr/local,/opt,/opt/homebrew/opt,/opt/homebrew,/usr/share,/etc,C:\nginx,C:\Program
                                 Files\nginx,C:\Program Files (x86)\nginx,C:\ProgramData\nginx
                             </Qingzhou-Detection-Scan-Roots>
-                            <Qingzhou-Detection-Process-Names>sbin/nginx,bin/nginx,nginx.exe
-                            </Qingzhou-Detection-Process-Names>
+                            <Qingzhou-Detection-Process-Keywords>sbin/nginx,bin/nginx,nginx.exe
+                            </Qingzhou-Detection-Process-Keywords>
                             <Qingzhou-Detection-Process-Home-Regex>-p\s+(\S+)</Qingzhou-Detection-Process-Home-Regex>
                         </manifestEntries>
                     </archive>

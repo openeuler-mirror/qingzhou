@@ -13,12 +13,16 @@ import qingzhou.http.server.HttpResponse;
 import qingzhou.http.server.impl.HandlerManager;
 import qingzhou.http.server.impl.HttpMetrics;
 import qingzhou.http.server.impl.HttpRequestImpl;
+import qingzhou.logger.audit.AuditEvent;
+import qingzhou.logger.audit.AuditLogger;
 
 @Component(configurationPid = "qingzhou-http-server", configurationPolicy = ConfigurationPolicy.REQUIRE,
         service = AuthManager.class)
 public class AuthManager {
     @Reference
     private TokenService tokenService;
+    @Reference
+    private AuditLogger auditLogger;
 
     private CounterLockout lockout;
 
@@ -42,6 +46,7 @@ public class AuthManager {
         String host = httpRequest.getRemoteHost();
         if (lockout.isLocked(host)) {
             HttpMetrics.authFailure("lockout");
+            audit("lockout", host);
             return false;
         }
 
@@ -59,8 +64,13 @@ public class AuthManager {
         if (authResult.status() != AuthResult.Status.NO_CREDENTIAL) {
             HttpMetrics.authFailure("session");
             lockout.record(host);
+            audit("invalid token", host);
         }
         return false;
+    }
+
+    private void audit(String detail, String clientIp) {
+        auditLogger.record(AuditEvent.of("", "authenticate", "auth", "", "failure", clientIp, "", detail));
     }
 
     // 误锁会把同 IP 下全部正常用户挡在门外，锁定水位须可观测；指标出口在 impl 包，故须公开

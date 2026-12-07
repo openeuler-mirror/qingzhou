@@ -28,6 +28,17 @@ public class TomcatModelBase extends ModelBase {
         return resolvePath(getTomcatBaseDir(), "logs").toString();
     }
 
+    /** 引擎每拍维护的目标 PID；进程重启后按次读取即拿到新值。 */
+    protected final long pid() {
+        Long pid = getAppContext().getDetectedPid();
+        if (pid == null) throw new TomcatNotRunningException(getTomcatBaseDir());
+        return pid;
+    }
+
+    protected final <T> T read(TomcatJmx.Reader<T> reader) throws Exception {
+        return TomcatJmx.read(getTomcatBaseDir(), pid(), reader);
+    }
+
     /** 从 Context path 提取应用名称："/demo" -> "demo"，空路径 -> ROOT。 */
     static String appName(String path) {
         if (path == null || path.trim().isEmpty()) return "ROOT";

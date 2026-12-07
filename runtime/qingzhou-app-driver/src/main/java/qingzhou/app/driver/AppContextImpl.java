@@ -3,12 +3,19 @@ package qingzhou.app.driver;
 import java.io.File;
 import java.lang.reflect.Method;
 import java.nio.file.Paths;
-import java.util.*;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
-import qingzhou.api.*;
+import qingzhou.api.ActionFilter;
+import qingzhou.api.AppContext;
+import qingzhou.api.ModelBase;
+import qingzhou.api.QingzhouApp;
+import qingzhou.dto.RequestImpl;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.Model;
 import qingzhou.registry.AppStubLocal;
@@ -23,8 +30,8 @@ public class AppContextImpl implements AppContext {
 
     Map<String, String> appConfig;
     String detectedPath;
-    // PID 系统属性的完整键；getDetectedPid() 每次实时读取，使进程重启后的新 PID 无需重启应用实例即生效
     String detectedPidKey;
+    boolean isPlaceholder;
     QingzhouApp qingzhouApp;
     final Map<Model, ModelBase> modelInstances = new HashMap<>();
     final Map<String, Method> actionMethods = new HashMap<>();
@@ -43,6 +50,12 @@ public class AppContextImpl implements AppContext {
     }
 
     void start() throws Exception {
+        if (isPlaceholder) {
+            // 占位实例不加载应用类：只暴露元数据，任何动作按"未探测到"拒绝
+            appRegistration = bundleContext.registerService(AppStubLocal.class, new PlaceholderAppStub(), null);
+            return;
+        }
+
         qingzhouApp.start(this);
         modelInstances.values().forEach(ModelBase::start);
 
@@ -55,8 +68,10 @@ public class AppContextImpl implements AppContext {
         if (appRegistration != null) { // start 中途失败尚未注册时避免 NPE
             appRegistration.unregister();
         }
-        actionFilters.clear();
 
+        if (isPlaceholder) return; // 占位实例未启动应用与模块，无需停止
+
+        actionFilters.clear();
         modelInstances.values().forEach(ModelBase::stop);
         qingzhouApp.stop();
     }
@@ -73,14 +88,9 @@ public class AppContextImpl implements AppContext {
 
     @Override
     public Long getDetectedPid() {
-        if (detectedPidKey == null) return null;
-        String value = System.getProperty(detectedPidKey);
-        if (value == null || value.isEmpty()) return null;
-        try {
-            return Long.parseLong(value);
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        // 按次读取而非缓存：目标进程重启后 PID 变化、实例不重装，只有重新读属性才能拿到新值
+        String pid = bundleContext.getProperty(detectedPidKey);
+        return pid == null ? null : Long.parseLong(pid);
     }
 
     @Override
@@ -110,5 +120,23 @@ public class AppContextImpl implements AppContext {
     @Override
     public <T> T getService(Class<T> type, String name) {
         return appDriver.getService(type, name);
+    }
+
+    // 占位实例不加载应用类：对外只暴露元数据，任何动作按"未探测到"拒绝
+    private final class PlaceholderAppStub implements AppStubLocal {
+        @Override
+        public AppMeta getAppMeta() {
+            return appMeta;
+        }
+
+        @Override
+        public AppContext getAppContext() {
+            return AppContextImpl.this;
+        }
+
+        @Override
+        public void invokeApp(RequestImpl request) {
+            request.getResponse().error("App not running, can not invoke Request.");
+        }
     }
 }

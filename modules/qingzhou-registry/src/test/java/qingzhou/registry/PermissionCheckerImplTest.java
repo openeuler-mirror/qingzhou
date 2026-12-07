@@ -1,12 +1,19 @@
 package qingzhou.registry;
 
+import java.lang.reflect.Field;
+import java.util.Arrays;
+import java.util.Set;
+
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
+import qingzhou.dto.RequestImpl;
 import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.Model;
 import qingzhou.dto.meta.ModelAction;
 import qingzhou.registry.impl.PermissionCheckerImpl;
+import qingzhou.registry.web.BuiltinAppHandler;
+import qingzhou.registry.web.IconAppHandler;
 
 public class PermissionCheckerImplTest {
     private static final String[] ADMIN = {"admin"};
@@ -28,12 +35,22 @@ public class PermissionCheckerImplTest {
         return app;
     }
 
-    private boolean isAllowed(App targetApp, String targetModel, String targetAction, String[] userRoles) {
-        return new PermissionCheckerImpl().isAllowed(targetApp, targetModel, targetAction, userRoles);
+    // 处理器集合由 OSGi 注入，测试按协作方注入而非构造参数
+    @SuppressWarnings("unchecked")
+    private static PermissionCheckerImpl checker(BuiltinAppHandler... handlers) throws Exception {
+        PermissionCheckerImpl checker = new PermissionCheckerImpl();
+        Field field = PermissionCheckerImpl.class.getDeclaredField("builtinHandlers");
+        field.setAccessible(true);
+        ((Set<BuiltinAppHandler>) field.get(checker)).addAll(Arrays.asList(handlers));
+        return checker;
+    }
+
+    private boolean isAllowed(App targetApp, String targetModel, String targetAction, String[] userRoles) throws Exception {
+        return checker().isAllowed(targetApp, targetModel, targetAction, userRoles);
     }
 
     @Test
-    public void declaredRole_inheritedByModelAndAction() {
+    public void declaredRole_inheritedByModelAndAction() throws Exception {
         App app = app("admin");
 
         Assert.assertTrue(isAllowed(app, "model", "action", ADMIN)); // 继承应用级声明
@@ -42,7 +59,7 @@ public class PermissionCheckerImplTest {
     }
 
     @Test
-    public void undeclaredRoles_failClosed() {
+    public void undeclaredRoles_failClosed() throws Exception {
         App app = app(null); // 应用级也未声明
 
         Assert.assertFalse(isAllowed(app, "model", "action", ADMIN));
@@ -50,7 +67,7 @@ public class PermissionCheckerImplTest {
     }
 
     @Test
-    public void actionDeclaredRole_narrowsFurther() {
+    public void actionDeclaredRole_narrowsFurther() throws Exception {
         App app = app("admin");
         Model model = app.models.iterator().next();
         model.actions.iterator().next().roles = "viewer";
@@ -62,7 +79,7 @@ public class PermissionCheckerImplTest {
     }
 
     @Test
-    public void wildcard_allowsAnyAuthenticatedPrincipal() {
+    public void wildcard_allowsAnyAuthenticatedPrincipal() throws Exception {
         App app = app("*");
 
         Assert.assertTrue(isAllowed(app, "model", "action", VIEWER));
@@ -71,7 +88,7 @@ public class PermissionCheckerImplTest {
     }
 
     @Test
-    public void unknownModelOrAction_failClosed() {
+    public void unknownModelOrAction_failClosed() throws Exception {
         App app = app("admin");
 
         Assert.assertFalse(isAllowed(app, "no-such-model", "action", ADMIN));
@@ -80,10 +97,29 @@ public class PermissionCheckerImplTest {
     }
 
     @Test
-    public void systemModel_allowedWhenAppRolesPass() {
+    public void builtinRequest_allowedOnlyWhenHandlerRegistered() throws Exception {
         App app = app("admin");
+        String model = IconAppHandler.BUILTIN_MODEL_CODE;
+        String icon = IconAppHandler.BUILTIN_ACTION_CODE_ICON;
+        PermissionCheckerImpl withIcon = checker(new BuiltinAppHandler() {
+            @Override
+            public String modelCode() {
+                return IconAppHandler.BUILTIN_MODEL_CODE;
+            }
 
-        Assert.assertTrue(isAllowed(app, "-", "action", ADMIN));
-        Assert.assertFalse(isAllowed(app, "-", "action", VIEWER)); // 应用级未过，系统模型同样拒绝
+            @Override
+            public String actionCode() {
+                return IconAppHandler.BUILTIN_ACTION_CODE_ICON;
+            }
+
+            @Override
+            public void handle(AppStub app, RequestImpl request) {
+            }
+        });
+
+        Assert.assertFalse(checker().isAllowed(app, model, icon, ADMIN)); // 未注册处理器即拒绝
+        Assert.assertTrue(withIcon.isAllowed(app, model, icon, ADMIN));
+        Assert.assertFalse(withIcon.isAllowed(app, model, icon, VIEWER)); // 应用级角色未过
+        Assert.assertFalse(withIcon.isAllowed(app, model, "action", ADMIN)); // 未注册的动作不放行
     }
 }

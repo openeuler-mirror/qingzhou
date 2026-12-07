@@ -3,17 +3,9 @@ package qingzhou.ai.impl;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.component.annotations.ReferenceCardinality;
-import org.osgi.service.component.annotations.ReferencePolicy;
-import qingzhou.ai.SkillCatalog;
-import qingzhou.ai.SkillService;
-import qingzhou.ai.ToolParameterParser;
-import qingzhou.ai.ToolService;
-import qingzhou.llm.Parameter;
-import qingzhou.llm.Skill;
-import qingzhou.llm.Tool;
+import org.osgi.service.component.annotations.*;
+import qingzhou.ai.*;
+import qingzhou.llm.*;
 import qingzhou.logger.Logger;
 
 /**

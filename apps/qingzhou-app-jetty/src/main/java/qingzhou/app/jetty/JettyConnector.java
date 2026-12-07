@@ -40,9 +40,8 @@ public class JettyConnector extends JettyListModel implements Page, Show {
 
     @Override
     protected List<Map<String, String>> loadData() throws Exception {
-        String home = getJettyBaseDir();
         List<Map<String, String>> rows = new ArrayList<>();
-        for (JettyJmx.ConnectorConfig connector : JettyProcess.read(home, (server, pid) -> JettyJmx.connectors(server))) {
+        for (JettyJmx.ConnectorConfig connector : read((server, pid) -> JettyJmx.connectors(server))) {
             Map<String, String> row = new LinkedHashMap<>();
             row.put("id", connector.port);
             row.put("port", connector.port);
@@ -72,8 +71,7 @@ public class JettyConnector extends JettyListModel implements Page, Show {
             name = {"监视", "en:Monitor"}, info = {"查看该通道的端口监听与连接指标。", "en:View listening and connection metrics of this connector."})
     public void monitor(Request request) throws Exception {
         String port = monitorId(request);
-        String home = getJettyBaseDir();
-        Map<String, String> stats = JettyProcess.read(home, (server, pid) -> {
+        Map<String, String> stats = read((server, pid) -> {
             for (JettyJmx.ConnectorConfig connector : JettyJmx.connectors(server)) {
                 if (port.equals(connector.port)) {
                     return JettyMetrics.connectorStats(connector);

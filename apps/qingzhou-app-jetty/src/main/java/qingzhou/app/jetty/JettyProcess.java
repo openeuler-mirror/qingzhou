@@ -1,9 +1,10 @@
 package qingzhou.app.jetty;
 
 import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.util.List;
 import java.util.Properties;
 
 import javax.management.MBeanServerConnection;
@@ -17,14 +18,12 @@ import javax.management.remote.JMXServiceURL;
  * JDK 8 的 attach API 只存在于 tools.jar 且不在启动 classpath 中，故用独立类加载器按需加载。
  */
 final class JettyProcess {
-    private static final String JETTY_MAIN = "org.eclipse.jetty.start.Main";
-    private static final String JETTY_START_JAR = "start.jar";
     private static JettyProcess shared;
 
     private final String jettyHome;
+    private final long pid;
     private final JMXConnector connector;
     private final MBeanServerConnection mBeanServer;
-    private final String pid;
 
     interface Reader<T> {
         T read(MBeanServerConnection server, String pid) throws Exception;
@@ -34,26 +33,26 @@ final class JettyProcess {
      * Jetty 重启会让缓存的 JMX 连接失效，此处丢弃旧连接并整体重试一次，避免重启后首次访问报错。
      * JettyNotRunningException(Error) 会穿透 catch(Exception)，直接上抛给拦截器。
      */
-    static <T> T read(String jettyHome, Reader<T> reader) throws Exception {
+    static <T> T read(String jettyHome, long pid, Reader<T> reader) throws Exception {
         try {
-            return readOnce(get(jettyHome), reader);
+            return readOnce(get(jettyHome, pid), reader);
         } catch (Exception e) {
             invalidate();
-            return readOnce(get(jettyHome), reader);
+            return readOnce(get(jettyHome, pid), reader);
         }
     }
 
     private static <T> T readOnce(JettyProcess process, Reader<T> reader) throws Exception {
-        return reader.read(process.mBeanServer, process.pid);
+        return reader.read(process.mBeanServer, String.valueOf(process.pid));
     }
 
-    private static synchronized JettyProcess get(String jettyHome) throws Exception {
-        if (shared != null && !shared.jettyHome.equals(jettyHome)) {
+    private static synchronized JettyProcess get(String jettyHome, long pid) throws Exception {
+        if (shared != null && (!shared.jettyHome.equals(jettyHome) || shared.pid != pid)) {
             shared.close();
             shared = null;
         }
         if (shared == null) {
-            shared = new JettyProcess(jettyHome);
+            shared = new JettyProcess(jettyHome, pid);
         }
         return shared;
     }
@@ -66,12 +65,12 @@ final class JettyProcess {
         shared = null;
     }
 
-    private JettyProcess(String jettyHome) throws Exception {
+    private JettyProcess(String jettyHome, long pid) throws Exception {
         this.jettyHome = jettyHome;
+        this.pid = pid;
         Class<?> vmClass = attachClass();
-        Object vm = attachJetty(vmClass, jettyHome);
+        Object vm = attachJetty(vmClass, pid, jettyHome);
         try {
-            pid = (String) vmClass.getMethod("id").invoke(vm);
             String address = (String) vmClass.getMethod("startLocalManagementAgent").invoke(vm);
             connector = JMXConnectorFactory.connect(new JMXServiceURL(address), null);
             mBeanServer = connector.getMBeanServerConnection();
@@ -89,44 +88,39 @@ final class JettyProcess {
     }
 
     /**
-     * 多个 Jetty 进程并存时，以 jetty.home 与探测到的安装路径匹配，避免连错实例。
-     * 部分启动方式不写 jetty.home（如直接 java -cp 启动），此时退化匹配工作目录。
+     * 按探测 PID attach，并核对 jetty.home（未设置时核对工作目录）与探测安装路径一致，防止 PID 复用后连错实例。
      */
-    private static Object attachJetty(Class<?> vmClass, String jettyHome) throws Exception {
-        List<?> descriptors = (List<?>) vmClass.getMethod("list").invoke(null);
-        for (Object descriptor : descriptors) {
-            String displayName = (String) descriptor.getClass().getMethod("displayName").invoke(descriptor);
-            if (displayName == null || !isJettyProcess(displayName)) {
-                continue;
+    private static Object attachJetty(Class<?> vmClass, long pid, String jettyHome) throws Exception {
+        Object vm;
+        try {
+            vm = vmClass.getMethod("attach", String.class).invoke(null, String.valueOf(pid));
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException
+                    || (cause != null && "com.sun.tools.attach.AttachNotSupportedException".equals(cause.getClass().getName()))) {
+                throw new JettyNotRunningException(jettyHome);
             }
-            String targetPid = (String) descriptor.getClass().getMethod("id").invoke(descriptor);
-            Object vm = null;
-            boolean matched = false;
-            try {
-                vm = vmClass.getMethod("attach", String.class).invoke(null, targetPid);
-                Properties props = (Properties) vmClass.getMethod("getSystemProperties").invoke(vm);
-                String home = props.getProperty("jetty.home");
-                matched = samePath(jettyHome, home)
-                        || (home == null && samePath(jettyHome, props.getProperty("user.dir")));
-                if (matched) {
-                    return vm;
-                }
-            } catch (Exception e) {
-                // 单个进程 attach 或读属性失败（权限不足、进程已退出）不应中断对其余候选的匹配
-            } finally {
-                if (!matched && vm != null) {
-                    try {
-                        vmClass.getMethod("detach").invoke(vm);
-                    } catch (Exception ignored) {
-                    }
+            throw new IllegalStateException("attach 目标进程失败，pid=" + pid, cause);
+        }
+        boolean keep = false;
+        try {
+            Properties props = (Properties) vmClass.getMethod("getSystemProperties").invoke(vm);
+            String home = props.getProperty("jetty.home");
+            if (!samePath(jettyHome, home)
+                    && (home != null || !samePath(jettyHome, props.getProperty("user.dir")))) {
+                throw new JettyNotRunningException(jettyHome);
+            }
+            keep = true;
+            return vm;
+        } finally {
+            if (!keep) {
+                try {
+                    vmClass.getMethod("detach").invoke(vm);
+                } catch (Exception ignored) {
+                    // 关闭失败不影响原异常上抛
                 }
             }
         }
-        throw new JettyNotRunningException(jettyHome);
-    }
-
-    private static boolean isJettyProcess(String displayName) {
-        return displayName.contains(JETTY_START_JAR) || displayName.contains(JETTY_MAIN);
     }
 
     private static boolean samePath(String left, String right) {

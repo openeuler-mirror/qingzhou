@@ -1,20 +1,11 @@
 package qingzhou.ai.chat.impl;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Properties;
+import java.util.*;
 
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.*;
 import qingzhou.ai.Constants;
 import qingzhou.ai.SkillCatalog;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.llm.Skill;
 import qingzhou.logger.Logger;
@@ -46,8 +37,8 @@ public class ChatConfig implements HttpHandler {
         data.put("attachments", attachments);
 
         // 只取 name/description：tools() 对 MCP 会真的向服务器拉清单，列表接口不能触发
-        List<Object> skills = new ArrayList<>();
-        List<Object> mcp = new ArrayList<>();
+        List<Object> skillList = new ArrayList<>();
+        List<Object> mcpList = new ArrayList<>();
         boolean catalogError = false;
         try {
             for (Map.Entry<Skill, Properties> entry : skillCatalog.skills().entrySet()) {
@@ -55,21 +46,20 @@ public class ChatConfig implements HttpHandler {
                 Map<String, Object> item = new HashMap<>();
                 item.put("name", skill.name());
                 item.put("description", skill.description());
-                if (entry.getValue().containsKey(Constants.SKILL_MCP)) {
-                    mcp.add(item);
+                if (Boolean.parseBoolean(entry.getValue().getProperty(Constants.IS_MCP_SKILL))) {
+                    mcpList.add(item);
                 } else {
-                    skills.add(item);
+                    skillList.add(item);
                 }
             }
-        } catch (Throwable t) {
-            // 目录失败只降级：不能影响附件限额与聊天可用性
+        } catch (Throwable t) { // 目录失败只降级：不能影响附件限额与聊天可用性
             logger.warn("failed to build skill list: " + t.getMessage());
-            skills.clear();
-            mcp.clear();
+            mcpList.clear();
+            skillList.clear();
             catalogError = true;
         }
-        data.put("skills", skills);
-        data.put("mcp", mcp);
+        data.put("skills", skillList);
+        data.put("mcp", mcpList);
         data.put("catalogError", catalogError);
 
         httpResponse.contentTypeJsonUtf8().send(json.toJson(data));

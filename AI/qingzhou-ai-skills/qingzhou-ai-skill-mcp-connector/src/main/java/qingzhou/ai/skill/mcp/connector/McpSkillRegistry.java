@@ -2,10 +2,7 @@ package qingzhou.ai.skill.mcp.connector;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.ArrayList;
-import java.util.Hashtable;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 import org.osgi.framework.BundleContext;
@@ -53,7 +50,7 @@ public class McpSkillRegistry {
             Hashtable<String, Object> properties = new Hashtable<>();
             properties.put(SkillService.SKILL_NAME, server.id);
             properties.put(SkillService.SKILL_DESCRIPTION, description(server));
-            properties.put(Constants.SKILL_MCP, Boolean.TRUE);
+            properties.put(Constants.IS_MCP_SKILL, Boolean.TRUE);
             registrations.add(bundleContext.registerService(SkillService.class, skill, properties));
             skills.add(skill);
         }

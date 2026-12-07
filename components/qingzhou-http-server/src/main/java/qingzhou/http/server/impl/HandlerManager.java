@@ -98,7 +98,7 @@ public class HandlerManager {
 
         // 免认证路径对外可直接访问，来源 bundle 须留痕以便审计
         String source = reference != null ? reference.getBundle().getSymbolicName() : component;
-        pendingLogs.info(logger, "registered: [" + path + "] by [" + source + "]"
+        pendingLogs.debug(logger, "registered: [" + path + "] by [" + source + "]"
                 + (methods.isEmpty() ? "" : " methods=" + methods) + (isNoAuth ? " (no auth)" : "")
                 + (allowOpaqueOrigin ? " (opaque-origin allowed)" : ""));
     }
@@ -148,7 +148,7 @@ public class HandlerManager {
         if (removedPaths.isEmpty()) return;
 
         // OSGi 契约适配：unbind 在组件停用期同样触发，此时字段注入的 logger 可能已被置空
-        if (logger != null) logger.info("unregistered: " + removedPaths);
+        pendingLogs.debug(logger, "unregistered: " + removedPaths);
     }
 
     /**

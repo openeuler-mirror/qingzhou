@@ -277,7 +277,67 @@ public class JsonImplTest {
                 Arrays.asList("fileFrom", "fromServer", "fromUpload"));
     }
 
+    @Test
+    public void toJsonNonDefault_nonMetaField_isPassedThroughUnchanged() throws Exception {
+        Json json = createJsonImpl();
+        UnknownFieldBean bean = new UnknownFieldBean();
+        bean.when = new Date(1234567890L);
+        bean.tags = new String[]{"a"};
+
+        String sparse = json.toJsonNonDefault(bean);
+
+        // 非元数据模型不得被当作默认值基准反射：Date 反射后字段全为 transient，会丢成空对象
+        Assert.assertTrue(sparse.contains("\"when\":1234567890"));
+        Assert.assertTrue(sparse.contains("\"tags\":[\"a\"]"));
+        Assert.assertFalse(sparse.contains("\"icon\""));
+        Assert.assertEquals(json.fromJson(sparse, UnknownFieldBean.class).when, bean.when);
+    }
+
+    @Test
+    public void toJsonNonDefault_nestedBean_isPrunedRecursively() throws Exception {
+        Json json = createJsonImpl();
+        HolderBean holder = new HolderBean();
+        holder.id = 1;
+        holder.nested = new NestedDefaultBean();
+        holder.nested.value = "set";
+
+        String sparse = json.toJsonNonDefault(holder);
+
+        // 嵌套 Bean 同样按初值精简：判定只看序列化形态，与类型所在包无关
+        Assert.assertTrue(sparse.contains("\"nested\":{\"value\":\"set\"}"));
+    }
+
+    @Test
+    public void toJsonNonDefault_rootList_keepsArrayShapeAndPrunesElements() throws Exception {
+        Json json = createJsonImpl();
+        NestedDefaultBean first = new NestedDefaultBean();
+        first.value = "a";
+        NestedDefaultBean second = new NestedDefaultBean();
+        second.value = "b";
+
+        String sparse = json.toJsonNonDefault(Arrays.asList(first, second));
+
+        // 根类型不是属性包时须按容器输出：否则会被当作 Bean 反射出 {"size":2} 并丢掉全部元素
+        Assert.assertEquals(sparse, "[{\"value\":\"a\"},{\"value\":\"b\"}]");
+    }
+
     // ==================== 内部测试Bean类 ====================
+
+    public static class HolderBean {
+        public int id;
+        public NestedDefaultBean nested;
+    }
+
+    public static class NestedDefaultBean {
+        public String label = "";
+        public String value;
+    }
+
+    public static class UnknownFieldBean {
+        public Date when;
+        public String[] tags;
+        public String icon = "";
+    }
 
     public static class EmptyBean {
     }

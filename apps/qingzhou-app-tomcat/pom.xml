@@ -26,10 +26,10 @@
                             <Qingzhou-Detection-Scan-Roots>
                                 user.home,/usr/local,/opt,/opt/homebrew/opt,/Users/fuderong/Desktop/apache-tomcat-9.0.113
                             </Qingzhou-Detection-Scan-Roots>
-                            <Qingzhou-Detection-Process-Names>
+                            <Qingzhou-Detection-Process-Keywords>
                                 org.apache.catalina.startup.Bootstrap
-                            </Qingzhou-Detection-Process-Names>
-                            <Qingzhou-Detection-Process-Home-Regex>-Dcatalina\.home=(\S+)</Qingzhou-Detection-Process-Home-Regex>
+                            </Qingzhou-Detection-Process-Keywords>
+                            <Qingzhou-Detection-Process-Home-Regex>-Dcatalina\.home=(?:"([^"]+)"|(\S+))</Qingzhou-Detection-Process-Home-Regex>
                         </manifestEntries>
                     </archive>
                 </configuration>

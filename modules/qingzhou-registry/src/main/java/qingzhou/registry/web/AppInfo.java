@@ -10,10 +10,10 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.ModelAction;
-import qingzhou.registry.I18nService;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.json.Json;
 import qingzhou.registry.AppStub;
+import qingzhou.registry.I18nService;
 import qingzhou.registry.Registry;
 
 @Component(property = HttpHandler.HANDLE_PATH + "=/app/info",
@@ -46,7 +46,7 @@ public class AppInfo extends AbstractMetaHandler {
         Map<String, Object> appMetaInfo = new HashMap<>();
         appMetaInfo.put(WebParameters.INSTANCE_ID, instanceId);
         appMetaInfo.put(WebParameters.APP_CODE, app.code);
-        appMetaInfo.put("icon", app.icon);
+        appMetaInfo.put("icon", app.icon); // 只给图标名或路径，图片内容由客户端另行请求 /-/icon
         appMetaInfo.put("name", i18nService.getI18n(app.name, lang));
         appMetaInfo.put("info", i18nService.getI18n(app.info, lang));
 

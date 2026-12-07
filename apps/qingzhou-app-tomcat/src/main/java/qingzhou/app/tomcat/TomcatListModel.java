@@ -17,7 +17,7 @@ public abstract class TomcatListModel extends TomcatModelBase implements Page {
 
     /** 读 JMX，JMX 读取本身会抛受检异常，交由调用方（loadData/monitor）统一上抛。 */
     protected <T> T readJmx(TomcatJmx.Reader<T> reader) throws Exception {
-        return TomcatJmx.read(getTomcatBaseDir(), reader);
+        return read(reader);
     }
 
     @Override

@@ -30,8 +30,9 @@ import qingzhou.registry.Registry;
                 MetricProvider.PROVIDER_ID + "=registry"},
         service = {HttpHandler.class, MetricProvider.class})
 public class Register implements HttpHandler, MetricProvider {
-    // 注册报文上限：需容纳全部应用的 models/fields/actions/menus/i18ns 元数据，取 1MB 兜底解析前内存消耗
-    private static final int MAX_REGISTER_BODY = 1024 * 1024;
+    // 注册报文上限：需容纳全部应用的 models/fields/actions/menus/i18ns 元数据与图标 base64（单图标 64KB，约 87KB/应用），
+    // 取 5MB 兜底解析前内存消耗；超限直接 413，不截断报文
+    private static final int MAX_REGISTER_BODY = 5 * 1024 * 1024;
     // 实例 ID 与实例密钥都是契约级令牌（分别作注册表键/AAD 上下文、每实例密钥派生输入）：限定安全字符集与长度
     private static final int MAX_TOKEN_CHARS = 128;
     // 注册表容量兜底：持有域密钥即可注册任意多伪实例，而单实例元数据最大 1MB
@@ -252,6 +253,8 @@ public class Register implements HttpHandler, MetricProvider {
                     httpResponse.status(400);
                     return;
                 }
+
+                sanitizeIcon(appMeta);
             }
 
             // 先落表再响应：响应丢失仅让 agent 下一周期重注册（旧条目按超时淘汰）；
@@ -278,6 +281,28 @@ public class Register implements HttpHandler, MetricProvider {
         registry.addRemoteInstance(instanceInfo);
         for (AppMeta appMeta : instanceInfo.getAppMetas()) {
             logger.info(String.format("registration, instance: %s, app: %s", instanceInfo.getId(), forLog(appMeta.getApp().code)));
+        }
+    }
+
+    // 图标随报文上传、之后原样回传给客户端：解密只保证完整性，须在边界按应用侧同一上限校验。
+    // 非法 Base64 或超限都只丢弃该图标并留痕，不因此拒绝整个实例注册
+    private void sanitizeIcon(AppMeta appMeta) {
+        String iconBase64 = appMeta.getApp().iconBase64;
+        if (iconBase64 == null || iconBase64.isEmpty()) return;
+
+        String appCode = forLog(appMeta.getApp().code);
+        byte[] icon;
+        try {
+            icon = Base64.getDecoder().decode(iconBase64);
+        } catch (IllegalArgumentException e) {
+            logger.warn("app icon ignored, invalid base64: app=" + appCode);
+            appMeta.getApp().iconBase64 = null;
+            return;
+        }
+        if (icon.length > Constants.MAX_ICON_BYTES) {
+            logger.warn("app icon ignored, exceeds " + Constants.MAX_ICON_BYTES + " bytes: app=" + appCode
+                    + ", bytes=" + icon.length);
+            appMeta.getApp().iconBase64 = null;
         }
     }
 

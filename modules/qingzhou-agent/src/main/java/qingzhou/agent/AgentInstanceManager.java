@@ -91,6 +91,9 @@ public class AgentInstanceManager {
         return appMetas;
     }
 
+    // 指纹必须覆盖全部元数据，包括图标：剔除图标会让“只改图标”的应用包更新不触发重新注册，
+    // 中心一直沿用旧图标。也不要为省序列化去临时改动共享的 AppMeta——那是注册在册的对象，
+    // 并发请求（如 /icon）会读到被清空的值
     private List<String> fingerprints(List<AppMeta> appMetas) throws Exception {
         List<String> fingerprints = new ArrayList<>(appMetas.size());
         for (AppMeta appMeta : appMetas) {

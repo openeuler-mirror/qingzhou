@@ -4,6 +4,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.osgi.service.component.annotations.*;
@@ -13,12 +14,19 @@ import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
 import qingzhou.dto.meta.Model;
 import qingzhou.dto.meta.ModelField;
-import qingzhou.http.server.*;
+import qingzhou.http.server.HttpHandler;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
+import qingzhou.logger.audit.AuditEvent;
+import qingzhou.logger.audit.AuditLogger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
-import qingzhou.registry.*;
+import qingzhou.registry.AppStub;
+import qingzhou.registry.Constants;
+import qingzhou.registry.PermissionChecker;
+import qingzhou.registry.Registry;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST",
@@ -41,6 +49,11 @@ public class Invoke implements HttpHandler, MetricProvider {
     private Logger logger;
     @Reference
     private PermissionChecker permissionChecker;
+    @Reference
+    private AuditLogger auditLogger;
+    // 系统内置请求的处理能力由各实现自注册：新增同类请求无需改动本类
+    @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
+    private final Set<BuiltinAppHandler> builtinHandlers = ConcurrentHashMap.newKeySet();
 
     private File uploadBase;
     // 拒绝与清理口径：上传残留只在惰性清理时下降，积压速率必须可见
@@ -91,6 +104,12 @@ public class Invoke implements HttpHandler, MetricProvider {
         Prepared prepared = prepare(httpRequest, httpResponse);
         if (prepared == null) return;
 
+        if (handleBuiltin(prepared.app, prepared.request)) { // 系统内置请求不进应用侧分发，也不写模型审计
+            sendResponse(prepared.request, httpResponse);
+            return;
+        }
+
+        boolean audited = isAuditable(prepared.request);
         try {
             if (!parseBodyParameters(httpRequest, prepared.request)) {
                 httpResponse.status(400); // 参数规模超限：明确拒绝，不让参数表把内存撑爆
@@ -98,12 +117,46 @@ public class Invoke implements HttpHandler, MetricProvider {
             }
             prepared.app.invokeApp(prepared.request);
         } catch (Throwable e) {
+            if (audited) audit(prepared.request, "failure", "error=" + e.getClass().getSimpleName(), httpRequest);
             logger.error("http invoke failed", e);
             httpResponse.status(500);
             return;
         }
 
+        if (audited) audit(prepared.request, "success",
+                "instance=" + prepared.request.getInstance() + ", app=" + prepared.request.getApp(), httpRequest);
         sendResponse(prepared.request, httpResponse);
+    }
+
+    // 与 handleBuiltin 同一匹配规则：拒绝分支据此跳过模型审计
+    private boolean isBuiltinRequest(RequestImpl request) {
+        return BuiltinAppHandler.find(builtinHandlers, request.getModel(), request.getAction()) != null;
+    }
+
+    // 聚合与流式两条入口共用：命中内置请求即由处理器直接填响应
+    private boolean handleBuiltin(AppStub app, RequestImpl request) {
+        BuiltinAppHandler builtin = BuiltinAppHandler.find(builtinHandlers, request.getModel(), request.getAction());
+        if (builtin == null) return false;
+        builtin.handle(app, request);
+        return true;
+    }
+
+    // 只审计非只读动作：自定义动作无法判定读写，按写操作保守处理。系统内置请求在 handle 中已提前返回
+    private static boolean isAuditable(RequestImpl request) {
+        return !Constants.READ_ONLY_ACTIONS.contains(request.getAction());
+    }
+
+    private void audit(RequestImpl request, String result, String detail, HttpRequest httpRequest) {
+        String targetId = request.getModel() + (request.getId() == null ? "" : "/" + request.getId());
+        if (request.getAction().equals(Constants.ACTION_CODE_DELETE)) {
+            String ids = request.getParameter(Constants.REQUEST_PARAMETER_IDS);
+            boolean hasBatch = ids != null && !ids.isEmpty();
+            if (hasBatch) {
+                targetId = targetId + "(" + ids + ")";
+            }
+        }
+        auditLogger.record(AuditEvent.of(httpRequest.getPrincipal(), request.getAction(), "model", targetId,
+                result, httpRequest.getRemoteHost(), "", detail));
     }
 
     // 聚合与流式共用的请求准备：校验路由/应用/权限；错误分支须提前收尾，流式链路不能等到 onComplete
@@ -142,6 +195,7 @@ public class Invoke implements HttpHandler, MetricProvider {
             logger.warn("forbidden: app=" + forLog(request.getApp()) + ", model=" + forLog(request.getModel())
                     + ", action=" + forLog(request.getAction()) + ", user=" + forLog(httpRequest.getPrincipal())
                     + ", host=" + forLog(httpRequest.getRemoteHost()));
+            if (!isBuiltinRequest(request)) audit(request, "denied", "forbidden", httpRequest); // 内置请求不写模型审计
             httpResponse.status(403).send("Forbidden").finish();
             return true;
         }
@@ -351,7 +405,7 @@ public class Invoke implements HttpHandler, MetricProvider {
             try {
                 parser.feed(new byte[0], true);
                 applyParserResults(parser, request);
-                app.invokeApp(request);
+                if (!handleBuiltin(app, request)) app.invokeApp(request); // 流式入口与聚合入口共用内置请求分派
             } catch (MultipartStreamParser.MalformedException e) {
                 logger.warn("malformed multipart body: " + forLog(e.getMessage()));
                 httpResponse.status(400);

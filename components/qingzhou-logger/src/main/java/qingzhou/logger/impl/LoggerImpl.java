@@ -11,6 +11,7 @@ import org.osgi.service.component.annotations.Deactivate;
 import qingzhou.common.Configs;
 import qingzhou.logger.Logger;
 import qingzhou.logger.LoggerProvider;
+import qingzhou.logger.audit.AuditLogger;
 
 /**
  * 多命名日志器：单实例组件按 qingzhou-logger.loggers 构建日志器目录。
@@ -40,6 +41,14 @@ public class LoggerImpl implements Logger, LoggerProvider {
             throw new IllegalArgumentException("qingzhou-logger.loggers must list at least the " + DEFAULT_LOGGER);
         for (String name : names) validateName(name);
 
+        // tinylog 会把 writer 级别抬到不低于全局级别：全局高于 info 时审计的 info 事件会被静默丢弃
+        if (names.contains(AuditLogger.LOGGER_NAME)) {
+            String level = configs.getOrDefault("level", "info");
+            if (level.equalsIgnoreCase("warn") || level.equalsIgnoreCase("error") || level.equalsIgnoreCase("off")) {
+                throw new IllegalArgumentException("qingzhou-logger level must be info or lower when audit is enabled, got: " + level);
+            }
+        }
+
         TinylogBootstrap.apply(props, names);
         for (String name : names) {
             namedLoggers.put(name, new TinylogLogger(name, new LogThrottle(
@@ -68,6 +77,11 @@ public class LoggerImpl implements Logger, LoggerProvider {
     public Logger getLogger(String name) {
         Logger logger = namedLoggers.get(name);
         return logger != null ? logger : defaultLogger; // 未配置该名称时回退默认日志器
+    }
+
+    @Override
+    public boolean hasLogger(String name) {
+        return namedLoggers.containsKey(name);
     }
 
     // 契约适配：CM 属性值为 Object，框架注入项（如 component.id）不属于日志配置

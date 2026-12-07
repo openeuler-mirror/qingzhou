@@ -16,9 +16,9 @@
                 <configuration>
                     <archive>
                         <manifestEntries>
-                            <!-- 引擎据此启用自动发现；SpringBoot 为进程中心探测，命中 jar 后由 getDetectedPid() 提供 PID -->
+                            <!-- 引擎据此启用自动发现；Process-Jar-SpringBoot 为进程产物探测开关，命中 jar 后由 getDetectedPid() 提供 PID -->
                             <Qingzhou-Detection-Enabled>true</Qingzhou-Detection-Enabled>
-                            <Qingzhou-Detection-SpringBoot>true</Qingzhou-Detection-SpringBoot>
+                            <Qingzhou-Detection-Process-Jar-SpringBoot>true</Qingzhou-Detection-Process-Jar-SpringBoot>
                         </manifestEntries>
                     </archive>
                 </configuration>
