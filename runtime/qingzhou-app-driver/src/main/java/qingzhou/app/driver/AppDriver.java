@@ -68,6 +68,11 @@ public class AppDriver implements BundleActivator {
 
         // 只记键不缓存值：收敛器每拍刷新 PID，应用运行期按次读取才能拿到进程重启后的新值
         appContext.detectedPidKey = "Qingzhou-Detected-Pid." + instanceName;
+        // 是否启用探测取自应用清单，与引擎决定"走探测流程还是直接启动"用的是同一项（见 QingzhouMain.startBundles）
+        appMeta.getApp().detectionEnabled = isDetectionEnabled(context);
+        // 应用的初始状态：与探测路径同属启动期补齐的字段。探测型应用的状态之后还会变化，
+        // 由应用列表接口和实例注册在输出前现取刷新
+        appMeta.getApp().state = App.detectState(appMeta.getApp(), appContext.getDetectedPid());
 
         // 占位实例由收敛器在未探测到目标时启动：只注册元数据，不加载应用类、不执行应用与模块生命周期
         appContext.isPlaceholder = Boolean.parseBoolean(
@@ -83,10 +88,15 @@ public class AppDriver implements BundleActivator {
     @Override
     public void stop(BundleContext context) {
         appContext.stop();
-
         serviceReferences.forEach(context::ungetService);
         serviceReferences.clear();
         serviceObjects.clear(); // 缓存的服务包装实例随 bundle 停止失效，重复 start 须重新获取
+    }
+
+    // 与引擎共用的跨模块契约：清单项的键名与"未声明即未启用"的默认值见 qingzhou.engine.detection.DetectionAttributes
+    private static boolean isDetectionEnabled(BundleContext context) {
+        String value = context.getBundle().getHeaders().get("Qingzhou-Detection-Enabled");
+        return value != null && Boolean.parseBoolean(value.trim());
     }
 
     <T> T getService(Class<T> serviceType, String name) {
