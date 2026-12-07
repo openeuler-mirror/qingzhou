@@ -16,19 +16,36 @@ public class App extends Base {
     // 引擎自动探测到的运行时路径，仅探测型应用有值；同一应用多实例据此区分各自的运行时目录
     public String detectedPath;
 
-    // 探测型应用的状态，由后端判定后随应用列表给前端展示；内置型应用不设置（默认值 null，不随注册报文下发）。
-    // 状态只反映探测结果：只把结论给前端，不对外暴露进程号等探测细节
+    // 应用是否启用了探测，由 AppDriver 启动时按应用清单写入。只在本进程内参与状态判定，
+    // transient 保证它不随注册报文和接口下发（JsonImpl 序列化时跳过）
+    public transient boolean detectionEnabled;
+
+    // 应用的状态，由后端判定后随应用列表给前端展示：探测型应用为未发现、未运行、运行中，
+    // 非探测型应用随平台一起运行，固定为运行中。
+    // 状态只反映结论：不对外暴露进程号等探测细节
     public String state;
 
     /** 未发现：没有探测到安装目录 */
     public static final String STATE_NOT_FOUND = "notFound";
-    /** 运行中：探测到安装目录，且探测到对应进程 */
+    /** 运行中：探测到安装目录，且探测到对应进程；非探测型应用固定为此状态 */
     public static final String STATE_RUNNING = "running";
     /** 未运行：探测到安装目录，但没有探测到对应进程（不代表进程一定没有运行） */
     public static final String STATE_NOT_RUNNING = "notRunning";
 
     /**
-     * 探测型应用的状态，判定规则只在这里定义。
+     * 应用的状态，判定规则只在这里定义：非探测型应用固定为运行中，探测型应用按探测结果判定。
+     *
+     * @param app 已由 AppDriver 写入 detectionEnabled 和 detectedPath 的应用
+     * @param pid  探测到的进程号，没有则为 null
+     * @return 未发现、未运行、运行中三者之一
+     */
+    public static String detectState(App app, Long pid) {
+        if (!app.detectionEnabled) return STATE_RUNNING;
+        return detectState(app.detectedPath, pid);
+    }
+
+    /**
+     * 探测型应用的状态，按探测结果判定。
      *
      * @param detectedPath 探测到的安装目录，没有则为 null
      * @param pid          探测到的进程号，没有则为 null
