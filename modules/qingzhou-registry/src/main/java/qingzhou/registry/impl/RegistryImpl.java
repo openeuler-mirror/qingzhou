@@ -14,7 +14,6 @@ import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.client.HttpClient;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
-import qingzhou.logger.util.PendingLogs;
 import qingzhou.registry.*;
 import qingzhou.registry.web.Invoke;
 
@@ -33,8 +32,6 @@ public class RegistryImpl implements Registry {
     @Reference
     AgentDomainService agentDomainService;
 
-    private final PendingLogs pendingLogs = new PendingLogs();
-
     Path uploadBase;
     private String qzVersion;
     private InstanceInfo localInstanceInfo;
@@ -49,8 +46,6 @@ public class RegistryImpl implements Registry {
     public void start(Map<String, String> config) {
         qzVersion = config.get("qingzhou.version"); // 缓存，防止系统参数被应用覆盖
         uploadBase = Paths.get(config.get("qingzhou.instance"), "temp", Invoke.UPLOAD_TEMP_NAME);
-
-        pendingLogs.replay(logger);
     }
 
     @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
@@ -63,8 +58,6 @@ public class RegistryImpl implements Registry {
         AppMeta appMeta = appStub.getAppMeta();
         String appCode = appMeta.getApp().code;
         localApps.put(appCode, appStub);
-
-        pendingLogs.info(logger, String.format("app registered: %s", appCode));
     }
 
     /**
@@ -87,8 +80,6 @@ public class RegistryImpl implements Registry {
         String appCode = appMeta.getApp().code;
         // 两参 remove：动态重绑时同 code 的新服务可能已覆盖，仅当仍是本服务时才移除
         localApps.remove(appCode, appStub);
-
-        logger.info(String.format("app unregistered: %s", appCode));
     }
 
     @Override

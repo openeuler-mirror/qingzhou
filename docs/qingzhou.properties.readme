@@ -131,10 +131,10 @@ qingzhou-ai-chat.heartbeat_interval_seconds=SSE 心跳间隔，连续静默超�
 qingzhou-ai-chat.first_content_timeout_seconds=首字超时秒数，超时即终止本次请求，默认 600
 qingzhou-ai-chat.stream_timeout_seconds=会话总时长硬上限，超时即结束响应，须大于首字超时，默认 1800
 
-# ai-mcp
-qingzhou-ai-mcp.worker_threads=MCP 工具执行线程数，范围 1~64，默认 16
-qingzhou-ai-mcp.worker_queue=MCP 工具执行等待队列容量，范围 1~10000，默认 100，池满返回 503
-qingzhou-ai-mcp.queue_timeout_seconds=MCP 任务在队列中的最长等待时间，单位秒，范围 1~600，默认 60，超时不再执行
+# ai-mcp-server
+qingzhou-ai-mcp-server.worker_threads=MCP 工具执行线程数，范围 1~64，默认 16
+qingzhou-ai-mcp-server.worker_queue=MCP 工具执行等待队列容量，范围 1~10000，默认 100，池满返回 503
+qingzhou-ai-mcp-server.queue_timeout_seconds=MCP 任务在队列中的最长等待时间，单位秒，范围 1~600，默认 60，超时不再执行
 
 # store
 qingzhou-store.store=KV 存储后端，仅支持 file（文件存储）与 memory（内存存储），其他值在激活期报错，默认 memory

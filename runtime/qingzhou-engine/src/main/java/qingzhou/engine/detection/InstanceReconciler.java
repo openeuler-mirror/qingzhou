@@ -3,13 +3,9 @@ package qingzhou.engine.detection;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 
-import org.osgi.framework.Bundle;
-import org.osgi.framework.BundleContext;
-import org.osgi.framework.BundleException;
+import org.osgi.framework.*;
 import qingzhou.engine.detection.impl.InstallDirDetector;
 import qingzhou.engine.detection.impl.SpringBootDetector;
 
@@ -36,7 +32,6 @@ public class InstanceReconciler {
     // 序号只作为本进程内的 bundle 身份：同路径跨拍复用同一序号，路径消失即回收该序号，
     // 重启后重新探测、重新取号即可（实例隔离靠不同 bundle 的类加载器，与重启前后序号是否一致无关）
     private final Map<String, Integer> running = new HashMap<>();
-    private boolean isAbsenceLogged;
     private boolean isPlaceholderRunning;
 
     public InstanceReconciler(Bundle bundle, BundleContext bundleContext) {
@@ -72,8 +67,6 @@ public class InstanceReconciler {
                     }
                 }
             }
-
-            logAbsence(detected.isEmpty());
 
             // 真实实例出现时先停占位：单实例要复用 0 号身份，且不能让占位与真实实例同时注册
             if (!detected.isEmpty() && isPlaceholderRunning && !stopPlaceholder()) return;
@@ -159,22 +152,7 @@ public class InstanceReconciler {
             return false;
         }
     }
-
-    // 只在"未探测到 → 探测到"的状态切换处记一条，避免按探测周期重复刷屏；引导期日志体系未就绪，直写 stdout
-    private void logAbsence(boolean isDetectedEmpty) {
-        if (!isDetectedEmpty) {
-            isAbsenceLogged = false;
-            return;
-        }
-        if (isAbsenceLogged) return;
-        isAbsenceLogged = true;
-        logInfo(RECONCILER_NAME + ": no instance of " + symbolicName + " detected, start placeholder");
-    }
-
-    private static void logInfo(String message) {
-        System.out.println(LocalDateTime.now().format(LOG_TIME_FORMAT) + " [INFO] " + message);
-    }
-
+    
     private static void logWarn(String message) {
         System.err.println(LocalDateTime.now().format(LOG_TIME_FORMAT) + " [WARN] " + message);
     }

@@ -1,4 +1,4 @@
-package qingzhou.ai.mcp;
+package qingzhou.ai.mcp.server;
 
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;

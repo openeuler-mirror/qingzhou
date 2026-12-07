@@ -1,4 +1,4 @@
-package qingzhou.ai.mcp;
+package qingzhou.ai.mcp.server;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;

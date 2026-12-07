@@ -1,4 +1,4 @@
-package qingzhou.ai.mcp;
+package qingzhou.ai.mcp.server;
 
 // 协议级错误：上抛后由 JsonRpc 统一装配为 JSON-RPC error，结果对象不承载错误语义
 class RpcException extends Exception {
