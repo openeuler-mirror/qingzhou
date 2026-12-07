@@ -1,4 +1,4 @@
-package qingzhou.ai.mcp;
+package qingzhou.ai.mcp.server;
 
 import java.util.Collections;
 import java.util.HashMap;

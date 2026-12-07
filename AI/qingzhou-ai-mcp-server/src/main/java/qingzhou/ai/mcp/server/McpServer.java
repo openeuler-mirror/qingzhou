@@ -1,20 +1,12 @@
-package qingzhou.ai.mcp;
+package qingzhou.ai.mcp.server;
 
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.osgi.service.component.annotations.*;
-import qingzhou.ai.Constants;
-import qingzhou.ai.ToolCallInterceptionService;
-import qingzhou.ai.ToolParameterParser;
-import qingzhou.ai.ToolService;
+import qingzhou.ai.*;
 import qingzhou.common.Configs;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
@@ -24,7 +16,7 @@ import qingzhou.monitor.api.MetricProvider;
  * MCP over Streamable HTTP（POST /mcp）：OSGi 生命周期、工具注册与异步响应收尾。
  * 协议收发见 {@link JsonRpc}，方法语义见 {@link McpMethods}，执行线程见 {@link WorkerPool}。
  */
-@Component(configurationPid = "qingzhou-ai-mcp", configurationPolicy = ConfigurationPolicy.REQUIRE,
+@Component(configurationPid = "qingzhou-ai-mcp-server", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {
                 HttpHandler.HANDLE_PATH + "=/ai/mcp",
                 HttpHandler.HANDLE_PATH_ABSOLUTE + "=true",

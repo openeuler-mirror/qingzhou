@@ -43,7 +43,7 @@ public class ModelActionToolsRegistry {
     @Reference
     private AuditLogger auditLogger;
 
-    // 授权与执行由调用方在同一线程上先后触发（McpMethods、Utils 均先拦截后执行），执行侧据此取回认证主体
+    // 授权与执行由调用方在同一线程上先后触发（McpMethodInvoker、Utils 均先拦截后执行），执行侧据此取回认证主体
     private static final ThreadLocal<String> ACTOR = new ThreadLocal<>();
 
     private BundleContext bundleContext;
