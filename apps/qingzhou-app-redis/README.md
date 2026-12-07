@@ -4,7 +4,8 @@ Redis 日常运维管理控制台，支持单机（standalone）、哨兵（sent
 
 ## 配置 Redis 实例
 
-Redis 实例通过配置文件管理，不支持在界面中新增或删除。在轻舟产品包的 `instances/default/conf/qingzhou.properties` 文件中配置 Redis 实例，修改后重启轻舟实例生效。
+Redis 实例通过配置文件管理，不支持在界面中新增或删除。在轻舟产品包的 `instances/default/conf/qingzhou.properties` 文件中配置
+Redis 实例，修改后重启轻舟实例生效。
 
 配置项格式为：
 
@@ -59,19 +60,19 @@ app~qingzhou-app-redis.3.envType=production
 
 ### 配置项说明
 
-| 属性名 | 必填 | 默认值 | 说明 |
-|--------|------|--------|------|
-| `active` | 否 | `false` | 设为 `true` 时，轻舟启动后自动连接该实例 |
-| `name` | 否 | 序号 | 实例显示名称，用于界面展示和切换 |
-| `mode` | 是 | `standalone` | 连接模式：`standalone`、`sentinel`、`cluster` |
-| `host` | standalone 必填 | `127.0.0.1` | Redis 服务器地址 |
-| `port` | standalone 必填 | `6379` | Redis 服务器端口 |
-| `database` | 否 | `0` | 选择的数据库编号（集群模式下固定为 0） |
-| `password` | 否 | 空 | Redis 认证密码，留空表示无密码 |
-| `envType` | 否 | `development` | 环境类型：`development`、`test`、`production` |
-| `sentinelNodes` | sentinel 必填 | - | 哨兵节点地址列表，用 `\n` 分隔 |
-| `sentinelMaster` | sentinel 必填 | `mymaster` | 哨兵监控的 master 名称 |
-| `clusterNodes` | cluster 必填 | - | 集群节点地址列表，用 `\n` 分隔 |
+| 属性名              | 必填            | 默认值           | 说明                                     |
+|------------------|---------------|---------------|----------------------------------------|
+| `active`         | 否             | `false`       | 设为 `true` 时，轻舟启动后自动连接该实例               |
+| `name`           | 否             | 序号            | 实例显示名称，用于界面展示和切换                       |
+| `mode`           | 是             | `standalone`  | 连接模式：`standalone`、`sentinel`、`cluster` |
+| `host`           | standalone 必填 | `127.0.0.1`   | Redis 服务器地址                            |
+| `port`           | standalone 必填 | `6379`        | Redis 服务器端口                            |
+| `database`       | 否             | `0`           | 选择的数据库编号（集群模式下固定为 0）                   |
+| `password`       | 否             | 空             | Redis 认证密码，留空表示无密码                     |
+| `envType`        | 否             | `development` | 环境类型：`development`、`test`、`production` |
+| `sentinelNodes`  | sentinel 必填   | -             | 哨兵节点地址列表，用 `\n` 分隔                     |
+| `sentinelMaster` | sentinel 必填   | `mymaster`    | 哨兵监控的 master 名称                        |
+| `clusterNodes`   | cluster 必填    | -             | 集群节点地址列表，用 `\n` 分隔                     |
 
 ### 密码加密
 
@@ -93,11 +94,11 @@ app~qingzhou-app-redis.1.password=mypassword
 
 `envType` 用于控制写操作的安全级别：
 
-| 环境类型 | 说明 |
-|----------|------|
-| `development` | 开发环境，写操作无需确认 |
-| `test` | 测试环境，写操作需二次确认 |
-| `production` | 生产环境，写操作需二次确认，危险操作禁止执行 |
+| 环境类型          | 说明                     |
+|---------------|------------------------|
+| `development` | 开发环境，写操作无需确认           |
+| `test`        | 测试环境，写操作需二次确认          |
+| `production`  | 生产环境，写操作需二次确认，危险操作禁止执行 |
 
 ### 多实例配置
 
@@ -126,7 +127,8 @@ app~qingzhou-app-redis.2.envType=production
 
 **Q: 启动后页面提示"请先切换到一个 Redis 实例"？**
 
-A: 说明没有配置任何 `active=true` 的实例，或配置的实例连接失败。请检查 `qingzhou.properties` 中是否有 `active=true` 的实例，并确保 Redis 服务可达。也可在「实例管理」页面手动切换到一个已配置的实例。
+A: 说明没有配置任何 `active=true` 的实例，或配置的实例连接失败。请检查 `qingzhou.properties` 中是否有 `active=true`
+的实例，并确保 Redis 服务可达。也可在「实例管理」页面手动切换到一个已配置的实例。
 
 **Q: 连接提示密码错误？**
 

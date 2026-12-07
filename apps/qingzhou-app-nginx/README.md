@@ -5,12 +5,12 @@
 
 ## 功能
 
-| 顺序 | 模型 code | 名称 | 能力 |
-| --- | --- | --- | --- |
-| 0 | `dashboard` | 概览 | 安装目录、可执行文件、主配置、PID 文件、版本、运行状态、主进程、worker 数、编译参数 |
-| 1 | `service` | 服务控制 | 启动、停止（quit）、强制停止（stop）、重载、重启、`nginx -t` 配置校验 |
-| 2 | `config` | 配置管理 | 列举主配置及 `conf.d`/`sites-enabled` 等 `*.conf`，查看与在线编辑；保存前对完整主配置执行 `nginx -t`，失败回滚 |
-| 3 | `logs` | 日志查看 | 列举 access/error 等日志，查看尾部内容（单次最多 2 MB） |
+| 顺序 | 模型 code     | 名称   | 能力                                                                             |
+|----|-------------|------|--------------------------------------------------------------------------------|
+| 0  | `dashboard` | 概览   | 安装目录、可执行文件、主配置、PID 文件、版本、运行状态、主进程、worker 数、编译参数                                |
+| 1  | `service`   | 服务控制 | 启动、停止（quit）、强制停止（stop）、重载、重启、`nginx -t` 配置校验                                   |
+| 2  | `config`    | 配置管理 | 列举主配置及 `conf.d`/`sites-enabled` 等 `*.conf`，查看与在线编辑；保存前对完整主配置执行 `nginx -t`，失败回滚 |
+| 3  | `logs`      | 日志查看 | 列举 access/error 等日志，查看尾部内容（单次最多 2 MB）                                          |
 
 设计约束：
 
@@ -26,14 +26,14 @@
 命中的每个安装目录各启动一个应用实例（应用 code 追加 `[序号]`），应用通过 `AppContext.getDetectedPath()`
 管理各自实例。
 
-| 清单属性 | 本应用取值 |
-| --- | --- |
-| `Qingzhou-Detection-Enabled` | `true`（默认；`-Pno-detection` 构建为 `false`） |
-| `Qingzhou-Detection-Feature-Files` | `conf/nginx.conf`、`bin/nginx`、`bin/nginx.exe`、`sbin/nginx`、`sbin/nginx.exe`、`nginx.exe` |
-| `Qingzhou-Detection-Env-Vars` | `NGINX_HOME`、`NGINX_PREFIX`（变量值须为安装目录） |
-| `Qingzhou-Detection-Scan-Roots` | `user.home`、`/usr`、`/usr/local`、`/opt`、`/opt/homebrew/opt`、`/opt/homebrew`、`/usr/share`、`/etc`，以及 Windows 的 `C:\nginx`、`C:\Program Files\nginx`、`C:\Program Files (x86)\nginx`、`C:\ProgramData\nginx` |
-| `Qingzhou-Detection-Process-Keywords` | `sbin/nginx`、`bin/nginx`、`nginx.exe` |
-| `Qingzhou-Detection-Process-Home-Regex` | `-p\s+(\S+)`（优先从 `nginx -p <prefix>` 提取安装目录） |
+| 清单属性                                    | 本应用取值                                                                                                                                                                                                 |
+|-----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `Qingzhou-Detection-Enabled`            | `true`（默认；`-Pno-detection` 构建为 `false`）                                                                                                                                                               |
+| `Qingzhou-Detection-Feature-Files`      | `conf/nginx.conf`、`bin/nginx`、`bin/nginx.exe`、`sbin/nginx`、`sbin/nginx.exe`、`nginx.exe`                                                                                                               |
+| `Qingzhou-Detection-Env-Vars`           | `NGINX_HOME`、`NGINX_PREFIX`（变量值须为安装目录）                                                                                                                                                                |
+| `Qingzhou-Detection-Scan-Roots`         | `user.home`、`/usr`、`/usr/local`、`/opt`、`/opt/homebrew/opt`、`/opt/homebrew`、`/usr/share`、`/etc`，以及 Windows 的 `C:\nginx`、`C:\Program Files\nginx`、`C:\Program Files (x86)\nginx`、`C:\ProgramData\nginx` |
+| `Qingzhou-Detection-Process-Keywords`   | `sbin/nginx`、`bin/nginx`、`nginx.exe`                                                                                                                                                                  |
+| `Qingzhou-Detection-Process-Home-Regex` | `-p\s+(\S+)`（优先从 `nginx -p <prefix>` 提取安装目录）                                                                                                                                                          |
 
 说明：
 
@@ -122,7 +122,8 @@ cp apps/qingzhou-app-nginx/target/qingzhou-app-nginx.jar \
 跨平台说明：
 
 - Linux/macOS：使用 `ps`、`kill -0`、`nginx -s`。
-- Windows：使用 `tasklist` 判断进程、PowerShell CIM 查询子进程、`nginx.exe` 与 `nginx -s`；路径统一经 `java.nio.file.Path` 处理。
+- Windows：使用 `tasklist` 判断进程、PowerShell CIM 查询子进程、`nginx.exe` 与 `nginx -s`；路径统一经 `java.nio.file.Path`
+  处理。
 - 配置文本按 UTF-8 读写；命令输出按 JVM 默认编码读取。
 
 ## 安全说明

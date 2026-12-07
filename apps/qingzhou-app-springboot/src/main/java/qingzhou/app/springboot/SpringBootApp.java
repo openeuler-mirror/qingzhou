@@ -1,17 +1,13 @@
 package qingzhou.app.springboot;
 
-import qingzhou.api.AppContext;
-import qingzhou.api.QingzhouApp;
-import qingzhou.api.Response;
-import qingzhou.api.annotations.App;
-import qingzhou.api.annotations.I18n;
-import qingzhou.api.annotations.Menu;
+import qingzhou.api.*;
+import qingzhou.api.annotations.*;
 
 /**
  * Spring Boot 监控应用：目标进程由引擎自动发现（jar 路径 + PID），应用按 PID attach 做只读诊断。
  * 不依赖目标启用 Actuator / JMX，也不修改目标应用的代码与配置。
  */
-@App(code = "springboot", roles = "admin", icon = "/icons/springboot.png",
+@App(code = "springboot", roles = "admin", icon = "/logo.png",
         name = {"Spring Boot 监控", "en:Spring Boot Monitor"},
         info = {"对自动发现的 Spring Boot 进程做只读诊断：JVM、线程、内存、GC、MBean 与转储。",
                 "en:Read-only diagnostics for auto-discovered Spring Boot processes."})

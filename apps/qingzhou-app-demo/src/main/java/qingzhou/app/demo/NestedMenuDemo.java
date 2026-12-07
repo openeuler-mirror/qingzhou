@@ -5,10 +5,10 @@ import java.util.Map;
 
 import qingzhou.api.ChartType;
 import qingzhou.api.FieldType;
-import qingzhou.api.annotations.Model;
-import qingzhou.api.annotations.ModelField;
 import qingzhou.api.action.Monitor;
 import qingzhou.api.action.Show;
+import qingzhou.api.annotations.Model;
+import qingzhou.api.annotations.ModelField;
 
 /**
  * 三级菜单演示：挂在「高级功能 → 子菜单二 → 三级菜单示例」下，演示任意深度的菜单嵌套。

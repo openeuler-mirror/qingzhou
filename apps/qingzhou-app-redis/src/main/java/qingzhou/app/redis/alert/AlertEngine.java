@@ -1,12 +1,12 @@
 package qingzhou.app.redis.alert;
 
+import java.util.List;
+
 import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.store.AlertStore;
 import qingzhou.app.redis.store.MetricsStore;
 import qingzhou.app.redis.store.model.AlertRecord;
 import qingzhou.app.redis.store.model.AlertRule;
-
-import java.util.List;
 
 public class AlertEngine implements Runnable {
 

@@ -1,8 +1,6 @@
 package qingzhou.app.demo;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import qingzhou.api.ModelBase;
 import qingzhou.api.action.Page;
@@ -24,10 +22,14 @@ import qingzhou.api.action.Page;
  */
 public abstract class AbstractPageModel extends ModelBase implements Page {
 
-    /** 返回本模型的内存数据表，键为主键、值为整行记录。 */
+    /**
+     * 返回本模型的内存数据表，键为主键、值为整行记录。
+     */
     protected abstract Map<String, Map<String, String>> data();
 
-    /** 关键字搜索：对任一查询字段做「包含」匹配（忽略大小写），全部满足才保留。 */
+    /**
+     * 关键字搜索：对任一查询字段做「包含」匹配（忽略大小写），全部满足才保留。
+     */
     private static boolean matches(Map<String, String> row, Map<String, String> query) {
         if (query == null || query.isEmpty()) return true;
         for (Map.Entry<String, String> e : query.entrySet()) {

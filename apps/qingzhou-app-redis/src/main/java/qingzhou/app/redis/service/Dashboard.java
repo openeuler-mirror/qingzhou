@@ -1,15 +1,17 @@
 package qingzhou.app.redis.service;
 
-import qingzhou.api.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import qingzhou.api.ChartType;
+import qingzhou.api.FieldType;
 import qingzhou.api.action.Monitor;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 import qingzhou.app.redis.RedisModelBase;
 import qingzhou.app.redis.util.RedisUtil;
-
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.*;
 
 @Model(code = "dashboard", icon = "Odometer", menu = "redis-monitor", order = 1,
         name = {"监控面板", "en:Dashboard"},

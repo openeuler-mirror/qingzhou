@@ -11,7 +11,9 @@ import qingzhou.api.annotations.ModelField;
         name = {"配置列表", "en:Config Management"}, info = {"Nacos配置管理中心", "en:Nacos Configuration Management"})
 public class NacosConfig extends NacosModelBase implements Page, Show, Add, Update, Delete {
 
-    /** 列表行的 id 是 Nacos 内部序号，写操作需 dataId/group/tenant 定位，故按 id 缓存映射。 */
+    /**
+     * 列表行的 id 是 Nacos 内部序号，写操作需 dataId/group/tenant 定位，故按 id 缓存映射。
+     */
     private final Map<String, Map<String, String>> configCache = new HashMap<>();
 
     @ModelField(id = true, list = true, show = true, add = false, required = true, name = {"ID", "en:ID"})
@@ -131,7 +133,9 @@ public class NacosConfig extends NacosModelBase implements Page, Show, Add, Upda
                         cached.getOrDefault("group", ""), cached.getOrDefault("tenant", "")));
     }
 
-    /** 由列表行 id 取缓存的定位信息；未缓存时返回空 Map，各字段按空串处理。 */
+    /**
+     * 由列表行 id 取缓存的定位信息；未缓存时返回空 Map，各字段按空串处理。
+     */
     private Map<String, String> cachedConfig(String id) {
         Map<String, String> cached = configCache.get(decode(id));
         return cached != null ? cached : Collections.emptyMap();

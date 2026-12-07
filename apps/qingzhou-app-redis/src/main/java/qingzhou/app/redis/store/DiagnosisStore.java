@@ -1,12 +1,9 @@
 package qingzhou.app.redis.store;
 
+import java.util.*;
+
 import qingzhou.api.AppContext;
 import qingzhou.app.redis.store.model.DiagnosisReport;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.List;
 
 public class DiagnosisStore extends AbstractStore<DiagnosisReport> {
 

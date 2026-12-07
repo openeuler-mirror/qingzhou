@@ -6,7 +6,9 @@ import java.util.Map;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 
-/** 垃圾回收器明细：次数、耗时与最近一次 GC 的时长，用于判断停顿来源。 */
+/**
+ * 垃圾回收器明细：次数、耗时与最近一次 GC 的时长，用于判断停顿来源。
+ */
 @Model(code = "gc", menu = "jvm", order = 3, icon = "Refresh",
         name = {"垃圾回收", "en:Garbage Collectors"},
         info = {"各垃圾回收器的次数、耗时与最近一次 GC", "en:GC count, time and latest collection per collector"})

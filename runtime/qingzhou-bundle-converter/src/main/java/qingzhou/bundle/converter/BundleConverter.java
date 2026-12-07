@@ -1,14 +1,10 @@
 package qingzhou.bundle.converter;
 
-import java.io.ByteArrayInputStream;
-import java.io.File;
-import java.io.OutputStream;
+import java.io.*;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
+import java.nio.file.*;
 import java.util.*;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
@@ -105,12 +101,19 @@ public class BundleConverter {
                 "qingzhou.crypto"
         );
         if (appDynamicPackages == null) {
-            String pkgExtra = System.getProperty("qingzhou.osgi.packages.import.system");
-            appDynamicPackages = pkgExtra != null && !pkgExtra.trim().isEmpty() ? pkgExtra.trim() : "";
+            appDynamicPackages = "javax.security.auth,javax.naming," +
+                    "javax.management,javax.management.remote,javax.management.remote.rmi,javax.management.openmbean," +
+                    "javax.sql,javax.transaction.xa," +
+                    "javax.xml.parsers,org.w3c.dom";
 
             String dynamicPkgs = System.getProperty("qingzhou.osgi.packages.import.app");
             if (dynamicPkgs != null && !dynamicPkgs.trim().isEmpty()) {
                 appDynamicPackages += ("," + dynamicPkgs.trim());
+            }
+
+            String pkgExtra = System.getProperty("qingzhou.osgi.packages.import.system");
+            if (pkgExtra != null && !pkgExtra.trim().isEmpty()) {
+                appDynamicPackages += ("," + pkgExtra.trim());
             }
         }
         if (!appDynamicPackages.isEmpty()) { // 无需动态导入时不写入空值，避免解析出空 Package 信息

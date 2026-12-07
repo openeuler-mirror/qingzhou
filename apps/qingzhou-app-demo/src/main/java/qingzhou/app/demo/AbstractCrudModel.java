@@ -3,10 +3,7 @@ package qingzhou.app.demo;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import qingzhou.api.action.Add;
-import qingzhou.api.action.Delete;
-import qingzhou.api.action.Show;
-import qingzhou.api.action.Update;
+import qingzhou.api.action.*;
 
 /**
  * 内存型 CRUD 模型基类：在 {@link AbstractPageModel} 的分页能力之上，
@@ -27,17 +24,25 @@ import qingzhou.api.action.Update;
  */
 public abstract class AbstractCrudModel extends AbstractPageModel implements Show, Add, Update, Delete {
 
-    /** 主键自增序号（格式化 3 位），供 {@link #genId(Map)} 拼装主键前缀，如 S001。 */
+    /**
+     * 主键自增序号（格式化 3 位），供 {@link #genId(Map)} 拼装主键前缀，如 S001。
+     */
     protected int idCounter = 1;
 
-    /** 生成主键：回填 {@code data}（如 id、创建时间）并返回该主键，作为内存表键。 */
+    /**
+     * 生成主键：回填 {@code data}（如 id、创建时间）并返回该主键，作为内存表键。
+     */
     protected abstract String genId(Map<String, String> data);
 
-    /** 新增前钩子（默认空），用于文件上传等额外处理。 */
+    /**
+     * 新增前钩子（默认空），用于文件上传等额外处理。
+     */
     protected void onAdd(String id, Map<String, String> data) throws Exception {
     }
 
-    /** 更新前钩子（默认空）。 */
+    /**
+     * 更新前钩子（默认空）。
+     */
     protected void onUpdate(String id, Map<String, String> data) throws Exception {
     }
 
@@ -67,7 +72,9 @@ public abstract class AbstractCrudModel extends AbstractPageModel implements Sho
         data().remove(id);
     }
 
-    /** 取下一个自增序号（3 位补零）。 */
+    /**
+     * 取下一个自增序号（3 位补零）。
+     */
     protected String nextSeq() {
         return String.format("%03d", idCounter++);
     }

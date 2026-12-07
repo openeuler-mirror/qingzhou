@@ -1,19 +1,13 @@
 package qingzhou.app.springboot;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-
+import java.util.*;
 import javax.management.MBeanServerConnection;
 import javax.management.ObjectName;
 import javax.management.openmbean.CompositeData;
 
-/** JMX 采集辅助：JDK 自带 java.lang MBean 与 HotSpot DiagnosticCommand 的只读访问。 */
+/**
+ * JMX 采集辅助：JDK 自带 java.lang MBean 与 HotSpot DiagnosticCommand 的只读访问。
+ */
 final class Diagnostics {
     static final String DIAGNOSTIC_COMMAND = "com.sun.management:type=DiagnosticCommand";
     static final String RUNTIME = "java.lang:type=Runtime";
@@ -51,7 +45,9 @@ final class Diagnostics {
         return value instanceof Number ? ((Number) value).doubleValue() : null;
     }
 
-    /** 内存区使用量（init/used/committed/max，单位字节）；属性缺失返回 null，max 为 -1 表示未定义。 */
+    /**
+     * 内存区使用量（init/used/committed/max，单位字节）；属性缺失返回 null，max 为 -1 表示未定义。
+     */
     static Map<String, Long> usage(MBeanServerConnection server, String mbean, String attribute) {
         Object value = raw(server, mbean, attribute);
         if (!(value instanceof CompositeData)) return null;
@@ -68,7 +64,9 @@ final class Diagnostics {
         return server.queryNames(new ObjectName(pattern), null);
     }
 
-    /** 执行 HotSpot DiagnosticCommand，返回文本；非 HotSpot 缺少该 MBean 时给出明确错误。 */
+    /**
+     * 执行 HotSpot DiagnosticCommand，返回文本；非 HotSpot 缺少该 MBean 时给出明确错误。
+     */
     static String diagnostic(MBeanServerConnection server, String operation, String... options) throws Exception {
         try {
             Object result = server.invoke(new ObjectName(DIAGNOSTIC_COMMAND), operation,

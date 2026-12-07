@@ -1,6 +1,11 @@
 package qingzhou.app.redis.service;
 
-import qingzhou.api.*;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+import qingzhou.api.InputType;
 import qingzhou.api.action.Page;
 import qingzhou.api.action.Show;
 import qingzhou.api.annotations.Model;
@@ -8,11 +13,6 @@ import qingzhou.api.annotations.ModelField;
 import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.RedisModelBase;
 import qingzhou.app.redis.store.model.AuditEntry;
-
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.util.*;
 
 @Model(code = "appAudit", icon = "DocumentChecked", menu = "redis-ops", order = 4,
         name = {"应用审计", "en:App Audit"},
@@ -66,13 +66,17 @@ public class AppAudit extends RedisModelBase implements Page, Show {
         return toMap(entry);
     }
 
-    /** 取查询参数：null 或空串统一归一为 null。 */
+    /**
+     * 取查询参数：null 或空串统一归一为 null。
+     */
     private static String queryParam(Map<String, String> query, String key) {
         String value = query != null ? query.get(key) : null;
         return value != null && value.isEmpty() ? null : value;
     }
 
-    /** 毫秒时间戳格式化为展示时间；非法值返回 "-"。 */
+    /**
+     * 毫秒时间戳格式化为展示时间；非法值返回 "-"。
+     */
     private static String formatTime(long timestamp) {
         return timestamp > 0 ? Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).format(DATE_FORMAT) : "-";
     }

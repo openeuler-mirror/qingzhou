@@ -1,18 +1,11 @@
 package qingzhou.app.jetty;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
-import qingzhou.api.ChartType;
-import qingzhou.api.FieldType;
-import qingzhou.api.Request;
+import qingzhou.api.*;
 import qingzhou.api.action.Page;
 import qingzhou.api.action.Show;
-import qingzhou.api.annotations.Model;
-import qingzhou.api.annotations.ModelAction;
-import qingzhou.api.annotations.ModelField;
+import qingzhou.api.annotations.*;
 
 @Model(code = "connector", order = 3, icon = "Fries",
         name = {"Connector通道", "en:Connector"}, info = {"基于 Jetty JMX 的通道列表与端口/连接监控", "en:Connectors from Jetty JMX with port and connection monitoring"})

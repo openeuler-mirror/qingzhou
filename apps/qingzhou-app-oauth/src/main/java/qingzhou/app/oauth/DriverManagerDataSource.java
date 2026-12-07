@@ -1,17 +1,14 @@
 package qingzhou.app.oauth;
 
 import java.io.PrintWriter;
-import java.sql.Connection;
-import java.sql.Driver;
-import java.sql.SQLException;
+import java.sql.*;
 import java.util.Properties;
 import java.util.logging.Logger;
-
 import javax.sql.DataSource;
 
 /**
  * 通用 JDBC DataSource：不绑定具体数据库，按 URL 或配置的驱动类直接实例化驱动。
- *
+ * <p>
  * 平台 JdbcPool 会通过 setUrl 注入 qingzhou-jdbc~&lt;name&gt;.url，并把用户名/口令作为
  * getConnection(user, password) 参数传入；应用无需依赖某个厂商的 DataSource 实现。
  */

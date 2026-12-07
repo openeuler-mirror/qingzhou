@@ -5,7 +5,9 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
 
-/** 统一 Jetty 应用内的时间戳格式（{@code yyyy-MM-dd HH:mm:ss}）。 */
+/**
+ * 统一 Jetty 应用内的时间戳格式（{@code yyyy-MM-dd HH:mm:ss}）。
+ */
 final class DateKit {
     private static final DateTimeFormatter FMT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");

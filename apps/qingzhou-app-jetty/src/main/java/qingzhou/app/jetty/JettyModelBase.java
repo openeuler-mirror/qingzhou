@@ -1,15 +1,14 @@
 package qingzhou.app.jetty;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 import qingzhou.api.ModelBase;
 import qingzhou.api.Request;
 
-/** Jetty 模型基类：共享探测路径兜底、监控 id 兜底与列表过滤/分页辅助。 */
+/**
+ * Jetty 模型基类：共享探测路径兜底、监控 id 兜底与列表过滤/分页辅助。
+ */
 public class JettyModelBase extends ModelBase {
 
     public String getJettyBaseDir() {
@@ -21,7 +20,9 @@ public class JettyModelBase extends ModelBase {
         return basePath;
     }
 
-    /** 引擎每拍维护的目标 PID；进程重启后按次读取即拿到新值。 */
+    /**
+     * 引擎每拍维护的目标 PID；进程重启后按次读取即拿到新值。
+     */
     protected final long pid() {
         Long pid = getAppContext().getDetectedPid();
         if (pid == null) throw new JettyNotRunningException(getJettyBaseDir());
@@ -32,7 +33,9 @@ public class JettyModelBase extends ModelBase {
         return JettyProcess.read(getJettyBaseDir(), pid(), reader);
     }
 
-    /** 监视动作由前端以 POST /{model}/monitor + body{id} 调用，路径中无 id，需从参数兜底。 */
+    /**
+     * 监视动作由前端以 POST /{model}/monitor + body{id} 调用，路径中无 id，需从参数兜底。
+     */
     static String monitorId(Request request) {
         String id = request.getId();
         if (id == null || id.isEmpty()) id = request.getParameter("id");
@@ -40,7 +43,9 @@ public class JettyModelBase extends ModelBase {
         return id;
     }
 
-    /** 仅对非空查询值做大小写不敏感的包含匹配。 */
+    /**
+     * 仅对非空查询值做大小写不敏感的包含匹配。
+     */
     protected List<Map<String, String>> filterByQuery(List<Map<String, String>> data, Map<String, String> query) {
         if (query == null || query.isEmpty()) return data;
         return data.stream().filter(item -> matchesQuery(item, query)).collect(Collectors.toList());
@@ -57,7 +62,9 @@ public class JettyModelBase extends ModelBase {
         return true;
     }
 
-    /** 按页截取数据集并投影为 listFields 对应的字符串行。 */
+    /**
+     * 按页截取数据集并投影为 listFields 对应的字符串行。
+     */
     protected List<String[]> buildListResult(List<Map<String, String>> data, int pageNum, int pageSize, String[] listFields) {
         int fromIndex = (pageNum - 1) * pageSize;
         int endIndex = Math.min(fromIndex + pageSize, data.size());

@@ -1,6 +1,8 @@
 package qingzhou.app.nacos;
 
-/** Nacos 应用常量：默认值、Open API 路径与失败提示。 */
+/**
+ * Nacos 应用常量：默认值、Open API 路径与失败提示。
+ */
 public class NacosConstants {
     // 默认值
     public static final String PUBLIC_NAMESPACE = "public";

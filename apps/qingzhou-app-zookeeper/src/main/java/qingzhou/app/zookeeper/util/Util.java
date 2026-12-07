@@ -1,18 +1,20 @@
 package qingzhou.app.zookeeper.util;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Properties;
+import java.util.*;
 
 public class Util {
 
-    /** 3.5.0 版本号的分段表示，避免每次比较时重复 split */
+    /**
+     * 3.5.0 版本号的分段表示，避免每次比较时重复 split
+     */
     private static final String[] VERSION_3_5_0 = "3.5.0".split("\\.");
 
     private Util() {
     }
 
-    /** 判断版本号是否不低于 3.5.0 */
+    /**
+     * 判断版本号是否不低于 3.5.0
+     */
     public static boolean comparativeVersion(String version) {
         if (isBlank(version)) {
             return false;
