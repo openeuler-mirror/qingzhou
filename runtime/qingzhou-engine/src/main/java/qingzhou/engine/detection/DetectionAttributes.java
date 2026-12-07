@@ -1,12 +1,6 @@
 package qingzhou.engine.detection;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Dictionary;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -31,9 +25,6 @@ public final class DetectionAttributes {
     private static final String PROCESS_HOME_REGEX = KEY_PREFIX + "Process-Home-Regex";
     private static final String PROCESS_JAR_SPRINGBOOT = KEY_PREFIX + "Process-Jar-SpringBoot";
 
-    private static final boolean DEFAULT_ENABLED = false;
-    private static final boolean DEFAULT_PROCESS_JAR_SPRINGBOOT = false;
-
     private final List<String> featureFileNames;
     private final List<String> envVarNames;
     private final List<String> scanRoots;
@@ -45,7 +36,7 @@ public final class DetectionAttributes {
      * 总闸：单独供启动流程判定，不触发其余清单项的解析与校验。
      */
     public static boolean isEnabled(Dictionary<String, String> headers) {
-        return readBoolean(headers.get(ENABLED), DEFAULT_ENABLED);
+        return readBoolean(headers.get(ENABLED));
     }
 
     public DetectionAttributes(Dictionary<String, String> headers) {
@@ -61,7 +52,7 @@ public final class DetectionAttributes {
         // 关键字保留原样：匹配在来源内按大小写不敏感比较，避免为每条命令行生成小写副本
         processKeywords = splitCsv(headers.get(PROCESS_KEYWORDS));
         processHomeRegex = compileHomeRegex(headers.get(PROCESS_HOME_REGEX));
-        isProcessJarSpringBootEnabled = readBoolean(headers.get(PROCESS_JAR_SPRINGBOOT), DEFAULT_PROCESS_JAR_SPRINGBOOT);
+        isProcessJarSpringBootEnabled = readBoolean(headers.get(PROCESS_JAR_SPRINGBOOT));
     }
 
     /**
@@ -111,8 +102,8 @@ public final class DetectionAttributes {
     }
 
     // 清单值为空时取默认值，默认值只在此定义一次
-    private static boolean readBoolean(String value, boolean defaultValue) {
-        if (value == null || value.trim().isEmpty()) return defaultValue;
+    private static boolean readBoolean(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
         return Boolean.parseBoolean(value.trim());
     }
 }

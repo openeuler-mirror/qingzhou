@@ -1,28 +1,18 @@
 package qingzhou.app.driver;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.osgi.framework.BundleActivator;
-import org.osgi.framework.BundleContext;
-import org.osgi.framework.Constants;
-import org.osgi.framework.ServiceReference;
+import org.osgi.framework.*;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
-import qingzhou.api.ModelBase;
-import qingzhou.api.QingzhouApp;
-import qingzhou.api.Request;
+import qingzhou.api.*;
 import qingzhou.common.FileUtil;
 import qingzhou.crypto.Crypto;
-import qingzhou.dto.meta.App;
-import qingzhou.dto.meta.AppMeta;
-import qingzhou.dto.meta.Model;
-import qingzhou.dto.meta.ModelAction;
+import qingzhou.dto.meta.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.logger.LoggerProvider;
@@ -58,21 +48,17 @@ public class AppDriver implements BundleActivator {
         if (code != null && !code.trim().isEmpty()) appMeta.getApp().code = code.trim();
         if (multiInstance) appMeta.getApp().code += "[" + seq.trim() + "]";
 
+        // 图标内容在此一次性读入元数据，/icon 请求只读取不再落盘
+        appMeta.getApp().iconBase64 = loadIconBase64(appMeta.getApp().icon);
+
+        // 是否启用探测取自应用清单，与引擎决定"走探测流程还是直接启动"用的是同一项（见 QingzhouMain.startBundles）
+        appMeta.getApp().detectionEnabled = isDetectionEnabled(context);
         // 探测结果按符号名+序号分键，避免多 bundle 互相覆盖与清除竞态（见 InstanceReconciler）
         appContext.detectedPath = context.getProperty("Qingzhou-Detected-Path." + instanceName);
         // 随元数据上报，供中心区分同一应用的多实例（探测路径即实例身份）
         appMeta.getApp().detectedPath = appContext.detectedPath;
-        // 图标内容在此一次性读入元数据，/icon 请求只读取不再落盘；与 detectedPath 同属启动期补齐的运行期字段。
-        // 它必须在元数据注册前完成：中心侧应答 /icon 时直接取这个值，不再回源到本实例
-        appMeta.getApp().iconBase64 = loadIconBase64(appMeta.getApp().icon);
-
         // 只记键不缓存值：收敛器每拍刷新 PID，应用运行期按次读取才能拿到进程重启后的新值
         appContext.detectedPidKey = "Qingzhou-Detected-Pid." + instanceName;
-        // 是否启用探测取自应用清单，与引擎决定"走探测流程还是直接启动"用的是同一项（见 QingzhouMain.startBundles）
-        appMeta.getApp().detectionEnabled = isDetectionEnabled(context);
-        // 应用的初始状态：与探测路径同属启动期补齐的字段。探测型应用的状态之后还会变化，
-        // 由应用列表接口和实例注册在输出前现取刷新
-        appMeta.getApp().state = App.detectState(appMeta.getApp(), appContext.getDetectedPid());
 
         // 占位实例由收敛器在未探测到目标时启动：只注册元数据，不加载应用类、不执行应用与模块生命周期
         appContext.isPlaceholder = Boolean.parseBoolean(
