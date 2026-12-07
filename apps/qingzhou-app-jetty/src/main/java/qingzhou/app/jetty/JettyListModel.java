@@ -30,7 +30,9 @@ public abstract class JettyListModel extends JettyModelBase implements Page {
         return loadDataUnchecked().stream().anyMatch(m -> id.equals(m.get(idKey())));
     }
 
-    /** total/contains 的接口契约不允许受检异常，此处转非受检异常上抛。 */
+    /**
+     * total/contains 的接口契约不允许受检异常，此处转非受检异常上抛。
+     */
     private List<Map<String, String>> loadDataUnchecked() {
         try {
             return loadData();
@@ -39,7 +41,9 @@ public abstract class JettyListModel extends JettyModelBase implements Page {
         }
     }
 
-    /** 按主键查找，供子类 show 复用。 */
+    /**
+     * 按主键查找，供子类 show 复用。
+     */
     protected Map<String, String> findById(String id) throws Exception {
         return loadData().stream().filter(m -> id.equals(m.get(idKey()))).findFirst().orElse(null);
     }

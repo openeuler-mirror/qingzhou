@@ -1,12 +1,6 @@
 package qingzhou.app.springboot;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-
+import java.util.*;
 import javax.management.MBeanServerConnection;
 import javax.management.openmbean.CompositeData;
 
@@ -16,7 +10,9 @@ import qingzhou.api.action.Show;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 
-/** 线程列表与详情：状态、阻塞/等待计数、锁信息、栈顶与死锁标记。 */
+/**
+ * 线程列表与详情：状态、阻塞/等待计数、锁信息、栈顶与死锁标记。
+ */
 @Model(code = "thread", order = 3, icon = "List",
         name = {"线程", "en:Threads"},
         info = {"目标 JVM 的线程快照，死锁线程置顶", "en:Thread snapshot with deadlocked threads first"})
@@ -124,7 +120,9 @@ public class Threads extends SpringBootListModel implements Page, Show {
         return "at " + className + "." + methodName + "(" + location + ")";
     }
 
-    /** daemon / priority 等字段 JDK 8 的 ThreadInfo 不提供，CompositeData.get 会抛 InvalidKeyException，须先判存在。 */
+    /**
+     * daemon / priority 等字段 JDK 8 的 ThreadInfo 不提供，CompositeData.get 会抛 InvalidKeyException，须先判存在。
+     */
     private static String text(CompositeData data, String key) {
         if (!data.getCompositeType().containsKey(key)) return "";
         Object value = data.get(key);

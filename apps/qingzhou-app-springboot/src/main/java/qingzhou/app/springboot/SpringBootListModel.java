@@ -30,7 +30,9 @@ public abstract class SpringBootListModel extends SpringBootModelBase implements
         return loadDataUnchecked().stream().anyMatch(row -> id.equals(row.get(idKey())));
     }
 
-    /** total/contains 的接口契约不允许受检异常，此处转非受检异常上抛。 */
+    /**
+     * total/contains 的接口契约不允许受检异常，此处转非受检异常上抛。
+     */
     private List<Map<String, String>> loadDataUnchecked() {
         try {
             return loadData();

@@ -5,7 +5,9 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
 
-/** 应用内统一时间格式（{@code yyyy-MM-dd HH:mm:ss}）与文件名时间戳。 */
+/**
+ * 应用内统一时间格式（{@code yyyy-MM-dd HH:mm:ss}）与文件名时间戳。
+ */
 final class DateKit {
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");

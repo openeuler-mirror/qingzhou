@@ -3,18 +3,13 @@ package qingzhou.app.nginx;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
+import java.nio.file.*;
+import java.util.*;
 import java.util.regex.Pattern;
 
 /**
  * nginx 进程的启停、配置校验与状态采集。
- *
+ * <p>
  * 所有写操作串行执行：同一时刻只允许一个 start/stop/reload，避免并发请求把实例状态搅乱。
  */
 final class NginxService {

@@ -1,20 +1,14 @@
 package qingzhou.app.demo;
 
-import java.lang.management.ClassLoadingMXBean;
-import java.lang.management.GarbageCollectorMXBean;
-import java.lang.management.ManagementFactory;
-import java.lang.management.MemoryMXBean;
-import java.lang.management.MemoryUsage;
-import java.lang.management.ThreadMXBean;
+import java.lang.management.*;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 import qingzhou.api.ChartType;
 import qingzhou.api.FieldType;
+import qingzhou.api.action.Monitor;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
-import qingzhou.api.action.Monitor;
 
 /**
  * JVM 运行时监控：通过 {@link ManagementFactory} 读取内存 / 线程 / 类加载 / GC 等指标。
@@ -108,7 +102,9 @@ public class JvmMonitor extends qingzhou.api.ModelBase implements Monitor {
         return d;
     }
 
-    /** 把毫秒运行时间格式化为 {@code NdHhMmSs}。 */
+    /**
+     * 把毫秒运行时间格式化为 {@code NdHhMmSs}。
+     */
     private static String formatUptime(long ms) {
         long s = ms / 1000;
         long days = s / 86400;

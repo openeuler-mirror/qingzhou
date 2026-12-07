@@ -1,22 +1,11 @@
 package qingzhou.app.demo;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import qingzhou.api.InputType;
 import qingzhou.api.Request;
-import qingzhou.api.annotations.Model;
-import qingzhou.api.annotations.ModelAction;
-import qingzhou.api.annotations.ModelField;
-import qingzhou.api.action.Add;
-import qingzhou.api.action.Delete;
-import qingzhou.api.action.Monitor;
-import qingzhou.api.action.Namespace;
-import qingzhou.api.action.Page;
-import qingzhou.api.action.Show;
-import qingzhou.api.action.Update;
+import qingzhou.api.action.*;
+import qingzhou.api.annotations.*;
 import qingzhou.logger.Logger;
 
 /**
@@ -68,7 +57,9 @@ public class Product extends AbstractCrudModel implements Page, Show, Add, Updat
 
     // ============ 列表行内条件按钮：display 决定按钮何时出现 ============
 
-    /** 仅在「未上架」时显示：点击上架。 */
+    /**
+     * 仅在「未上架」时显示：点击上架。
+     */
     @ModelAction(code = "onshell", icon = "ArrowUp",
             name = {"上架", "en:On Shelf"},
             info = {"将产品上架销售。非上架状态时显示。", "en:Put product on shelf. Shown when not onsale."},
@@ -78,7 +69,9 @@ public class Product extends AbstractCrudModel implements Page, Show, Add, Updat
         if (p != null) p.put("status", "onsale");
     }
 
-    /** 仅在「已上架」时显示：点击下架。 */
+    /**
+     * 仅在「已上架」时显示：点击下架。
+     */
     @ModelAction(code = "offshelf", icon = "ArrowDown",
             name = {"下架", "en:Off Shelf"},
             info = {"将产品下架。上架状态时显示。", "en:Take product off shelf. Shown when onsale."},
@@ -88,7 +81,9 @@ public class Product extends AbstractCrudModel implements Page, Show, Add, Updat
         if (p != null) p.put("status", "offshelf");
     }
 
-    /** 组合条件（AND）：上架且有库存时才显示「推广」。 */
+    /**
+     * 组合条件（AND）：上架且有库存时才显示「推广」。
+     */
     @ModelAction(code = "promote", icon = "Promotion",
             name = {"推广", "en:Promote"},
             info = {"推广产品。上架且有库存时显示。", "en:Promote product. Shown when onsale and in stock."},
@@ -97,7 +92,9 @@ public class Product extends AbstractCrudModel implements Page, Show, Add, Updat
         request.getResponse().data("推广操作已触发");
     }
 
-    /** 组合条件（OR）：已下架或无库存时才显示「停产」。 */
+    /**
+     * 组合条件（OR）：已下架或无库存时才显示「停产」。
+     */
     @ModelAction(code = "discontinue", icon = "CloseBold",
             name = {"停产", "en:Discontinue"},
             info = {"停产品。已下架或无库存时显示。", "en:Discontinue product. Shown when offshelf or out of stock."},
@@ -106,7 +103,9 @@ public class Product extends AbstractCrudModel implements Page, Show, Add, Updat
         request.getResponse().data("停产操作已触发");
     }
 
-    /** 工具栏批量操作（始终显示、支持多选）。 */
+    /**
+     * 工具栏批量操作（始终显示、支持多选）。
+     */
     @ModelAction(code = "batchDelete", icon = "Delete",
             name = {"批量删除", "en:Batch Delete"},
             info = {"批量删除选中的产品。Toolbar操作，始终显示。", "en:Batch delete selected products. Toolbar action, always shown."},
@@ -118,7 +117,9 @@ public class Product extends AbstractCrudModel implements Page, Show, Add, Updat
         }
     }
 
-    /** 弹出层展示 Markdown 内容。 */
+    /**
+     * 弹出层展示 Markdown 内容。
+     */
     @ModelAction(code = "mdTips", icon = "InfoFilled", order = 5,
             name = {"使用说明", "en:Usage"},
             info = {"以弹出层展示 Markdown 内容。", "en:Show markdown content in a popup."},
@@ -130,7 +131,9 @@ public class Product extends AbstractCrudModel implements Page, Show, Add, Updat
                 + "> 本模块数据仅用于演示，重启后恢复初始值。");
     }
 
-    /** 弹出层展示 HTML 内容；只拼数字，避免把用户可编辑字段直接写进 HTML。 */
+    /**
+     * 弹出层展示 HTML 内容；只拼数字，避免把用户可编辑字段直接写进 HTML。
+     */
     @ModelAction(code = "stockReport", icon = "DataAnalysis", order = 6,
             name = {"库存简报", "en:Stock Report"},
             info = {"以弹出层展示 HTML 内容。", "en:Show html content in a popup."},
@@ -142,7 +145,9 @@ public class Product extends AbstractCrudModel implements Page, Show, Add, Updat
                 + "<p>在售产品：<b>" + onSale + "</b></p>");
     }
 
-    /** 监控：返回各产品销量，供前端绘制柱状图。 */
+    /**
+     * 监控：返回各产品销量，供前端绘制柱状图。
+     */
     @Override
     public Map<String, String> monitor(String id) {
         List<String> labels = new ArrayList<>();

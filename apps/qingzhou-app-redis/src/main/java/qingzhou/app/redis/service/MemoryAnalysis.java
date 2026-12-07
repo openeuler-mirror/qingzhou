@@ -1,24 +1,17 @@
 package qingzhou.app.redis.service;
 
-import qingzhou.api.ChartType;
-import qingzhou.api.InputType;
-import qingzhou.api.annotations.Model;
-import qingzhou.api.annotations.ModelAction;
-import qingzhou.api.annotations.ModelField;
-import qingzhou.api.Request;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+import qingzhou.api.*;
 import qingzhou.api.action.Page;
+import qingzhou.api.annotations.*;
 import qingzhou.app.redis.RedisModelBase;
 import qingzhou.app.redis.util.RedisUtil;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.Pipeline;
 import redis.clients.jedis.params.ScanParams;
 import redis.clients.jedis.resps.ScanResult;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Model(code = "memoryAnalysis", icon = "PieChart", menu = "redis-monitor", order = 6,
         name = {"内存分析", "en:Memory Analysis"},

@@ -10,7 +10,9 @@ import qingzhou.api.action.Show;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 
-/** 首页：运行状态与基础信息概览，未启动时展示离线状态。 */
+/**
+ * 首页：运行状态与基础信息概览，未启动时展示离线状态。
+ */
 @Model(code = "dashboard", order = 0, icon = "HomeFilled",
         name = {"首页", "en:Dashboard"}, info = {"Tomcat 运行监控", "en:Tomcat runtime monitoring"})
 public class Dashboard extends TomcatModelBase implements Show, Monitor {

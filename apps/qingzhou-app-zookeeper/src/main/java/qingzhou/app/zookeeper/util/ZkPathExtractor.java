@@ -5,10 +5,14 @@ import java.nio.file.Paths;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 从 ZooKeeper 启动命令中提取安装路径与配置文件路径。 */
+/**
+ * 从 ZooKeeper 启动命令中提取安装路径与配置文件路径。
+ */
 public class ZkPathExtractor {
 
-    /** 匹配 -cp / -classpath 参数（支持引号包裹与等号形式），group(1..3) 为 classpath 内容 */
+    /**
+     * 匹配 -cp / -classpath 参数（支持引号包裹与等号形式），group(1..3) 为 classpath 内容
+     */
     private static final Pattern CP_PATTERN = Pattern.compile(
             "(?:-cp|-classpath)\\s*(?:=|\\s+)(?:\"([^\"]+)\"|'([^']+)'|(\\S+))",
             Pattern.CASE_INSENSITIVE
@@ -23,17 +27,23 @@ public class ZkPathExtractor {
             "(?:^|[:\\\\s])(.*?)[/\\\\]lib[/\\\\]zookeeper[-.][^\\s/\\\\]*\\.jar"
     );
 
-    /** 匹配 zookeeper-<版本>.jar 主 jar 包（优先于 zookeeper-jute 等附属 jar） */
+    /**
+     * 匹配 zookeeper-<版本>.jar 主 jar 包（优先于 zookeeper-jute 等附属 jar）
+     */
     private static final Pattern MAIN_JAR_PATTERN = Pattern.compile(
             ".*[/\\\\]lib[/\\\\]zookeeper-[0-9.]+\\.[^.]+$"
     );
 
-    /** 匹配 zkServer.sh 默认 classpath 的通配符形式 lib/* 或 lib/*.jar，group(1) 为安装路径前缀（元素边界锚定，同上） */
+    /**
+     * 匹配 zkServer.sh 默认 classpath 的通配符形式 lib/* 或 lib/*.jar，group(1) 为安装路径前缀（元素边界锚定，同上）
+     */
     private static final Pattern WILDCARD_PATTERN = Pattern.compile(
             "(?:^|[:\\\\s])(.*?)[/\\\\]lib[/\\\\]\\*(?:\\.jar)?"
     );
 
-    /** 匹配 QuorumPeerMain 后的配置文件路径 */
+    /**
+     * 匹配 QuorumPeerMain 后的配置文件路径
+     */
     private static final Pattern CONFIG_PATTERN = Pattern.compile(
             "org\\.apache\\.zookeeper\\.server\\.quorum\\.QuorumPeerMain\\s+" +
                     "(?:\"([^\"]+)\"|'([^']+)'|(\\S+))"
@@ -42,7 +52,9 @@ public class ZkPathExtractor {
     private ZkPathExtractor() {
     }
 
-    /** 基于 jar 包位置提取安装路径（支持字面 jar 与 lib/* 通配符）；无法识别返回 null。 */
+    /**
+     * 基于 jar 包位置提取安装路径（支持字面 jar 与 lib/* 通配符）；无法识别返回 null。
+     */
     public static String extractInstallPathFromJar(String command) {
         if (command == null || command.isEmpty()) {
             return null;
@@ -60,7 +72,9 @@ public class ZkPathExtractor {
         return findInstallPath(command);
     }
 
-    /** 查找 zookeeper 安装路径前缀：优先字面 jar（主 jar 优先），其次通配符 lib/*（跳过源码编译产物目录）。 */
+    /**
+     * 查找 zookeeper 安装路径前缀：优先字面 jar（主 jar 优先），其次通配符 lib/*（跳过源码编译产物目录）。
+     */
     private static String findInstallPath(String text) {
         if (text == null) {
             return null;
@@ -96,7 +110,9 @@ public class ZkPathExtractor {
         return null;
     }
 
-    /** 判断 lib 目录是否位于源码编译产物目录（target / build / src/main/resources）下 */
+    /**
+     * 判断 lib 目录是否位于源码编译产物目录（target / build / src/main/resources）下
+     */
     private static boolean isBuildArtifactDir(String prefix) {
         if (prefix == null || prefix.isEmpty()) {
             return false;
@@ -106,7 +122,9 @@ public class ZkPathExtractor {
                 || lower.endsWith("/src/main/resources");
     }
 
-    /** 提取配置文件路径 */
+    /**
+     * 提取配置文件路径
+     */
     public static String extractConfigPath(String command) {
         Matcher matcher = CONFIG_PATTERN.matcher(command);
         if (matcher.find()) {
@@ -115,7 +133,9 @@ public class ZkPathExtractor {
         return null;
     }
 
-    /** 返回 matcher 中第一个非 null 的捕获组 */
+    /**
+     * 返回 matcher 中第一个非 null 的捕获组
+     */
     private static String firstNonNullGroup(Matcher matcher) {
         for (int i = 1; i <= matcher.groupCount(); i++) {
             String group = matcher.group(i);
@@ -126,7 +146,9 @@ public class ZkPathExtractor {
         return null;
     }
 
-    /** 规范化路径：解析 .. 并统一分隔符 */
+    /**
+     * 规范化路径：解析 .. 并统一分隔符
+     */
     private static String normalizePath(String path) {
         if (path == null || path.isEmpty()) {
             return null;

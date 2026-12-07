@@ -5,7 +5,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
 
-import qingzhou.api.*;
+import qingzhou.api.FieldType;
 import qingzhou.api.action.Monitor;
 import qingzhou.api.action.Show;
 import qingzhou.api.annotations.Model;

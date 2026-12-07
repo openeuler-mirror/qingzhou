@@ -1,8 +1,6 @@
 package qingzhou.app.oauth;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
 import java.util.*;
@@ -321,7 +319,7 @@ final class JdbcStore extends Store {
     private static boolean alreadyExists(SQLException e) {
         String state = e.getSQLState();
         if (state != null && ("42S01".equals(state) || "42P07".equals(state) || "42710".equals(state)
-                 || "X".equals(state) || "1050".equals(state) || "2714".equals(state))) return true;
+                || "X".equals(state) || "1050".equals(state) || "2714".equals(state))) return true;
         String message = e.getMessage();
         if (message == null) return false;
         String lower = message.toLowerCase(Locale.ROOT);

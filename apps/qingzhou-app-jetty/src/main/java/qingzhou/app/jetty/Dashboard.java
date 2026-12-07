@@ -10,7 +10,9 @@ import qingzhou.api.action.Show;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 
-/** 首页：运行状态与基础信息概览；Jetty 特有数据（版本/通道/应用）取自目标 JMX，未启用时留空。 */
+/**
+ * 首页：运行状态与基础信息概览；Jetty 特有数据（版本/通道/应用）取自目标 JMX，未启用时留空。
+ */
 @Model(code = "dashboard", order = 0, icon = "HomeFilled",
         name = {"首页", "en:Dashboard"}, info = {"Jetty 运行监控", "en:Jetty runtime monitoring"})
 public class Dashboard extends JettyModelBase implements Show, Monitor {

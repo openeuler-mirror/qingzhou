@@ -1,18 +1,7 @@
 package qingzhou.app.springboot;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-
-import javax.management.MBeanAttributeInfo;
-import javax.management.MBeanInfo;
-import javax.management.MBeanOperationInfo;
-import javax.management.MBeanParameterInfo;
-import javax.management.MBeanServerConnection;
-import javax.management.ObjectName;
+import java.util.*;
+import javax.management.*;
 import javax.management.openmbean.CompositeData;
 import javax.management.openmbean.TabularData;
 
@@ -22,7 +11,9 @@ import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 import qingzhou.json.Json;
 
-/** MBean 浏览：定位框架/连接池/内嵌容器等注册的 MBean 与属性，排查配置与运行时状态。 */
+/**
+ * MBean 浏览：定位框架/连接池/内嵌容器等注册的 MBean 与属性，排查配置与运行时状态。
+ */
 @Model(code = "mbean", menu = "diagnose", order = 2, icon = "Grid",
         name = {"MBean 浏览", "en:MBeans"},
         info = {"列出目标 JVM 注册的全部 MBean，并查看其属性与操作", "en:Browse all MBeans, attributes and operations"})

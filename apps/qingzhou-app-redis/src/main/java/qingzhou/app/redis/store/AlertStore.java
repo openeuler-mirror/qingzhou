@@ -1,12 +1,12 @@
 package qingzhou.app.redis.store;
 
-import qingzhou.api.AppContext;
-import qingzhou.app.redis.store.model.AlertRecord;
-import qingzhou.app.redis.store.model.AlertRule;
-
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicLong;
+
+import qingzhou.api.AppContext;
+import qingzhou.app.redis.store.model.AlertRecord;
+import qingzhou.app.redis.store.model.AlertRule;
 
 public class AlertStore {
 
@@ -77,7 +77,6 @@ public class AlertStore {
         saveSnapshot();
     }
 
-    
 
     public void addRecord(AlertRecord record) {
         if (record == null) {
@@ -145,7 +144,6 @@ public class AlertStore {
         return records;
     }
 
-    
 
     public synchronized void saveSnapshot() {
         Snapshot snapshot = new Snapshot();
