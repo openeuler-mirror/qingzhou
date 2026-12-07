@@ -2,34 +2,23 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <!-- 后端 context_path 可在运行期变更：以 URL 中的 /web/ 段为界推导前端基准路径。
-         必须先于其余资源标签执行，否则相对资源会按错误目录解析；dev（vite 根路径）回退为 / -->
-    <script>
-      (function() {
-        var m = location.pathname.match(/^(.*?)\/web(\/|$)/);
-        document.write('<base href="' + (m ? m[1] + '/web/' : '/') + '">');
-      })();
-    </script>
+    <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-HVUVapKVZfrk59LsDSJUy8Mkzm10WzsdDTzqeH0lHhk='" />
+    <!-- CSP 不放行 'unsafe-inline'：本脚本的 SHA-256 哈希由构建脚本现算（见 vite.config.ts 的 inlineScriptCspMeta），
+         写入紧随其后的 CSP meta 标签，无需手动维护。保持单行：构建产物统一为 LF，单行可避免换行符差异带来的困扰。
+         1) 以 URL 中的 /web/ 段为界推导前端基准路径，必须先于其余资源标签执行（dev 下回退为 /）；
+         2) 渲染前写入主题 class，避免深色模式白闪 -->
+    <script>(function(){var m=location.pathname.match(/^(.*?)\/web(\/|$)/);document.write('<base href="'+(m?m[1]+'/web/':'/')+'">');var t=localStorage.getItem('qingzhou-theme')||localStorage.getItem('theme');if(t==='dark'||t==='crimson'){document.documentElement.classList.add(t);}})();</script>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>轻舟管理平台</title>
-    <!-- Set theme before page render to avoid white flash in dark mode -->
-    <script>
-      (function() {
-        var theme = localStorage.getItem('qingzhou-theme') || localStorage.getItem('theme');
-        if (theme === 'dark' || theme === 'crimson') {
-          document.documentElement.classList.add(theme);
-        }
-      })();
-    </script>
-    <script type="module" crossorigin src="./assets/index-DWACxR0H.js"></script>
+    <script type="module" crossorigin src="./assets/index-BIriMjmT.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/vendor-Bm7N-12P.js">
     <link rel="modulepreload" crossorigin href="./assets/vue-vendor-AN9IY8mk.js">
     <link rel="modulepreload" crossorigin href="./assets/ep-icons-CucBpU-F.js">
     <link rel="modulepreload" crossorigin href="./assets/element-plus-BIsJolHP.js">
     <link rel="modulepreload" crossorigin href="./assets/axios-DhXgJQ-f.js">
     <link rel="stylesheet" crossorigin href="./assets/element-plus-BEc2y02I.css">
-    <link rel="stylesheet" crossorigin href="./assets/index-Bp2OEVyg.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-DBK1fJzn.css">
   </head>
   <body>
     <div id="app"></div>
