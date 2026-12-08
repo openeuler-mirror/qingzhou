@@ -15,6 +15,8 @@
         <module>qingzhou-app-oauth</module>
         <module>qingzhou-app-redis</module>
         <module>qingzhou-app-tomcat</module>
+        <module>qingzhou-app-kafka</module>
+        <module>qingzhou-app-rocketmq</module>
         <module>qingzhou-app-nginx</module>
         <module>qingzhou-app-zookeeper</module>
         <module>qingzhou-app-nacos</module>

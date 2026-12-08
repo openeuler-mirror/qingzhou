@@ -195,6 +195,8 @@
                 <include>${project.groupId}:qingzhou-app-nginx</include>
                 <include>${project.groupId}:qingzhou-app-jetty</include>
                 <include>${project.groupId}:qingzhou-app-springboot</include>
+                <include>${project.groupId}:qingzhou-app-kafka</include>
+                <include>${project.groupId}:qingzhou-app-rocketmq</include>
             </includes>
             <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>
             <useProjectArtifact>false</useProjectArtifact>
