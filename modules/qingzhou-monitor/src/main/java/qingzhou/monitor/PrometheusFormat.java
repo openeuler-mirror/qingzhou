@@ -22,7 +22,7 @@ final class PrometheusFormat {
         for (Map.Entry<String, Set<Metric>> entry : metrics.getMetricsByProvider().entrySet()) {
             String id = entry.getKey();
             for (Metric metric : entry.getValue()) {
-                String name = PREFIX + canonicalName(id + "_" + metric.getName());
+                String name = metricName(id, metric);
                 Metric.Type registeredType = types.putIfAbsent(name, metric.getType());
                 if (registeredType != null && registeredType != metric.getType()) {
                     throw new IllegalStateException("conflicting metric type for " + name);
@@ -61,11 +61,21 @@ final class PrometheusFormat {
                 .toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "_");
     }
 
+    // 对外指标名：历史接口与文本输出共用，保证两条通道的名称一致
+    static String metricName(String id, Metric metric) {
+        return PREFIX + canonicalName(id + "_" + metric.getName());
+    }
+
     // 用 TreeMap：标签是集合，判重与输出均不应受插入顺序影响
-    private static Map<String, String> labelsOf(String id, Metric metric) {
+    // 序列标识（指标名 + 标签集）：文本输出的判重与历史数据的分组共用同一口径
+    static Map<String, String> labelsOf(String id, Metric metric) {
         Map<String, String> labels = new TreeMap<>(metric.getLabels());
         labels.put("provider", id);
         return labels;
+    }
+
+    static String seriesKey(String id, Metric metric) {
+        return metricName(id, metric) + labelsOf(id, metric);
     }
 
     private static String line(String name, Map<String, String> labels, double value) {
