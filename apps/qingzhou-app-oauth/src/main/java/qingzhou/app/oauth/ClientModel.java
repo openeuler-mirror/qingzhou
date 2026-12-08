@@ -63,7 +63,7 @@ public class ClientModel extends ModelBase implements Page, Show, Delete, Add, U
             info = {"可多选，默认授权码模式；授权码模式推荐并支持 PKCE，需要刷新令牌时请同时勾选刷新令牌，"
                     + "隐式模式还需服务端 implicit_enabled=true",
                     "en:Select one or more; defaults to authorization_code; add refresh_token when refresh tokens are needed"})
-    public String grant_types = Store.DEFAULT_GRANT_TYPES;
+    public String grant_types = ClientOptions.GRANT_AUTHORIZATION_CODE;
 
     @ModelField(list = true,
             name = {"授权范围", "en:Scope"},
