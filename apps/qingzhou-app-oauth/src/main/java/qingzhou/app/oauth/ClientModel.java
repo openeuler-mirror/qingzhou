@@ -181,7 +181,7 @@ public class ClientModel extends ModelBase implements Page, Show, Delete, Add, U
     public void add(Map<String, String> data) throws Exception {
         FormSupport.save((FormSupport.Operation) () -> {
             String clientId = data.get("client_id");
-            if (Security.isEmpty(clientId)) throw new IllegalArgumentException("client_id 不能为空");
+            if (Security.isEmpty(clientId)) throw new IllegalArgumentException("客户端 ID（client_id）不能为空");
             if (store.findClient(clientId) != null) throw new IllegalArgumentException("client_id 已存在: " + clientId);
 
             normalizeOptions(data);
@@ -260,19 +260,19 @@ public class ClientModel extends ModelBase implements Page, Show, Delete, Add, U
         if (methods.isEmpty()) methods.addAll(Security.split(Store.DEFAULT_AUTH_METHOD));
         for (String method : methods) {
             if (!Security.split(AUTH_METHODS).contains(method)) {
-                throw new IllegalArgumentException("不支持的客户端认证方式: " + method);
+                throw new IllegalArgumentException("客户端认证方式不合法：" + method + "，可选 client_secret_basic / client_secret_post / none");
             }
         }
         boolean allowsNone = methods.contains("none");
         if (!allowsNone && Security.isEmpty(clientSecret)) {
-            throw new IllegalArgumentException("认证方式为 HTTP Basic 或表单提交时必须填写客户端密钥");
+            throw new IllegalArgumentException("认证方式为 HTTP Basic 或表单提交时，客户端密钥（client_secret）不能为空");
         }
 
         java.util.Set<String> grants = Security.split(data.get("grant_types"));
-        if (grants.isEmpty()) throw new IllegalArgumentException("请至少选择一个授予类型");
+        if (grants.isEmpty()) throw new IllegalArgumentException("授予类型不能为空，请至少选择一种");
         for (String grant : grants) {
             if (!Security.split(GRANTS).contains(grant))
-                throw new IllegalArgumentException("不支持的授予类型: " + grant);
+                throw new IllegalArgumentException("授予类型不合法：" + grant);
         }
         if (allowsNone && grants.contains("client_credentials")) {
             throw new IllegalArgumentException("公开客户端（none）不能使用 client_credentials 授予");
@@ -281,7 +281,7 @@ public class ClientModel extends ModelBase implements Page, Show, Delete, Add, U
         java.util.Set<String> redirects = Security.splitRedirects(data.get("redirect_uri"));
         boolean redirectRequired = grants.contains("authorization_code") || grants.contains("implicit");
         if (redirectRequired && redirects.isEmpty()) {
-            throw new IllegalArgumentException("授权码/隐式模式至少需要登记一个回调地址 redirect_uri");
+            throw new IllegalArgumentException("授权码/隐式模式至少需要登记一个回调地址（redirect_uri）");
         }
         for (String redirect : redirects) {
             String invalid = Security.validateRedirectUri(redirect);
@@ -289,7 +289,7 @@ public class ClientModel extends ModelBase implements Page, Show, Delete, Add, U
         }
 
         java.util.Set<String> scopes = Security.split(data.get("scope"));
-        if (scopes.isEmpty()) throw new IllegalArgumentException("scope 不能为空");
+        if (scopes.isEmpty()) throw new IllegalArgumentException("授权范围（scope）不能为空");
 
         validateTtl(data.get("access_token_ttl"), "access_token_ttl");
         validateTtl(data.get("refresh_token_ttl"), "refresh_token_ttl");
