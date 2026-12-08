@@ -59,6 +59,7 @@ public class AgentInstanceManager {
         instanceInfo.setHost(advertisedHost);
         // 实例版本
         instanceInfo.setPlatformVersion(qzVersion);
+        instanceInfo.fillSystemInfo();
         // 实例端口
         instanceInfo.setPort(serverPort);
         instanceInfo.setSslEnabled(serverSslEnabled);

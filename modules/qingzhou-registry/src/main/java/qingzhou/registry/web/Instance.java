@@ -34,6 +34,15 @@ public class Instance extends AbstractMetaHandler {
         remoteInstanceList.sort(Comparator.comparing(InstanceInfo::getHost));
         remoteInstanceList.add(0, registry.getLocalInstance());
 
+        // 实例中心：带 detail 参数时返回实时状态（在线情况、上次心跳时间、系统信息）和离线实例。
+        // 心跳时间每次都在变，所以调用方不要传 cache_key，不走缓存
+        if (context.getParameter("detail") != null) {
+            List<Map<String, String>> details = new ArrayList<>();
+            for (InstanceInfo info : remoteInstanceList) details.add(instanceDetail(info, true));
+            for (InstanceInfo info : registry.getOfflineInstances()) details.add(instanceDetail(info, false));
+            return details;
+        }
+
         List<Map<String, String>> result = new ArrayList<>();
         for (InstanceInfo info : remoteInstanceList) {
             Map<String, String> item = new HashMap<>();
@@ -46,6 +55,26 @@ public class Instance extends AbstractMetaHandler {
 
         return result;
     };
+
+    // 本实例的编号固定为 "-"（见 RegistryImpl.LOCAL_INSTANCE_ID），它不上报心跳，视为始终在线
+    private Map<String, String> instanceDetail(InstanceInfo info, boolean online) {
+        boolean local = "-".equals(info.getId());
+        Map<String, String> item = new HashMap<>();
+        item.put(WebParameters.INSTANCE_ID, info.getId());
+        item.put("host", info.getHost());
+        item.put("port", String.valueOf(info.getPort()));
+        item.put("version", info.getPlatformVersion());
+        item.put("domain", info.getDomain() == null ? "" : info.getDomain());
+        item.put("local", String.valueOf(local));
+        item.put("online", String.valueOf(online));
+        item.put("lastHeartbeatAt", String.valueOf(local ? System.currentTimeMillis() : info.getRefreshTime()));
+        item.put("appCount", String.valueOf(info.getAppMetas().size()));
+        // 旧版本的实例没有上报系统信息，这些字段为空
+        item.put("os", info.getOs());
+        item.put("cpuCores", String.valueOf(info.getCpuCores()));
+        item.put("totalMemoryBytes", String.valueOf(info.getTotalMemoryBytes()));
+        return item;
+    }
 
     public Function<WebParameters, Object> getFunction() {
         return function;
