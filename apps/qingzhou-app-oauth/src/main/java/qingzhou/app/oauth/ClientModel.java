@@ -5,6 +5,7 @@ import java.util.*;
 import qingzhou.api.*;
 import qingzhou.api.action.*;
 import qingzhou.api.annotations.*;
+import qingzhou.http.server.HttpServer;
 import qingzhou.logger.Logger;
 
 @Model(code = "client", order = 1,
@@ -159,8 +160,8 @@ public class ClientModel extends ModelBase implements Page, Show, Delete, Add, U
     @ModelAction(code = "guide", icon = "Document", order = 2, list = true,
             popup = true, popup_width = "50%", popup_height = "50%",
             name = {"接入示例", "en:Integration Guide"},
-            info = {"打开该客户端的接入示例页，包含端点、授权方式和可复制的 curl 示例",
-                    "en:Open the integration guide for this client"})
+            info = {"在弹层中查看该客户端的接入示例，包含端点、授权方式和 curl 示例",
+                    "en:Show the integration guide for this client in a popup"})
     public void guide(Request request) throws Exception {
         String id = request.getParameter("id");
         Map<String, String> client = store.show(Store.CLIENT_TABLE, id);
@@ -168,13 +169,22 @@ public class ClientModel extends ModelBase implements Page, Show, Delete, Add, U
             request.getResponse().error("客户端不存在: " + id);
             return;
         }
-        try {
-            String path = "/oauth-server/guide?client_id="
-                    + java.net.URLEncoder.encode(client.get("client_id"), "UTF-8");
-            request.getResponse().data(path).message("已生成接入示例：" + path);
-        } catch (java.io.UnsupportedEncodingException e) {
-            throw new IllegalStateException(e);
+        String issuer = store.getIssuer();
+        boolean derivedIssuer = Security.isEmpty(issuer);
+        if (derivedIssuer) {
+            HttpServer server;
+            try {
+                server = getAppContext().getService(HttpServer.class);
+            } catch (Exception e) {
+                throw new IllegalStateException("HttpServer 不可用，无法生成接入示例", e);
+            }
+            if (server == null) throw new IllegalStateException("HttpServer 不可用，无法生成接入示例");
+            issuer = "http://localhost:" + server.getPort() + server.getContextPath() + "/oauth-server";
+        } else if (issuer.endsWith("/")) {
+            issuer = issuer.substring(0, issuer.length() - 1);
         }
+        request.getResponse().contentType("text/html; charset=UTF-8")
+                .data(GuidePage.fragment(client, issuer, derivedIssuer));
     }
 
     @Override
