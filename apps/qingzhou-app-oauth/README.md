@@ -96,24 +96,24 @@ qingzhou-jdbc~mssql.password=******
 
 前缀：`app~qingzhou-app-oauth.`
 
-| 配置项 | 默认 | 说明 |
-| --- | --- | --- |
-| `storage` | `memory` | `memory` 或 `jdbc` |
-| `jdbc_name` | `h2` | JDBC 模式下平台连接池实例名 |
-| `jdbc_url` / `jdbc_username` / `jdbc_password` | 空 | 应用侧 JDBC 兜底配置 |
-| `jdbc_driver` | 空 | 自定义 JDBC 驱动类；留空按 URL 推断 |
-| `seed_demo` | `false` | 写入 `test_client/test_secret`、`admin/admin123`、`test/test123` |
-| `implicit_enabled` | `false` | 是否允许 `response_type=token/id_token/id_token token` |
-| `pkce_required` | `false` | 是否全局强制 PKCE（客户端也可单独开启） |
-| `revoke_allow_anonymous` | `true` | 允许仅携带 token 的匿名注销；设为 `false` 则严格校验客户端凭据 |
-| `issuer` | 空 | 授权服务器 issuer；为空时按请求 Host 推导；OIDC 需保持稳定 |
-| `scopes_supported` | `read,write,openid,profile,email` | 发现端点公布的 scope |
-| `oidc_private_key` | 空 | 可选，PKCS#8 RSA 私钥（PEM）；为空时启动生成临时密钥 |
-| `oidc_key_id` | 空 | 可选，JWKS/ID Token 的 kid；为空时按公钥摘要生成 |
-| `default_scope` | `read` | 未申请 scope 时的默认值 |
-| `access_token_ttl` | `7200` | 访问令牌默认有效期（秒） |
-| `refresh_token_ttl` | `604800` | 刷新令牌默认有效期（秒） |
-| `auth_code_ttl` | `600` | 授权码有效期（秒） |
+| 配置项                                            | 默认                                | 说明                                                           |
+|------------------------------------------------|-----------------------------------|--------------------------------------------------------------|
+| `storage`                                      | `memory`                          | `memory` 或 `jdbc`                                            |
+| `jdbc_name`                                    | `h2`                              | JDBC 模式下平台连接池实例名                                             |
+| `jdbc_url` / `jdbc_username` / `jdbc_password` | 空                                 | 应用侧 JDBC 兜底配置                                                |
+| `jdbc_driver`                                  | 空                                 | 自定义 JDBC 驱动类；留空按 URL 推断                                      |
+| `seed_demo`                                    | `false`                           | 写入 `test_client/test_secret`、`admin/admin123`、`test/test123` |
+| `implicit_enabled`                             | `false`                           | 是否允许 `response_type=token/id_token/id_token token`           |
+| `pkce_required`                                | `false`                           | 是否全局强制 PKCE（客户端也可单独开启）                                       |
+| `revoke_allow_anonymous`                       | `true`                            | 允许仅携带 token 的匿名注销；设为 `false` 则严格校验客户端凭据                      |
+| `issuer`                                       | 空                                 | 授权服务器 issuer；为空时按请求 Host 推导；OIDC 需保持稳定                       |
+| `scopes_supported`                             | `read,write,openid,profile,email` | 发现端点公布的 scope                                                |
+| `oidc_private_key`                             | 空                                 | 可选，PKCS#8 RSA 私钥（PEM）；为空时启动生成临时密钥                            |
+| `oidc_key_id`                                  | 空                                 | 可选，JWKS/ID Token 的 kid；为空时按公钥摘要生成                            |
+| `default_scope`                                | `read`                            | 未申请 scope 时的默认值                                              |
+| `access_token_ttl`                             | `7200`                            | 访问令牌默认有效期（秒）                                                 |
+| `refresh_token_ttl`                            | `604800`                          | 刷新令牌默认有效期（秒）                                                 |
+| `auth_code_ttl`                                | `600`                             | 授权码有效期（秒）                                                    |
 
 客户端可单独设置 `access_token_ttl`、`refresh_token_ttl`，覆盖全局默认值。
 
@@ -121,16 +121,16 @@ qingzhou-jdbc~mssql.password=******
 
 端点以“免登录”方式注册；协议错误返回 JSON，授权端点错误在 redirect_uri 合法时按 OAuth 规范回跳。
 
-| 端点 | 方法 | 用途 |
-| --- | --- | --- |
-| `/oauth-server/authorize` | GET/POST | 登录授权页，签发授权码或隐式令牌；支持 PKCE |
-| `/oauth-server/token` | POST | 授权码、密码、客户端凭证、刷新令牌 |
-| `/oauth-server/userinfo` | GET/POST | Bearer 访问令牌换取用户信息 |
-| `/oauth-server/introspect` | POST | 令牌内省（RFC 7662） |
-| `/oauth-server/revoke` | POST | 令牌撤销（RFC 7009） |
-| `/oauth-server/.well-known/oauth-authorization-server` | GET | OAuth 授权服务器元数据（RFC 8414） |
-| `/oauth-server/.well-known/openid-configuration` | GET | OIDC Discovery 元数据 |
-| `/oauth-server/jwks.json` | GET | ID Token 验签公钥（JWKS） |
+| 端点                                                     | 方法       | 用途                       |
+|--------------------------------------------------------|----------|--------------------------|
+| `/oauth-server/authorize`                              | GET/POST | 登录授权页，签发授权码或隐式令牌；支持 PKCE |
+| `/oauth-server/token`                                  | POST     | 授权码、密码、客户端凭证、刷新令牌        |
+| `/oauth-server/userinfo`                               | GET/POST | Bearer 访问令牌换取用户信息        |
+| `/oauth-server/introspect`                             | POST     | 令牌内省（RFC 7662）           |
+| `/oauth-server/revoke`                                 | POST     | 令牌撤销（RFC 7009）           |
+| `/oauth-server/.well-known/oauth-authorization-server` | GET      | OAuth 授权服务器元数据（RFC 8414） |
+| `/oauth-server/.well-known/openid-configuration`       | GET      | OIDC Discovery 元数据       |
+| `/oauth-server/jwks.json`                              | GET      | ID Token 验签公钥（JWKS）      |
 
 客户端认证支持：
 
@@ -223,7 +223,8 @@ OIDC 隐式示例（需 `implicit_enabled=true` 且客户端登记 `implicit`）
 `client_secret` 与 `password` 新写入只保存加盐迭代摘要；新增/修改时填写明文，编辑时留空保留原值，界面不回显摘要。
 为兼容历史数据库/外部导入数据，校验时还接受平台全局密钥 AES 密文与早期明文值；密文/明文不会进入 PBKDF2，
 只有摘要格式才做摘要校验，并对口令长度与盐长度设上限，避免异常历史值造成长时间计算。建议在升级后重置一次历史客户端密钥，使存储恢复为摘要。
-授予类型为多选下拉（无默认值，需操作人明确选择）；客户端认证方式为单选下拉（默认 `client_secret_basic`）；`启用`、`强制 PKCE` 为开关；字段说明中给出了各标准值的中文含义。
+授予类型为多选下拉（无默认值，需操作人明确选择）；客户端认证方式为单选下拉（默认 `client_secret_basic`）；`启用`、`强制 PKCE`
+为开关；字段说明中给出了各标准值的中文含义。
 
 每个接入客户端行提供 **“接入示例”** 操作，打开该客户端独立的接入说明页：
 

@@ -1,21 +1,9 @@
 package qingzhou.app.nginx;
 
-import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.nio.file.*;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,7 +11,7 @@ import qingzhou.api.AppContext;
 
 /**
  * nginx 安装位置与运行时文件布局。
- *
+ * <p>
  * 解析顺序：应用配置（path/nginxPath/home/prefix）→ 平台探测路径 → NGINX_HOME/NGINX_PREFIX
  * → 运行中进程 → PATH → 常见安装目录。配置优先，保证非标准安装目录也能纳管；
  * 进程与 PATH 兜底用于未显式配置的场景。

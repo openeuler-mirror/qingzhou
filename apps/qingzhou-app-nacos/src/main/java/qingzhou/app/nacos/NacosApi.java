@@ -1,13 +1,9 @@
 package qingzhou.app.nacos;
 
-import qingzhou.http.client.HttpClient;
-import qingzhou.http.client.HttpMethod;
-import qingzhou.http.client.Response;
-import qingzhou.json.Json;
+import java.util.*;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import qingzhou.http.client.*;
+import qingzhou.json.Json;
 
 /**
  * Nacos Open API 封装：统一拼装 accessToken、构造请求与解析响应。
@@ -149,7 +145,9 @@ public class NacosApi {
 
     // ==================== HTTP 与解析基础 ====================
 
-    /** 构造查询/表单参数：键为偶数位、值为奇数位，值按 String.valueOf 转换（与 URL 拼接行为一致）。 */
+    /**
+     * 构造查询/表单参数：键为偶数位、值为奇数位，值按 String.valueOf 转换（与 URL 拼接行为一致）。
+     */
     private static Map<String, String> params(Object... kv) {
         Map<String, String> result = new HashMap<>();
         for (int i = 0; i < kv.length; i += 2) {
@@ -158,7 +156,9 @@ public class NacosApi {
         return result;
     }
 
-    /** 配置类接口的三元定位参数 dataId + group + tenant；public 命名空间以空串表示。 */
+    /**
+     * 配置类接口的三元定位参数 dataId + group + tenant；public 命名空间以空串表示。
+     */
     private static Map<String, String> configQuery(String dataId, String group, String tenant) {
         return params("dataId", dataId, "group", group, "tenant", emptyIfNull(tenant));
     }

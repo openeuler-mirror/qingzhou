@@ -5,7 +5,7 @@ import qingzhou.api.QingzhouApp;
 import qingzhou.api.annotations.App;
 import qingzhou.api.annotations.I18n;
 
-@App(icon = "/icons/kafka.png", roles = "admin",
+@App(icon = "/logo.png", roles = "admin",
         name = {"Kafka管理", "en:Kafka Manager"},
         info = {"Kafka 管理应用，提供 Broker 状态、主题与分区、请求指标、JVM 与系统监控等功能。",
                 "en:Kafka management application with broker status, topics, partitions, request metrics, JVM and system monitoring."})

@@ -1,9 +1,6 @@
 package qingzhou.registry.web;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.function.Function;
 
 import org.osgi.service.component.annotations.Component;
@@ -12,9 +9,7 @@ import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.json.Json;
-import qingzhou.registry.AppStub;
-import qingzhou.registry.I18nService;
-import qingzhou.registry.Registry;
+import qingzhou.registry.*;
 
 @Component(property = HttpHandler.HANDLE_PATH + "=/app/list",
         service = {AppList.class, HttpHandler.class})
@@ -36,9 +31,11 @@ public class AppList extends AbstractMetaHandler {
         String lang = context.getParameter("lang");
         List<Map<String, String>> appBasicInfoList = new ArrayList<>();
         for (String localApp : registry.getAllLocalApps()) {
-            App app = localAppMeta(localApp);
+            AppStubLocal stub = registry.getLocalApp(localApp);
+            if (stub == null || stub.getAppMeta() == null) continue;
+            App app = stub.getAppMeta().getApp();
             if (app != null) {
-                appBasicInfoList.add(appInfo(registry.getLocalInstance(), app, lang));
+                appBasicInfoList.add(appInfo(registry.getLocalInstance(), app, lang, stub));
             }
         }
         registry.getAllRemoteInstances().forEach(instance -> {
@@ -48,7 +45,7 @@ public class AppList extends AbstractMetaHandler {
             // 直接从 InstanceInfo 取 meta，避免为读元数据组装重量级远程调用桩
             for (qingzhou.dto.meta.AppMeta appMeta : remoteInstance.getAppMetas()) {
                 if (appMeta == null || appMeta.getApp() == null) continue;
-                appBasicInfoList.add(appInfo(remoteInstance, appMeta.getApp(), lang));
+                appBasicInfoList.add(appInfo(remoteInstance, appMeta.getApp(), lang, null));
             }
         });
         return appBasicInfoList;
@@ -58,12 +55,7 @@ public class AppList extends AbstractMetaHandler {
         return function;
     }
 
-    private App localAppMeta(String localApp) {
-        AppStub stub = registry.getLocalApp(localApp);
-        return stub == null || stub.getAppMeta() == null ? null : stub.getAppMeta().getApp();
-    }
-
-    private Map<String, String> appInfo(InstanceInfo instanceInfo, App app, String lang) {
+    private Map<String, String> appInfo(InstanceInfo instanceInfo, App app, String lang, AppStubLocal appStubLocal) {
         Map<String, String> appInfo = new HashMap<>();
         appInfo.put(WebParameters.INSTANCE_ID, instanceInfo.getId());
         appInfo.put(WebParameters.APP_CODE, app.code);
@@ -72,6 +64,21 @@ public class AppList extends AbstractMetaHandler {
         appInfo.put("info", i18nService.getI18n(app.info, lang));
         // 探测型应用才有值，用于前端区分同名的多实例
         appInfo.put("detectedPath", app.detectedPath);
+        // 设置应用状态
+        appInfo.put("state", getState(app, appStubLocal));
+
         return appInfo;
+    }
+
+    private String getState(App app, AppStubLocal appStubLocal) {
+        String STATE_RUNNING = "running";
+        if (!app.detectionEnabled) return STATE_RUNNING;
+
+        if (app.detectedPath == null || app.detectedPath.isEmpty()) return "notFound";
+
+        if (appStubLocal != null) {
+            app.detectedPid = appStubLocal.getAppContext().getDetectedPid();
+        }
+        return app.detectedPid == null ? "notRunning" : STATE_RUNNING;
     }
 }

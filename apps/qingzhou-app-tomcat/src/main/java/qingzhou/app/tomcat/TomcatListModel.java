@@ -15,7 +15,9 @@ public abstract class TomcatListModel extends TomcatModelBase implements Page {
 
     protected abstract String idKey();
 
-    /** 读 JMX，JMX 读取本身会抛受检异常，交由调用方（loadData/monitor）统一上抛。 */
+    /**
+     * 读 JMX，JMX 读取本身会抛受检异常，交由调用方（loadData/monitor）统一上抛。
+     */
     protected <T> T readJmx(TomcatJmx.Reader<T> reader) throws Exception {
         return read(reader);
     }
@@ -35,7 +37,9 @@ public abstract class TomcatListModel extends TomcatModelBase implements Page {
         return loadDataUnchecked().stream().anyMatch(m -> id.equals(m.get(idKey())));
     }
 
-    /** total/contains 的接口契约不允许受检异常，此处转非受检异常上抛。 */
+    /**
+     * total/contains 的接口契约不允许受检异常，此处转非受检异常上抛。
+     */
     private List<Map<String, String>> loadDataUnchecked() {
         try {
             return loadData();
@@ -44,7 +48,9 @@ public abstract class TomcatListModel extends TomcatModelBase implements Page {
         }
     }
 
-    /** 按主键查找，供子类 show 复用。 */
+    /**
+     * 按主键查找，供子类 show 复用。
+     */
     protected Map<String, String> findById(String id) throws Exception {
         return loadData().stream().filter(m -> id.equals(m.get(idKey()))).findFirst().orElse(null);
     }

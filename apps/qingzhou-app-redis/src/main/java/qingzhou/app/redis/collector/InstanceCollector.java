@@ -1,10 +1,10 @@
 package qingzhou.app.redis.collector;
 
+import java.util.Map;
+
 import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.store.MetricsStore;
 import qingzhou.app.redis.util.RedisUtil;
-
-import java.util.Map;
 
 public class InstanceCollector {
 

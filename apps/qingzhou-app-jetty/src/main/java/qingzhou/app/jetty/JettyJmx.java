@@ -1,12 +1,6 @@
 package qingzhou.app.jetty;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-
+import java.util.*;
 import javax.management.MBeanServerConnection;
 import javax.management.ObjectName;
 
@@ -24,7 +18,9 @@ final class JettyJmx {
         String statsOn = "";
         String confidentialPort = "";
 
-        /** 监听探测目标：未绑定地址或绑定全部地址时回环访问。 */
+        /**
+         * 监听探测目标：未绑定地址或绑定全部地址时回环访问。
+         */
         String probeHost() {
             return host.isEmpty() || "0.0.0.0".equals(host) || "::".equals(host) ? "127.0.0.1" : host;
         }
@@ -33,7 +29,9 @@ final class JettyJmx {
     private JettyJmx() {
     }
 
-    /** 版本取自 {@code org.eclipse.jetty.server:type=server} 的 version 属性；取不到返回空串。 */
+    /**
+     * 版本取自 {@code org.eclipse.jetty.server:type=server} 的 version 属性；取不到返回空串。
+     */
     static String version(MBeanServerConnection server) throws Exception {
         for (ObjectName on : jettyBeans(server)) {
             if ("server".equals(typeOf(on))) {
@@ -44,7 +42,9 @@ final class JettyJmx {
         return "";
     }
 
-    /** 通道列表：匹配 type 含 connector 且能读到 port 的 MBean（兼容 Jetty 8 的 nio 与 9+ 的 server 域名）。 */
+    /**
+     * 通道列表：匹配 type 含 connector 且能读到 port 的 MBean（兼容 Jetty 8 的 nio 与 9+ 的 server 域名）。
+     */
     static List<ConnectorConfig> connectors(MBeanServerConnection server) throws Exception {
         List<ConnectorConfig> connectors = new ArrayList<>();
         for (ObjectName on : jettyBeans(server)) {
@@ -112,7 +112,9 @@ final class JettyJmx {
         }
     }
 
-    /** "/demo" -> "demo"，"/" -> ROOT。 */
+    /**
+     * "/demo" -> "demo"，"/" -> ROOT。
+     */
     private static String appName(String contextPath) {
         if (contextPath.isEmpty() || "/".equals(contextPath)) return "ROOT";
         String name = contextPath.startsWith("/") ? contextPath.substring(1) : contextPath;

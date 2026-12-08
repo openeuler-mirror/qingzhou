@@ -8,9 +8,9 @@ import java.util.Map;
 
 import qingzhou.api.ChartType;
 import qingzhou.api.FieldType;
+import qingzhou.api.action.Monitor;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
-import qingzhou.api.action.Monitor;
 
 /**
  * 操作系统监控：基础指标走标准 {@link OperatingSystemMXBean}，扩展指标（CPU 负载、物理内存、文件描述符）
@@ -130,7 +130,9 @@ public class OsMonitor extends qingzhou.api.ModelBase implements Monitor {
         }
     }
 
-    /** 反射调用平台专有 MXBean 的无参数值方法，返回 null 表示不可用。 */
+    /**
+     * 反射调用平台专有 MXBean 的无参数值方法，返回 null 表示不可用。
+     */
     private static Number invoke(Object bean, Class<?> clazz, String method) throws Exception {
         Method m = clazz.getMethod(method);
         Object r = m.invoke(bean);

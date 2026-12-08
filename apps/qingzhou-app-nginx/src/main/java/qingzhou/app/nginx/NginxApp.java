@@ -10,7 +10,7 @@ import qingzhou.logger.Logger;
 
 @I18n(name = {"基本信息", "en:Basic"}, code = "Basic")
 @I18n(name = {"配置信息", "en:Configuration"}, code = "Config")
-@App(code = "nginx", icon = "/icons/nginx.svg", roles = "admin",
+@App(code = "nginx", icon = "/logo.svg", roles = "admin",
         name = {"Nginx管理", "en:Nginx Manager"},
         info = {"本机 nginx 日常运维：状态查看、启停重载、配置校验与编辑、日志查看。",
                 "en:Manage local nginx: status, start/stop/reload, config test/edit and logs."})

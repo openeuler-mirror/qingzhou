@@ -24,7 +24,9 @@ final class Masking {
         return SENSITIVE_ASSIGNMENT.matcher(value).replaceAll("$1" + MASK);
     }
 
-    /** 单个 JVM 参数：{@code -Ddb.password=xxx} 之类的赋值同样遮蔽。 */
+    /**
+     * 单个 JVM 参数：{@code -Ddb.password=xxx} 之类的赋值同样遮蔽。
+     */
     static String argument(String argument) {
         return argument == null ? null : SENSITIVE_ASSIGNMENT.matcher(argument).replaceAll("$1" + MASK);
     }

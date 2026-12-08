@@ -1,11 +1,9 @@
 package qingzhou.app.redis.store;
 
+import java.util.*;
+
 import qingzhou.api.AppContext;
 import qingzhou.app.redis.store.model.AuditEntry;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 
 public class AuditStore extends AbstractStore<AuditEntry> {
 

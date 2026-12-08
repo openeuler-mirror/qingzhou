@@ -2,9 +2,7 @@ package qingzhou.app.nacos;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import qingzhou.api.ModelBase;
 import qingzhou.logger.Logger;
@@ -43,7 +41,9 @@ public abstract class NacosModelBase extends ModelBase {
         throw new Exception(operation + "失败: " + cause.getMessage(), cause);
     }
 
-    /** 前端传入的 id 可能含 URL 编码字符（如 dataId 中的斜杠），统一解码。 */
+    /**
+     * 前端传入的 id 可能含 URL 编码字符（如 dataId 中的斜杠），统一解码。
+     */
     protected String decode(String id) {
         try {
             return URLDecoder.decode(id, "UTF-8");
@@ -52,7 +52,9 @@ public abstract class NacosModelBase extends ModelBase {
         }
     }
 
-    /** 把查询结果按 listFields 投影为列表行。 */
+    /**
+     * 把查询结果按 listFields 投影为列表行。
+     */
     protected List<String[]> toRows(List<Map<String, String>> items, String[] listFields) {
         List<String[]> rows = new ArrayList<>(items.size());
         for (Map<String, String> item : items) {

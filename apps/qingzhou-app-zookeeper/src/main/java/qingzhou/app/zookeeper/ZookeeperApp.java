@@ -1,34 +1,24 @@
 package qingzhou.app.zookeeper;
 
+import java.io.*;
+import java.net.ConnectException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+
 import qingzhou.api.AppContext;
 import qingzhou.api.QingzhouApp;
 import qingzhou.api.annotations.App;
 import qingzhou.api.annotations.Menu;
-import qingzhou.app.zookeeper.util.FileUtil;
-import qingzhou.app.zookeeper.util.Util;
-import qingzhou.app.zookeeper.util.ZkJaaSConfigExtractor;
-import qingzhou.app.zookeeper.util.ZkPathExtractor;
-import qingzhou.http.client.HttpClient;
-import qingzhou.http.client.HttpMethod;
-import qingzhou.http.client.Request;
-import qingzhou.http.client.Response;
+import qingzhou.app.zookeeper.util.*;
+import qingzhou.http.client.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
-
-import java.io.*;
-import java.net.ConnectException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Properties;
 
 /**
  * Zookeeper 应用入口：启动时探测安装路径、加载配置并初始化监控元数据。
  */
-@App(icon = "Cloud", roles = "admin",
+@App(icon = "/logo.svg", roles = "admin",
         name = {"Zookeeper应用", "en:Zookeeper Application"},
         info = {"用于演示Zookeeper的核心功能，包括服务注册发现、配置管理等。", "en:Zookeeper application demo with service discovery and configuration management."})
 @Menu(name = {"概要", "en:Summary"}, code = "summary", icon = "House", order = 1)

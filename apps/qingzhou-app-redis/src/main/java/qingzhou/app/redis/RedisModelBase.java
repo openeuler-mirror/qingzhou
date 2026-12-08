@@ -1,11 +1,9 @@
 package qingzhou.app.redis;
 
-import qingzhou.api.ModelBase;
-import qingzhou.api.Request;
-import qingzhou.api.Response;
-import qingzhou.app.redis.util.RedisUtil;
-
 import java.util.Map;
+
+import qingzhou.api.*;
+import qingzhou.app.redis.util.RedisUtil;
 
 public class RedisModelBase extends ModelBase {
 

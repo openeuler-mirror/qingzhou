@@ -3,15 +3,13 @@ package qingzhou.app.redis.service;
 import java.util.*;
 
 import qingzhou.api.InputType;
+import qingzhou.api.action.*;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
-import qingzhou.api.action.*;
 import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.RedisModelBase;
 import qingzhou.app.redis.store.model.AuditEntry;
-import redis.clients.jedis.Jedis;
-import redis.clients.jedis.JedisCluster;
-import redis.clients.jedis.Pipeline;
+import redis.clients.jedis.*;
 import redis.clients.jedis.params.ScanParams;
 import redis.clients.jedis.resps.ScanResult;
 
@@ -432,7 +430,6 @@ public class KeyBrowser extends RedisModelBase implements Page, Add, Delete, Sho
         }
     }
 
-    
 
     @Override
     public Map<String, String> show(String id) {
@@ -462,7 +459,7 @@ public class KeyBrowser extends RedisModelBase implements Page, Add, Delete, Sho
         data.put("key", id);
         data.put("type", t);
         data.put("ttl", String.valueOf(ttlVal));
-        data.put("encoding", "-"); 
+        data.put("encoding", "-");
         fillValueCluster(data, jedisCluster, id, t);
         return data;
     }
@@ -634,7 +631,7 @@ public class KeyBrowser extends RedisModelBase implements Page, Add, Delete, Sho
                 if (v != null) jedis.set(id, v);
                 break;
             case "list":
-                
+
                 jedis.del(id);
                 if (v != null && !v.isEmpty()) {
                     for (String item : v.split("\n")) {
@@ -643,7 +640,7 @@ public class KeyBrowser extends RedisModelBase implements Page, Add, Delete, Sho
                 }
                 break;
             case "set":
-                
+
                 jedis.del(id);
                 if (v != null && !v.isEmpty()) {
                     for (String item : v.split("\n")) {
@@ -652,7 +649,7 @@ public class KeyBrowser extends RedisModelBase implements Page, Add, Delete, Sho
                 }
                 break;
             case "zset":
-                
+
                 jedis.del(id);
                 if (v != null && !v.isEmpty()) {
                     for (String item : v.split("\n")) {
@@ -667,7 +664,7 @@ public class KeyBrowser extends RedisModelBase implements Page, Add, Delete, Sho
                 }
                 break;
             case "hash":
-                
+
                 if (v != null) {
                     jedis.del(id);
                     for (String item : v.split("\n")) {
@@ -680,7 +677,7 @@ public class KeyBrowser extends RedisModelBase implements Page, Add, Delete, Sho
                 }
                 break;
         }
-        
+
         if (ttlStr != null && !ttlStr.isEmpty()) {
             long t = Long.parseLong(ttlStr);
             if (t > 0) jedis.expire(id, t);
@@ -737,7 +734,7 @@ public class KeyBrowser extends RedisModelBase implements Page, Add, Delete, Sho
                 }
                 break;
         }
-        
+
         if (ttlStr != null && !ttlStr.isEmpty()) {
             long t = Long.parseLong(ttlStr);
             if (t > 0) jedisCluster.expire(id, t);

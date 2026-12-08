@@ -1,8 +1,6 @@
 package qingzhou.app.redis.collector;
 
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 
 public class CollectorScheduler {
 
@@ -27,10 +25,10 @@ public class CollectorScheduler {
     }
 
     public static synchronized void initialize(InstanceCollector instanceCollector,
-                                                MachineCollector machineCollector,
-                                                Runnable alertCheckTask,
-                                                Runnable diagnoseTask,
-                                                Runnable slowLogTask) {
+                                               MachineCollector machineCollector,
+                                               Runnable alertCheckTask,
+                                               Runnable diagnoseTask,
+                                               Runnable slowLogTask) {
         if (instance != null) {
             instance.shutdown();
         }

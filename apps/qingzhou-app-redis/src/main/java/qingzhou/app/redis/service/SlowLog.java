@@ -1,5 +1,8 @@
 package qingzhou.app.redis.service;
 
+import java.text.SimpleDateFormat;
+import java.util.*;
+
 import qingzhou.api.action.Delete;
 import qingzhou.api.action.Page;
 import qingzhou.api.annotations.Model;
@@ -7,9 +10,6 @@ import qingzhou.api.annotations.ModelField;
 import qingzhou.app.redis.RedisModelBase;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.resps.Slowlog;
-
-import java.text.SimpleDateFormat;
-import java.util.*;
 
 @Model(code = "slowLog", icon = "Clock", menu = "redis-monitor", order = 3,
         name = {"慢查询日志", "en:Slow Log"},
@@ -36,7 +36,6 @@ public class SlowLog extends RedisModelBase implements Page, Delete {
             info = {"发起命令的客户端 IP:端口", "en:IP:port of the client that issued the command"})
     public String clientIp;
 
-    
 
     @Override
     public java.util.List<String[]> page(int pageNum, int pageSize,
@@ -129,7 +128,6 @@ public class SlowLog extends RedisModelBase implements Page, Delete {
         return false;
     }
 
-    
 
     @Override
     public void delete(String id) throws Exception {

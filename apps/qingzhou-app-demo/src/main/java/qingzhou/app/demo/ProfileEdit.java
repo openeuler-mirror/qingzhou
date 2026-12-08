@@ -4,10 +4,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 import qingzhou.api.InputType;
-import qingzhou.api.annotations.Model;
-import qingzhou.api.annotations.ModelField;
 import qingzhou.api.action.Show;
 import qingzhou.api.action.Update;
+import qingzhou.api.annotations.Model;
+import qingzhou.api.annotations.ModelField;
 
 /**
  * 演示菜单点击直接进入Edit编辑页的Model

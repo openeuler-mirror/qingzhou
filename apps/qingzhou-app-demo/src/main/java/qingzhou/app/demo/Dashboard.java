@@ -3,14 +3,10 @@ package qingzhou.app.demo;
 import java.util.HashMap;
 import java.util.Map;
 
-import qingzhou.api.ChartType;
-import qingzhou.api.FieldType;
-import qingzhou.api.Request;
+import qingzhou.api.*;
 import qingzhou.api.action.Monitor;
 import qingzhou.api.action.Show;
-import qingzhou.api.annotations.Model;
-import qingzhou.api.annotations.ModelAction;
-import qingzhou.api.annotations.ModelField;
+import qingzhou.api.annotations.*;
 
 /**
  * 首页仪表盘：聚合各业务模型的内存数据生成统计图表（饼图 / 柱状图 / 卡片）。

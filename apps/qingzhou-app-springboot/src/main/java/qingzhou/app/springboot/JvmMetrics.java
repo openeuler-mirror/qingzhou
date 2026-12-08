@@ -3,15 +3,7 @@ package qingzhou.app.springboot;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.Date;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Properties;
-
+import java.util.*;
 import javax.management.MBeanServerConnection;
 import javax.management.ObjectName;
 import javax.management.openmbean.CompositeData;
@@ -173,7 +165,9 @@ final class JvmMetrics {
         if (ports != null && !ports.isEmpty()) stats.put("listeningPorts", ports);
     }
 
-    /** 内存池用量列表（堆 / 非堆分区）。 */
+    /**
+     * 内存池用量列表（堆 / 非堆分区）。
+     */
     static List<Map<String, String>> memoryPoolRows(MBeanServerConnection server) throws Exception {
         List<Map<String, String>> rows = new ArrayList<>();
         for (ObjectName name : Diagnostics.names(server, "java.lang:type=MemoryPool,*")) {
@@ -203,7 +197,9 @@ final class JvmMetrics {
         if (max > 0) row.put(maxKey, Diagnostics.mb(max));
     }
 
-    /** 各垃圾回收器统计，含最近一次 GC 的耗时与结束时间。 */
+    /**
+     * 各垃圾回收器统计，含最近一次 GC 的耗时与结束时间。
+     */
     static List<Map<String, String>> gcRows(MBeanServerConnection server) throws Exception {
         List<Map<String, String>> rows = new ArrayList<>();
         // GcInfo.endTime 是"距 JVM 启动的毫秒数"，需叠加 StartTime 才能转成绝对时间
