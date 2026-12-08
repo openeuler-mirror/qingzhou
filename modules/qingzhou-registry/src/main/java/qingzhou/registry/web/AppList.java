@@ -62,12 +62,32 @@ public class AppList extends AbstractMetaHandler {
         appInfo.put("icon", app.icon); // 只给图标名或路径，图片内容由客户端另行请求 /-/icon
         appInfo.put("name", i18nService.getI18n(app.name, lang));
         appInfo.put("info", i18nService.getI18n(app.info, lang));
+        // 应用标签，逗号分隔的字符串；没有设置标签时为空字符串
+        appInfo.put("labels", normalizeLabels(app.labels));
         // 探测型应用才有值，用于前端区分同名的多实例
         appInfo.put("detectedPath", app.detectedPath);
         // 设置应用状态
         appInfo.put("state", getState(app, appStubLocal));
 
         return appInfo;
+    }
+
+    /**
+     * 整理逗号分隔的标签原文：去掉首尾空格和空项，重复的只保留第一个，保持书写顺序，再用逗号拼回。
+     * 标签本身不能包含逗号。
+     */
+    static String normalizeLabels(String labels) {
+        return String.join(",", splitLabels(labels));
+    }
+
+    private static List<String> splitLabels(String labels) {
+        List<String> result = new ArrayList<>();
+        if (labels == null) return result;
+        for (String label : labels.split(",")) {
+            String trimmed = label.trim();
+            if (!trimmed.isEmpty() && !result.contains(trimmed)) result.add(trimmed);
+        }
+        return result;
     }
 
     private String getState(App app, AppStubLocal appStubLocal) {

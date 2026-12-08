@@ -40,4 +40,10 @@ public @interface App {
      * 应用说明，国际化数组。
      */
     String[] info() default {};
+
+    /**
+     * 应用标签，逗号分隔，可设置多个，例如 {@code "monitor,middleware"}。
+     * 标签在应用中心原样展示（不参与国际化），并可按标签筛选应用；标签本身不能包含逗号。
+     */
+    String labels() default "";
 }
