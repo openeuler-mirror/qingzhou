@@ -12,8 +12,7 @@ import qingzhou.logger.Logger;
         name = {"接入客户端", "en:Client"},
         info = {"OAuth 2.0 / OIDC 接入方凭据、回调地址与授权策略",
                 "en:OAuth 2.0 / OIDC client credentials, redirect uris and policy"},
-        icon = "Grid",
-        menu = "access")
+        icon = "Grid")
 @OverrideDefaultActions({
         @ModelAction(code = "add", icon = "Check", order = 1, add = true,
                 name = {"保存", "en:Save"},

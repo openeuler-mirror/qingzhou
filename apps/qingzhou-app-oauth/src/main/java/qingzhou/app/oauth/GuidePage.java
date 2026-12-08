@@ -125,7 +125,7 @@ public final class GuidePage implements HttpHandler {
                 .append(row("授权范围", badges(value(client, "scope"), GuidePage::scopeLabel)))
                 .append(row("回调地址", "<code>" + text(first(Security.splitRedirects(value(client, "redirect_uri")), "（未配置）")) + "</code>"))
                 .append(row("客户端密钥", publicClient ? "无需密钥（公开客户端）" : text(secret)))
-                .append("</table><p class=\"muted\">授权页登录/密码模式使用“接入管理 → 资源拥有者”的账号，"
+                .append("</table><p class=\"muted\">授权页登录/密码模式使用“资源拥有者”菜单下的账号，"
                         + "不是这里的 client_id / client_secret。</p></div>");
     }
 

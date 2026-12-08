@@ -13,8 +13,7 @@ import qingzhou.logger.Logger;
         name = {"资源拥有者", "en:User"},
         info = {"授权页和密码模式使用的资源拥有者账号，与接入客户端相互独立；也是 OIDC 用户信息来源",
                 "en:Resource owner accounts for consent-page/password login, independent of OAuth clients"},
-        icon = "User",
-        menu = "access")
+        icon = "User")
 @OverrideDefaultActions({@ModelAction(code = "add", icon = "Check", order = 1, add = true,
         name = {"保存", "en:Save"},
         info = {"保存新建用户；校验失败时直接返回可读错误", "en:Create the user; validation errors are returned to the form"}),

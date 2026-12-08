@@ -206,7 +206,7 @@ OIDC 隐式示例（需 `implicit_enabled=true` 且客户端登记 `implicit`）
 
 ## 5. 管理控制台
 
-“接入管理”菜单下提供两个模型：
+管控台提供两个一级菜单：
 
 - **接入客户端**（`client`）：`client_id`、`client_secret`、`client_name`、多个 `redirect_uri`、
   `grant_types`、`scope`、`token_endpoint_auth_method`、`require_pkce`、令牌 TTL、`enabled`。

@@ -6,7 +6,6 @@ import java.util.concurrent.*;
 import qingzhou.api.AppContext;
 import qingzhou.api.QingzhouApp;
 import qingzhou.api.annotations.App;
-import qingzhou.api.annotations.Menu;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.http.server.HttpServer;
 import qingzhou.json.Json;
@@ -16,7 +15,6 @@ import qingzhou.logger.Logger;
         name = {"OAuth 授权服务", "en:OAuth Server"},
         info = {"提供 OAuth 2.0 / OpenID Connect 1.0 授权码、PKCE、ID Token、发现、JWKS、内省与撤销能力。",
                 "en:OAuth 2.0 / OpenID Connect 1.0 server with authorization code, PKCE, ID Token, discovery, JWKS, introspection and revocation."})
-@Menu(name = {"接入管理", "en:Access Management"}, code = "access", icon = "Grid", order = 1)
 public class OAuthApp implements QingzhouApp {
     private static final String PATH_PREFIX = "/oauth-server";
     private static final String[] ENDPOINT_PATHS = {
