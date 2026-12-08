@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>qingzhou</groupId>
+        <artifactId>apps</artifactId>
+        <version>${revision}</version>
+    </parent>
+    <artifactId>qingzhou-app-rocketmq</artifactId>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.apache.rocketmq</groupId>
+            <artifactId>rocketmq-tools</artifactId>
+            <version>4.9.3</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <Qingzhou-Detection-Enabled>true</Qingzhou-Detection-Enabled>
+                            <Qingzhou-Detection-Feature-Files>bin/mqbroker,conf/broker.conf</Qingzhou-Detection-Feature-Files>
+                            <Qingzhou-Detection-Env-Vars>ROCKETMQ_HOME</Qingzhou-Detection-Env-Vars>
+                            <Qingzhou-Detection-Scan-Roots>user.home,/usr/local,/opt,/opt/homebrew/opt</Qingzhou-Detection-Scan-Roots>
+                            <Qingzhou-Detection-Process-Keywords>org.apache.rocketmq.broker.BrokerStartup</Qingzhou-Detection-Process-Keywords>
+                            <!-- runbroker.sh 以 -cp .:<base>/conf:<base>/lib/* 启动，从 conf 前的安装目录反推 -->
+                            <Qingzhou-Detection-Process-Home-Regex>-cp\s+\S*?:(\S+?)/conf:</Qingzhou-Detection-Process-Home-Regex>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
