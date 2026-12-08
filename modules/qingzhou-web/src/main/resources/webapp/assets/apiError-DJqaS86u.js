@@ -1,1 +1,0 @@
-import{a as t}from"./axios-DhXgJQ-f.js";import{c as s}from"./element-plus-DlY_IIgw.js";import"./vendor-Bm7N-12P.js";import{t as i}from"./index-BWQRM91_.js";function f(r){return t.isCancel(r)}function p(r,o){s.error(r.msg||i(o))}function u(r,o){const e=r;if((e?.code==="TIMEOUT"||e?.code==="NETWORK")&&e.message){s.error(e.message);return}s.error(i(o))}export{f as i,u as n,p as r};
