@@ -1,6 +1,5 @@
 package qingzhou.app.oauth;
 
-import java.sql.SQLException;
 import java.util.*;
 
 import qingzhou.api.InputType;
@@ -82,7 +81,7 @@ public class UserModel extends ModelBase implements Page, Show, Delete, Add, Upd
     public int total(Map<String, String> query) {
         try {
             return store.count(Store.USER_TABLE, "username", ClientModel.keyword(query, "userName"));
-        } catch (SQLException e) {
+        } catch (Exception e) {
             throw new IllegalStateException(e);
         }
     }
@@ -91,7 +90,7 @@ public class UserModel extends ModelBase implements Page, Show, Delete, Add, Upd
     public boolean contains(String id) {
         try {
             return store.exists(Store.USER_TABLE, id);
-        } catch (SQLException e) {
+        } catch (Exception e) {
             throw new IllegalStateException(e);
         }
     }

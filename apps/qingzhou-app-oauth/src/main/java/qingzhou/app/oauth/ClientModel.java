@@ -1,6 +1,5 @@
 package qingzhou.app.oauth;
 
-import java.sql.SQLException;
 import java.util.*;
 
 import qingzhou.api.*;
@@ -131,7 +130,7 @@ public class ClientModel extends ModelBase implements Page, Show, Delete, Add, U
     public int total(Map<String, String> query) {
         try {
             return store.count(Store.CLIENT_TABLE, "client_id", keyword(query, "client_id"));
-        } catch (SQLException e) {
+        } catch (Exception e) {
             throw new IllegalStateException(e);
         }
     }
@@ -140,7 +139,7 @@ public class ClientModel extends ModelBase implements Page, Show, Delete, Add, U
     public boolean contains(String id) {
         try {
             return store.exists(Store.CLIENT_TABLE, id);
-        } catch (SQLException e) {
+        } catch (Exception e) {
             throw new IllegalStateException(e);
         }
     }

@@ -1,17 +1,21 @@
 package qingzhou.app.oauth;
 
 import java.nio.charset.StandardCharsets;
-import java.sql.SQLException;
 import java.util.*;
 
 import qingzhou.api.AppContext;
 import qingzhou.crypto.Crypto;
 import qingzhou.crypto.MessageDigest;
+import qingzhou.json.Json;
+import qingzhou.store.StoreFactory;
 
 /**
- * OAuth 2.0 数据存取抽象：内存与 JDBC 两种实现共享令牌签发、摘要校验与种子数据逻辑。
+ * OAuth 2.0 数据存取：业务语义、摘要校验与种子数据在此，持久化委托平台的键值 Store，
+ * 数据库等存储后端由平台统一支持。
  */
-public abstract class Store {
+public final class Store {
+    static final String STORE_NAME = "qingzhou-app-oauth";
+
     static final String CLIENT_TABLE = "oauth_client";
     static final String USER_TABLE = "oauth_user";
     static final String AUTH_CODE_TABLE = "oauth_auth_code";
@@ -24,6 +28,12 @@ public abstract class Store {
     static final long DEFAULT_ACCESS_TOKEN_TTL = 7200;
     static final long DEFAULT_REFRESH_TOKEN_TTL = 604800;
     private static final long DEFAULT_AUTH_CODE_TTL = 600;
+
+    private static final String CLIENT_PREFIX = "c_";
+    private static final String USER_PREFIX = "u_";
+    private static final String AUTH_CODE_PREFIX = "a_";
+    private static final String TOKEN_PREFIX = "t_";
+    private static final String REFRESH_PREFIX = "r_";
 
     private static final Map<String, Set<String>> TABLE_COLUMNS = new LinkedHashMap<>();
     private static final Set<String> SECRET_COLUMNS = new HashSet<>(Arrays.asList("client_secret", "password"));
@@ -42,15 +52,20 @@ public abstract class Store {
 
     private static volatile Store instance;
 
-    final MessageDigest messageDigest;
-    final Crypto crypto;
+    private final qingzhou.store.Store backend;
+    private final Json json;
+    private final MessageDigest messageDigest;
+    private final Crypto crypto;
     final long accessTokenTtl;
     final long refreshTokenTtl;
     final long authCodeTtl;
     final String defaultScope;
-    final String issuer;
+    private final String issuer;
 
-    Store(MessageDigest messageDigest, Crypto crypto, Map<String, String> config) {
+    private Store(qingzhou.store.Store backend, Json json, MessageDigest messageDigest, Crypto crypto,
+                  Map<String, String> config) {
+        this.backend = backend;
+        this.json = json;
         this.messageDigest = messageDigest;
         this.crypto = crypto;
         this.accessTokenTtl = positive(config.get("access_token_ttl"), DEFAULT_ACCESS_TOKEN_TTL);
@@ -63,7 +78,7 @@ public abstract class Store {
     }
 
     /**
-     * 应用与模型共享同一 Store 实例；storage 默认 memory，配置 jdbc 时切换。
+     * 应用与模型共享同一 Store 实例；持久化使用平台按应用名隔离的 Store。
      */
     public static Store get(AppContext appContext) throws Exception {
         if (instance != null) return instance;
@@ -73,64 +88,175 @@ public abstract class Store {
             Map<String, String> config = appContext.getAppConfig();
             Crypto crypto = appContext.getService(Crypto.class);
             if (crypto == null) throw new IllegalStateException("Crypto 不可用，无法校验客户端密钥与用户口令");
+            Json json = appContext.getService(Json.class);
+            if (json == null) throw new IllegalStateException("Json 不可用，无法序列化 OAuth 数据");
 
-            String mode = config.getOrDefault("storage", "memory").trim().toLowerCase(Locale.ROOT);
-            Store store;
-            if ("memory".equals(mode)) {
-                store = new MemoryStore(crypto.getMessageDigest(), crypto, config);
-            } else if ("jdbc".equals(mode)) {
-                store = JdbcStore.create(appContext, crypto.getMessageDigest(), crypto, config);
-            } else {
-                throw new IllegalArgumentException("不支持的 storage: " + mode + "（可选 memory / jdbc）");
-            }
+            StoreFactory factory = appContext.getService(StoreFactory.class);
+            if (factory == null) throw new IllegalStateException("StoreFactory 不可用，无法初始化 OAuth 存储");
 
-            store.init();
+            Store store = new Store(factory.getStore(STORE_NAME), json,
+                    crypto.getMessageDigest(), crypto, config);
             if (Boolean.parseBoolean(config.getOrDefault("seed_demo", "false"))) store.seed();
             instance = store;
             return store;
         }
     }
 
-    abstract void init() throws Exception;
+    void cleanup() throws Exception {
+        long now = now();
+        for (String key : backend.keys()) {
+            if (key.startsWith(AUTH_CODE_PREFIX)) {
+                Map<String, String> row = getByKey(key);
+                if (row != null && (expired(row, "expires_at")
+                        || "1".equals(row.get("used")) && now - parseLong(row.get("create_time")) > 3600)) {
+                    backend.delete(key);
+                }
+            } else if (key.startsWith(TOKEN_PREFIX)) {
+                Map<String, String> row = getByKey(key);
+                if (row != null && expired(row, "expires_at") && expired(row, "refresh_expires_at")) {
+                    backend.delete(key);
+                    String refreshToken = row.get("refresh_token");
+                    if (!Security.isEmpty(refreshToken)) backend.delete(refreshKey(refreshToken));
+                }
+            }
+        }
+    }
 
-    abstract void cleanup() throws SQLException;
+    Map<String, String> findClient(String clientId) throws Exception {
+        if (Security.isEmpty(clientId)) return null;
+        for (Map<String, String> row : scan(CLIENT_TABLE)) {
+            if (clientId.equals(row.get("client_id"))) return row;
+        }
+        return null;
+    }
 
-    abstract String storageMode();
+    Map<String, String> findUser(String userName) throws Exception {
+        if (Security.isEmpty(userName)) return null;
+        for (Map<String, String> row : scan(USER_TABLE)) {
+            if (userName.equals(row.get("username"))) return row;
+        }
+        return null;
+    }
 
-    abstract Map<String, String> findClient(String clientId) throws SQLException;
+    void saveAuthCode(Map<String, String> authCode) throws Exception {
+        Map<String, String> row = new LinkedHashMap<>(authCode);
+        String code = row.get("code");
+        if (Security.isEmpty(code)) throw new IllegalArgumentException("授权码不能为空");
+        row.put("id", code);
+        putByKey(AUTH_CODE_PREFIX, code, row);
+    }
 
-    abstract Map<String, String> findUser(String userName) throws SQLException;
+    Map<String, String> findUsableAuthCode(String code, String clientId) throws Exception {
+        Map<String, String> row = show(AUTH_CODE_TABLE, code);
+        if (row == null || clientId == null || !clientId.equals(row.get("client_id"))
+                || "1".equals(row.get("used")) || expired(row, "expires_at")) {
+            return null;
+        }
+        return row;
+    }
 
-    abstract void saveAuthCode(Map<String, String> authCode) throws SQLException;
+    synchronized boolean consumeAuthCode(String id) throws Exception {
+        Map<String, String> row = show(AUTH_CODE_TABLE, id);
+        if (row == null || "1".equals(row.get("used")) || expired(row, "expires_at")) return false;
+        row.put("used", "1");
+        putByKey(AUTH_CODE_PREFIX, id, row);
+        return true;
+    }
 
-    abstract Map<String, String> findUsableAuthCode(String code, String clientId) throws SQLException;
+    void saveToken(Map<String, String> token) throws Exception {
+        Map<String, String> row = new LinkedHashMap<>(token);
+        String accessToken = row.get("access_token");
+        if (Security.isEmpty(accessToken)) throw new IllegalArgumentException("访问令牌不能为空");
+        row.put("id", accessToken);
+        String text = json.toJson(row);
+        backend.put(TOKEN_PREFIX + encode(accessToken), text);
+        String refreshToken = row.get("refresh_token");
+        if (!Security.isEmpty(refreshToken)) backend.put(REFRESH_PREFIX + encode(refreshToken), text);
+    }
 
-    abstract boolean consumeAuthCode(String id) throws SQLException;
+    Map<String, String> findValidAccessToken(String accessToken) throws Exception {
+        if (Security.isEmpty(accessToken)) return null;
+        Map<String, String> row = getByKey(TOKEN_PREFIX + encode(accessToken));
+        return row != null && !expired(row, "expires_at") ? row : null;
+    }
 
-    abstract void saveToken(Map<String, String> token) throws SQLException;
+    Map<String, String> findValidRefreshToken(String refreshToken, String clientId) throws Exception {
+        if (Security.isEmpty(refreshToken) || clientId == null) return null;
+        Map<String, String> row = getByKey(REFRESH_PREFIX + encode(refreshToken));
+        if (row == null || !clientId.equals(row.get("client_id"))) return null;
+        return expired(row, "refresh_expires_at") ? null : row;
+    }
 
-    abstract Map<String, String> findValidAccessToken(String accessToken) throws SQLException;
+    Map<String, String> findToken(String token) throws Exception {
+        if (Security.isEmpty(token)) return null;
+        Map<String, String> row = getByKey(TOKEN_PREFIX + encode(token));
+        return row != null ? row : getByKey(REFRESH_PREFIX + encode(token));
+    }
 
-    abstract Map<String, String> findValidRefreshToken(String refreshToken, String clientId) throws SQLException;
+    synchronized boolean deleteToken(String id) throws Exception {
+        Map<String, String> row = show(TOKEN_TABLE, id);
+        if (row == null) return false;
+        backend.delete(TOKEN_PREFIX + encode(id));
+        String refreshToken = row.get("refresh_token");
+        if (!Security.isEmpty(refreshToken)) backend.delete(REFRESH_PREFIX + encode(refreshToken));
+        return true;
+    }
 
-    abstract Map<String, String> findToken(String token) throws SQLException;
+    List<String[]> page(String table, String searchColumn, int pageNum, int pageSize,
+                        String keyword, String[] listFields) throws Exception {
+        List<Map<String, String>> rows = matching(table, searchColumn, keyword);
+        rows.sort(Comparator.comparing(row -> row.getOrDefault("id", "")));
+        int size = Math.max(1, Math.min(pageSize, 100));
+        int from = Math.max(0, (Math.max(pageNum, 1) - 1) * size);
+        List<String[]> result = new ArrayList<>();
+        for (int i = from; i < Math.min(from + size, rows.size()); i++) {
+            Map<String, String> row = rows.get(i);
+            String[] data = new String[listFields.length];
+            for (int j = 0; j < listFields.length; j++) {
+                data[j] = row.getOrDefault(listFields[j].toLowerCase(Locale.ROOT), "");
+            }
+            result.add(data);
+        }
+        return result;
+    }
 
-    abstract boolean deleteToken(String id) throws SQLException;
+    int count(String table, String searchColumn, String keyword) throws Exception {
+        return matching(table, searchColumn, keyword).size();
+    }
 
-    abstract List<String[]> page(String table, String searchColumn, int pageNum, int pageSize,
-                                 String keyword, String[] listFields) throws SQLException;
+    Map<String, String> show(String table, String id) throws Exception {
+        if (Security.isEmpty(id)) return null;
+        return getByKey(key(table, id));
+    }
 
-    abstract int count(String table, String searchColumn, String keyword) throws SQLException;
+    void insertRow(String table, Map<String, String> row) throws Exception {
+        putByKey(prefix(table), row.get("id"), row);
+    }
 
-    abstract Map<String, String> show(String table, String id) throws SQLException;
+    void updateRow(String table, String id, Map<String, String> row) throws Exception {
+        Map<String, String> existing = show(table, id);
+        if (existing == null) return;
+        existing.putAll(row);
+        existing.put("id", id);
+        putByKey(prefix(table), id, existing);
+    }
 
-    abstract void insertRow(String table, Map<String, String> row) throws SQLException;
+    void deleteRow(String table, String id) throws Exception {
+        if (!Security.isEmpty(id)) backend.delete(key(table, id));
+    }
 
-    abstract void updateRow(String table, String id, Map<String, String> row) throws SQLException;
-
-    abstract void deleteRow(String table, String id) throws SQLException;
-
-    abstract void deleteBy(String table, String column, String value) throws SQLException;
+    void deleteBy(String table, String column, String value) throws Exception {
+        if (value == null) return;
+        for (Map<String, String> row : scan(table)) {
+            if (value.equals(row.get(column))) {
+                if (TOKEN_TABLE.equals(table)) {
+                    deleteToken(row.get("id"));
+                } else {
+                    deleteRow(table, row.get("id"));
+                }
+            }
+        }
+    }
 
     final boolean verifySecret(String provided, String stored) {
         if (Security.isEmpty(provided) || Security.isEmpty(stored)) return false;
@@ -169,11 +295,11 @@ public abstract class Store {
                 provided.getBytes(StandardCharsets.UTF_8), stored.getBytes(StandardCharsets.UTF_8));
     }
 
-    final boolean hasUsers() throws SQLException {
+    final boolean hasUsers() throws Exception {
         return count(USER_TABLE, "username", "") > 0;
     }
 
-    final boolean verifyPassword(String userName, String password) throws SQLException {
+    final boolean verifyPassword(String userName, String password) throws Exception {
         Map<String, String> user = findUser(userName);
         return user != null && isEnabled(user) && verifySecret(password, user.get("password"));
     }
@@ -182,7 +308,7 @@ public abstract class Store {
      * 签发令牌；client_credentials 与 implicit 不签发 refresh_token。
      */
     final Map<String, Object> issueToken(String clientId, String userName, String scope,
-                                         boolean includeRefresh) throws SQLException {
+                                         boolean includeRefresh) throws Exception {
         Map<String, String> client = findClient(clientId);
         long accessTtl = accessTtl(client);
         long refreshTtl = positive(client == null ? null : client.get("refresh_token_ttl"), refreshTokenTtl);
@@ -195,7 +321,6 @@ public abstract class Store {
         long now = now();
 
         Map<String, String> row = new LinkedHashMap<>();
-        row.put("id", UUID.randomUUID().toString());
         row.put("access_token", accessToken);
         row.put("refresh_token", refreshToken);
         row.put("client_id", clientId);
@@ -216,7 +341,10 @@ public abstract class Store {
         return response;
     }
 
-    final void insert(String table, Map<String, String> data) throws SQLException {
+    final void insert(String table, Map<String, String> data) throws Exception {
+        if (!CLIENT_TABLE.equals(table) && !USER_TABLE.equals(table)) {
+            throw new IllegalArgumentException("不支持插入的表: " + table);
+        }
         Map<String, String> row = canonicalRow(table, data);
         row.put("id", UUID.randomUUID().toString());
         row.put("create_time", String.valueOf(now()));
@@ -225,7 +353,10 @@ public abstract class Store {
         insertRow(table, row);
     }
 
-    final void update(String table, String id, Map<String, String> data) throws SQLException {
+    final void update(String table, String id, Map<String, String> data) throws Exception {
+        if (!CLIENT_TABLE.equals(table) && !USER_TABLE.equals(table)) {
+            throw new IllegalArgumentException("不支持更新的表: " + table);
+        }
         Map<String, String> row = canonicalRow(table, data);
         row.remove("id");
         row.remove("create_time");
@@ -234,7 +365,10 @@ public abstract class Store {
         updateRow(table, id, row);
     }
 
-    final void delete(String table, String id) throws SQLException {
+    final void delete(String table, String id) throws Exception {
+        if (!CLIENT_TABLE.equals(table) && !USER_TABLE.equals(table)) {
+            throw new IllegalArgumentException("不支持删除的表: " + table);
+        }
         Map<String, String> row = show(table, id);
         if (row == null) return;
         deleteRow(table, id);
@@ -242,13 +376,13 @@ public abstract class Store {
         if (CLIENT_TABLE.equals(table)) {
             deleteBy(AUTH_CODE_TABLE, "client_id", row.get("client_id"));
             deleteBy(TOKEN_TABLE, "client_id", row.get("client_id"));
-        } else if (USER_TABLE.equals(table)) {
+        } else {
             deleteBy(AUTH_CODE_TABLE, "username", row.get("username"));
             deleteBy(TOKEN_TABLE, "username", row.get("username"));
         }
     }
 
-    final boolean exists(String table, String id) throws SQLException {
+    final boolean exists(String table, String id) throws Exception {
         return show(table, id) != null;
     }
 
@@ -264,7 +398,7 @@ public abstract class Store {
         return defaultScope;
     }
 
-    private void seed() throws SQLException {
+    private void seed() throws Exception {
         if (findClient("test_client") != null) return;
 
         insert(CLIENT_TABLE, row("client_id", "test_client", "client_secret", "test_secret",
@@ -277,6 +411,68 @@ public abstract class Store {
                 "nickname", "管理员", "email", "admin@example.com", "rolename", "system", "enabled", "true"));
         insert(USER_TABLE, row("username", "test", "password", "test123",
                 "nickname", "测试用户", "email", "test@example.com", "rolename", "auditor", "enabled", "true"));
+    }
+
+    private List<Map<String, String>> scan(String table) throws Exception {
+        List<Map<String, String>> rows = new ArrayList<>();
+        String prefix = prefix(table);
+        for (String key : backend.keys()) {
+            if (key.startsWith(prefix)) {
+                Map<String, String> row = getByKey(key);
+                if (row != null) rows.add(row);
+            }
+        }
+        return rows;
+    }
+
+    private List<Map<String, String>> matching(String table, String searchColumn, String keyword) throws Exception {
+        Set<String> columns = columns(table);
+        String column = searchColumn.toLowerCase(Locale.ROOT);
+        if (!columns.contains(column)) throw new IllegalArgumentException("非法字段: " + searchColumn);
+        String search = Security.isEmpty(keyword) ? null : keyword.toLowerCase(Locale.ROOT);
+        List<Map<String, String>> result = new ArrayList<>();
+        for (Map<String, String> row : scan(table)) {
+            if (search == null || row.getOrDefault(column, "").toLowerCase(Locale.ROOT).contains(search)) {
+                result.add(row);
+            }
+        }
+        return result;
+    }
+
+    private Map<String, String> getByKey(String key) throws Exception {
+        String text = backend.get(key);
+        if (text == null) return null;
+        Map<?, ?> parsed = json.fromJson(text, Map.class);
+        Map<String, String> row = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : parsed.entrySet()) {
+            if (entry.getValue() != null) row.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
+        }
+        return row;
+    }
+
+    private void putByKey(String prefix, String id, Map<String, String> row) throws Exception {
+        if (Security.isEmpty(id)) throw new IllegalArgumentException("记录 id 不能为空");
+        backend.put(prefix + encode(id), json.toJson(row));
+    }
+
+    private String key(String table, String id) {
+        return prefix(table) + encode(id);
+    }
+
+    private String refreshKey(String refreshToken) {
+        return REFRESH_PREFIX + encode(refreshToken);
+    }
+
+    private static String prefix(String table) {
+        if (CLIENT_TABLE.equals(table)) return CLIENT_PREFIX;
+        if (USER_TABLE.equals(table)) return USER_PREFIX;
+        if (AUTH_CODE_TABLE.equals(table)) return AUTH_CODE_PREFIX;
+        if (TOKEN_TABLE.equals(table)) return TOKEN_PREFIX;
+        throw new IllegalArgumentException("非法表名: " + table);
+    }
+
+    private static String encode(String value) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8));
     }
 
     private Map<String, String> canonicalRow(String table, Map<String, String> data) {
@@ -299,8 +495,6 @@ public abstract class Store {
             putIfEmpty(row, "enabled", "true");
         } else if (USER_TABLE.equals(table)) {
             putIfEmpty(row, "enabled", "true");
-        } else if (TOKEN_TABLE.equals(table)) {
-            putIfEmpty(row, "token_type", TOKEN_TYPE);
         }
     }
 
@@ -362,6 +556,15 @@ public abstract class Store {
             }
         }
         return defaultValue;
+    }
+
+    private static long parseLong(String value) {
+        if (Security.isEmpty(value)) return 0;
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     private static Set<String> setOf(String... values) {

@@ -104,7 +104,7 @@ public class OAuthApp implements QingzhouApp {
 
         if (logger != null) {
             logger.info("oauth 授权服务已就绪：" + PATH_PREFIX
-                    + "（storage=" + store.storageMode() + ", implicit=" + implicitEnabled
+                    + "（store=platform, implicit=" + implicitEnabled
                     + ", pkce_required=" + pkceRequired + ", revoke_anonymous=" + revokeAllowAnonymous
                     + ", oidc=true）");
         }
