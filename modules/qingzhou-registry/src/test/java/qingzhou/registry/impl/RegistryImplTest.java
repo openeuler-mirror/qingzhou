@@ -148,6 +148,30 @@ public class RegistryImplTest {
     }
 
     @Test
+    public void removeRemoteInstance_recordedAsOffline_untilSameHostAndPortRegistersAgain() {
+        RegistryImpl registry = newRegistry();
+        registry.addRemoteInstance(newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1));
+
+        registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
+
+        // 被移除的实例留一条离线记录：保留基本字段，下线时间有值，不保留应用
+        Assert.assertEquals(registry.getOfflineInstances().size(), 1);
+        InstanceInfo offline = registry.getOfflineInstances().get(0);
+        Assert.assertEquals(offline.getHost(), "remote-host");
+        Assert.assertEquals(offline.getPlatformVersion(), "version1.0");
+        Assert.assertTrue(offline.getRefreshTime() > 0);
+        Assert.assertTrue(offline.getAppMetas().isEmpty());
+
+        // 同一主机和端口的实例重新上线后，离线记录清除
+        registry.addRemoteInstance(newRemoteInstance("another-instance", APP_CODE_1));
+        Assert.assertTrue(registry.getOfflineInstances().isEmpty());
+
+        // 移除不存在的实例不会产生离线记录
+        registry.removeRemoteInstance("not-exists");
+        Assert.assertTrue(registry.getOfflineInstances().isEmpty());
+    }
+
+    @Test
     public void unregisteredInstanceId_getRemoteInstance_returnNull() {
         RegistryImpl registry = newRegistry();
 

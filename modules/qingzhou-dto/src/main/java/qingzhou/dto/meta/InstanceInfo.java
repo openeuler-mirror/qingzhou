@@ -1,5 +1,6 @@
 package qingzhou.dto.meta;
 
+import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,7 +21,26 @@ public class InstanceInfo {
     // 旧版 Agent 报文无此字段：空串表示无前缀，属跨版本边界契约而非进程内兜底
     private String contextPath = "";
     private String platformVersion;
+    // 实例的系统信息：实例注册时从 Java 运行时读取并随注册报文上报；旧版本实例不上报时保持默认值
+    private String os = "";
+    private int cpuCores;
+    private long totalMemoryBytes;
     private final List<AppMeta> appMetas = new ArrayList<>();
+
+    /** 读取本进程所在机器的系统信息：操作系统、CPU 核数、物理内存总量（读不到时退回 JVM 可用的最大内存） */
+    public void fillSystemInfo() {
+        os = System.getProperty("os.name") + " " + System.getProperty("os.version") + " " + System.getProperty("os.arch");
+        cpuCores = Runtime.getRuntime().availableProcessors();
+        totalMemoryBytes = Runtime.getRuntime().maxMemory();
+        try {
+            // 物理内存总量不在 Java 标准接口里，HotSpot 系列虚拟机通过这个扩展接口提供
+            Object size = Class.forName("com.sun.management.OperatingSystemMXBean")
+                    .getMethod("getTotalPhysicalMemorySize").invoke(ManagementFactory.getOperatingSystemMXBean());
+            totalMemoryBytes = ((Number) size).longValue();
+        } catch (Exception ignored) {
+            // 非 HotSpot 虚拟机：保留 JVM 可用的最大内存
+        }
+    }
 
     public String getId() {
         return id;
@@ -76,6 +96,22 @@ public class InstanceInfo {
 
     public void setPlatformVersion(String platformVersion) {
         this.platformVersion = platformVersion;
+    }
+
+    public String getOs() {
+        return os;
+    }
+
+    public void setOs(String os) {
+        this.os = os;
+    }
+
+    public int getCpuCores() {
+        return cpuCores;
+    }
+
+    public long getTotalMemoryBytes() {
+        return totalMemoryBytes;
     }
 
     public List<AppMeta> getAppMetas() {

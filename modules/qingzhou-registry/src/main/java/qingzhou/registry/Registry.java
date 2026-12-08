@@ -26,4 +26,7 @@ public interface Registry {
     void addRemoteInstance(InstanceInfo instanceInfo);
 
     void removeRemoteInstance(String instanceId);
+
+    /** 最近因心跳超时被移除的实例（离线），最新的在最后，最多保留 100 个 */
+    List<InstanceInfo> getOfflineInstances();
 }
