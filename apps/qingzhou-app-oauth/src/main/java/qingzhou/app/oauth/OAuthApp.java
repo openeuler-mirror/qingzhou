@@ -28,6 +28,15 @@ public class OAuthApp implements QingzhouApp {
 
     @Override
     public void start(AppContext appContext) throws Exception {
+        appContext.addActionFilter((request, chain) -> {
+            FormSupport.bind(request);
+            try {
+                chain.doFilter();
+            } finally {
+                FormSupport.unbind();
+            }
+        });
+
         Logger logger = appContext.getService(Logger.class);
         Json json = appContext.getService(Json.class);
         if (json == null) {

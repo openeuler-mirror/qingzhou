@@ -114,7 +114,7 @@ public class UserModel extends ModelBase implements Page, Show, Delete, Add, Upd
 
     @Override
     public void add(Map<String, String> data) throws Exception {
-        FormSupport.save(getCurrentRequest(), (FormSupport.Operation) () -> {
+        FormSupport.save((FormSupport.Operation) () -> {
             String userName = data.get("userName");
             if (Security.isEmpty(userName)) throw new IllegalArgumentException("userName 不能为空");
             if (store.findUser(userName) != null) throw new IllegalArgumentException("userName 已存在: " + userName);
@@ -126,7 +126,7 @@ public class UserModel extends ModelBase implements Page, Show, Delete, Add, Upd
 
     @Override
     public void update(String id, Map<String, String> data) throws Exception {
-        FormSupport.save(getCurrentRequest(), (FormSupport.Operation) () -> {
+        FormSupport.save((FormSupport.Operation) () -> {
             Map<String, String> existing = store.show(Store.USER_TABLE, id);
             if (existing == null) throw new IllegalArgumentException("用户不存在: " + id);
 

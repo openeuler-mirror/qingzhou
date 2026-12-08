@@ -17,12 +17,12 @@ public abstract class Store {
     static final String AUTH_CODE_TABLE = "oauth_auth_code";
     static final String TOKEN_TABLE = "oauth_token";
 
-    static final String DEFAULT_GRANT_TYPES = "authorization_code,password,client_credentials,refresh_token";
+    static final String DEFAULT_GRANT_TYPES = "authorization_code";
     static final String DEFAULT_AUTH_METHOD = "client_secret_basic";
     static final String TOKEN_TYPE = "Bearer";
 
-    private static final long DEFAULT_ACCESS_TOKEN_TTL = 7200;
-    private static final long DEFAULT_REFRESH_TOKEN_TTL = 604800;
+    static final long DEFAULT_ACCESS_TOKEN_TTL = 7200;
+    static final long DEFAULT_REFRESH_TOKEN_TTL = 604800;
     private static final long DEFAULT_AUTH_CODE_TTL = 600;
 
     private static final Map<String, Set<String>> TABLE_COLUMNS = new LinkedHashMap<>();
@@ -269,7 +269,9 @@ public abstract class Store {
 
         insert(CLIENT_TABLE, row("client_id", "test_client", "client_secret", "test_secret",
                 "client_name", "测试客户端", "redirect_uri", "https://localhost:7900/oauth/callback",
-                "grant_types", DEFAULT_GRANT_TYPES, "scope", "openid profile email read write",
+                // 演示客户端保留全部模式，便于快速开始中的密码/客户端凭证示例直接可用
+                "grant_types", "authorization_code,password,client_credentials,refresh_token",
+                "scope", "openid profile email read write",
                 "token_endpoint_auth_method", DEFAULT_AUTH_METHOD, "enabled", "true"));
         insert(USER_TABLE, row("username", "admin", "password", "admin123",
                 "nickname", "管理员", "email", "admin@example.com", "rolename", "system", "enabled", "true"));
