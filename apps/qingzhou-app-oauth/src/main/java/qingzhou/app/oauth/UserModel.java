@@ -1,6 +1,5 @@
 package qingzhou.app.oauth;
 
-import java.sql.SQLException;
 import java.util.*;
 
 import qingzhou.api.InputType;
@@ -13,8 +12,7 @@ import qingzhou.logger.Logger;
         name = {"资源拥有者", "en:User"},
         info = {"授权页和密码模式使用的资源拥有者账号，与接入客户端相互独立；也是 OIDC 用户信息来源",
                 "en:Resource owner accounts for consent-page/password login, independent of OAuth clients"},
-        icon = "User",
-        menu = "access")
+        icon = "User")
 @OverrideDefaultActions({@ModelAction(code = "add", icon = "Check", order = 1, add = true,
         name = {"保存", "en:Save"},
         info = {"保存新建用户；校验失败时直接返回可读错误", "en:Create the user; validation errors are returned to the form"}),
@@ -83,7 +81,7 @@ public class UserModel extends ModelBase implements Page, Show, Delete, Add, Upd
     public int total(Map<String, String> query) {
         try {
             return store.count(Store.USER_TABLE, "username", ClientModel.keyword(query, "userName"));
-        } catch (SQLException e) {
+        } catch (Exception e) {
             throw new IllegalStateException(e);
         }
     }
@@ -92,7 +90,7 @@ public class UserModel extends ModelBase implements Page, Show, Delete, Add, Upd
     public boolean contains(String id) {
         try {
             return store.exists(Store.USER_TABLE, id);
-        } catch (SQLException e) {
+        } catch (Exception e) {
             throw new IllegalStateException(e);
         }
     }
@@ -115,7 +113,7 @@ public class UserModel extends ModelBase implements Page, Show, Delete, Add, Upd
 
     @Override
     public void add(Map<String, String> data) throws Exception {
-        FormSupport.save(getCurrentRequest(), (FormSupport.Operation) () -> {
+        FormSupport.save((FormSupport.Operation) () -> {
             String userName = data.get("userName");
             if (Security.isEmpty(userName)) throw new IllegalArgumentException("userName 不能为空");
             if (store.findUser(userName) != null) throw new IllegalArgumentException("userName 已存在: " + userName);
@@ -127,7 +125,7 @@ public class UserModel extends ModelBase implements Page, Show, Delete, Add, Upd
 
     @Override
     public void update(String id, Map<String, String> data) throws Exception {
-        FormSupport.save(getCurrentRequest(), (FormSupport.Operation) () -> {
+        FormSupport.save((FormSupport.Operation) () -> {
             Map<String, String> existing = store.show(Store.USER_TABLE, id);
             if (existing == null) throw new IllegalArgumentException("用户不存在: " + id);
 

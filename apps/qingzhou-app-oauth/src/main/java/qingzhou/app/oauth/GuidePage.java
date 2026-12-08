@@ -62,7 +62,7 @@ public final class GuidePage implements HttpHandler {
                 .header("Referrer-Policy", "no-referrer")
                 .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
                 .contentType("text/html; charset=UTF-8")
-                .send(render(client, issuer));
+                .send(renderPage(client, issuer));
     }
 
     private String issuer(HttpRequest request) {
@@ -74,7 +74,25 @@ public final class GuidePage implements HttpHandler {
         return request.getScheme() + "://" + (Security.isEmpty(host) ? "localhost" : host) + PREFIX;
     }
 
-    private String render(Map<String, String> client, String issuer) {
+    private String renderPage(Map<String, String> client, String issuer) {
+        StringBuilder html = new StringBuilder(8192);
+        html.append("<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">")
+                .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+                .append("<title>OAuth 2.0 / OIDC 接入示例 - ").append(text(value(client, "client_name"))).append("</title>")
+                .append("<style>").append(STYLE).append("</style></head><body><div class=\"wrap\">");
+        appendBody(html, client, issuer, true, false);
+        html.append("</div><script>").append(SCRIPT).append("</script></body></html>");
+        return html.toString();
+    }
+
+    static String fragment(Map<String, String> client, String issuer, boolean derivedIssuer) {
+        StringBuilder html = new StringBuilder(4096);
+        appendBody(html, client, issuer, false, derivedIssuer);
+        return html.toString();
+    }
+
+    private static void appendBody(StringBuilder html, Map<String, String> client, String issuer,
+                                   boolean fullPage, boolean derivedIssuer) {
         String clientId = value(client, "client_id");
         String clientName = value(client, "client_name");
         String authMethod = value(client, "token_endpoint_auth_method");
@@ -84,25 +102,29 @@ public final class GuidePage implements HttpHandler {
         Set<String> grants = Security.split(value(client, "grant_types"));
         boolean publicClient = "none".equals(authMethod);
         String secret = publicClient ? "无需密钥（公开客户端）" : "<YOUR_CLIENT_SECRET>";
-        StringBuilder html = new StringBuilder(8192);
-        html.append("<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">")
-                .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
-                .append("<title>OAuth 2.0 / OIDC 接入示例 - ").append(text(clientName)).append("</title>")
-                .append("<style>").append(STYLE).append("</style></head><body><div class=\"wrap\">")
-                .append("<div class=\"hero\"><h1>OAuth 2.0 / OIDC 接入示例</h1><p>")
-                .append(text(clientName)).append(" <span class=\"muted\">/ ").append(text(clientId)).append("</span></p></div>");
+        if (fullPage) {
+            html.append("<div class=\"hero\"><h1>OAuth 2.0 / OIDC 接入示例</h1><p>")
+                    .append(text(clientName)).append(" <span class=\"muted\">/ ").append(text(clientId))
+                    .append("</span></p></div>");
+        } else {
+            html.append("<h2>OAuth 2.0 / OIDC 接入示例</h2><p class=\"muted\">")
+                    .append(text(clientName)).append(" / ").append(text(clientId)).append("</p>");
+        }
+        if (derivedIssuer) {
+            html.append("<p class=\"muted\">示例地址按服务监听端口生成；如通过其他域名或端口访问，请替换为实际地址。</p>");
+        }
 
         appendClientInfo(html, client, authMethod, publicClient, secret);
         appendEndpoints(html, issuer);
-        appendClientCredentials(html, issuer, clientId, redirect, scope, secret, authMethod, grants, publicClient);
+        appendClientCredentials(html, issuer, clientId, redirect, scope, secret, authMethod, grants, publicClient, fullPage);
         html.append(section("用户信息", "使用访问令牌获取资源拥有者信息。",
-                "curl \"" + issuer + "/userinfo\" \\\n  -H \"Authorization: Bearer <ACCESS_TOKEN>\"", "GET /userinfo", true));
+                "curl \"" + issuer + "/userinfo\" \\\n  -H \"Authorization: Bearer <ACCESS_TOKEN>\"", "GET /userinfo", fullPage));
         html.append(section("令牌内省", "资源服务器校验令牌是否有效，返回 active 等标准字段。",
                 "curl -X POST \"" + issuer + "/introspect\" \\\n" + authCurl(clientId, secret, authMethod)
-                        + "  -d \"token=<ACCESS_TOKEN>\"", "POST /introspect", true));
+                        + "  -d \"token=<ACCESS_TOKEN>\"", "POST /introspect", fullPage));
         html.append(section("令牌撤销", "撤销访问令牌或刷新令牌；成功后返回 success=true。",
                 "curl -X POST \"" + issuer + "/revoke\" \\\n" + authCurl(clientId, secret, authMethod)
-                        + "  -d \"token=<ACCESS_TOKEN>\"", "POST /revoke", true));
+                        + "  -d \"token=<ACCESS_TOKEN>\"", "POST /revoke", fullPage));
         html.append(section("服务器元数据", "客户端可读取 RFC 8414 元数据，自动发现端点与能力。",
                 "curl \"" + issuer + "/.well-known/oauth-authorization-server\"", "GET /.well-known/oauth-authorization-server", false));
         appendScopes(html, scope);
@@ -111,8 +133,7 @@ public final class GuidePage implements HttpHandler {
                         ? "本页不包含 client_secret；该客户端是公开客户端，无需密钥。"
                         : "本页不包含 client_secret，示例中的 <code>&lt;YOUR_CLIENT_SECRET&gt;</code> 需由管理员另行提供。")
                 .append("不要把真实密钥、访问令牌或刷新令牌写入代码仓库或公开日志。")
-                .append("</div></div><script>").append(SCRIPT).append("</script></body></html>");
-        return html.toString();
+                .append("</div>");
     }
 
     private static void appendClientInfo(StringBuilder html, Map<String, String> client, String authMethod,
@@ -125,7 +146,7 @@ public final class GuidePage implements HttpHandler {
                 .append(row("授权范围", badges(value(client, "scope"), GuidePage::scopeLabel)))
                 .append(row("回调地址", "<code>" + text(first(Security.splitRedirects(value(client, "redirect_uri")), "（未配置）")) + "</code>"))
                 .append(row("客户端密钥", publicClient ? "无需密钥（公开客户端）" : text(secret)))
-                .append("</table><p class=\"muted\">授权页登录/密码模式使用“接入管理 → 资源拥有者”的账号，"
+                .append("</table><p class=\"muted\">授权页登录/密码模式使用“资源拥有者”中的账号，"
                         + "不是这里的 client_id / client_secret。</p></div>");
     }
 
@@ -144,7 +165,7 @@ public final class GuidePage implements HttpHandler {
 
     private static void appendClientCredentials(StringBuilder html, String issuer, String clientId,
                                                 String redirect, String scope, String secret,
-                                                String authMethod, Set<String> grants, boolean publicClient) {
+                                                String authMethod, Set<String> grants, boolean publicClient, boolean copyable) {
         String credentials = authCurl(clientId, secret, authMethod);
         Set<String> scopeSet = Security.split(scope);
         boolean oidc = scopeSet.contains("openid");
@@ -165,7 +186,7 @@ public final class GuidePage implements HttpHandler {
                     + "  -d \"code_verifier=$VERIFIER\"";
             html.append(section("授权码 + PKCE", "推荐的 Web/移动应用流程；授权码一次性使用，默认 10 分钟过期。"
                             + (oidc ? " 响应中的 id_token 可用 JWKS 验签。" : ""),
-                    code, "authorization_code", true));
+                    code, "authorization_code", copyable));
         }
         if (oidc) {
             String code = "curl \"" + issuer + "/.well-known/openid-configuration\"\n\n"
@@ -173,7 +194,7 @@ public final class GuidePage implements HttpHandler {
                     + "# 授权码流程的 token 响应会包含 id_token（JWT，RS256）\n"
                     + "# 校验 iss/aud/exp/nonce，并从 jwks_uri 获取公钥验签";
             html.append(section("OIDC Discovery / JWKS", "OpenID Connect 1.0 元数据与 ID Token 验签公钥。",
-                    code, "openid", true));
+                    code, "openid", copyable));
         }
         if (grants.contains("implicit")) {
             String code = issuer + "/authorize?response_type=token&client_id=" + urlEncode(clientId)
@@ -181,14 +202,14 @@ public final class GuidePage implements HttpHandler {
                     + "&scope=" + urlEncode(scope) + "&state=YOUR_STATE"
                     + (oidc ? "&nonce=YOUR_NONCE" : "");
             html.append(section("隐式模式", "仅适用于无法保存密钥的旧客户端；令牌直接从回调 fragment 返回，需服务端开启 implicit_enabled。",
-                    code, "implicit", true));
+                    code, "implicit", copyable));
         }
         if (oidc && grants.contains("implicit")) {
             String code = issuer + "/authorize?response_type=id_token&client_id=" + urlEncode(clientId)
                     + "&redirect_uri=" + urlEncode(redirect)
                     + "&scope=" + urlEncode(scope) + "&state=YOUR_STATE&nonce=YOUR_NONCE";
             html.append(section("OIDC 隐式 ID Token", "response_type=id_token 时直接从 fragment 返回 ID Token；nonce 必填。",
-                    code, "id_token", true));
+                    code, "id_token", copyable));
         }
         if (grants.contains("client_credentials")) {
             String code = "curl -X POST \"" + issuer + "/token\" \\\n"
@@ -196,7 +217,7 @@ public final class GuidePage implements HttpHandler {
                     + "  -d \"grant_type=client_credentials\" \\\n"
                     + "  -d \"scope=" + scope + "\"";
             html.append(section("客户端凭证", "服务端到服务端调用，不需要资源拥有者；不会签发 refresh_token。",
-                    code, "client_credentials", true));
+                    code, "client_credentials", copyable));
         }
         if (grants.contains("password")) {
             String code = "curl -X POST \"" + issuer + "/token\" \\\n"
@@ -206,7 +227,7 @@ public final class GuidePage implements HttpHandler {
                     + "  -d \"password=<PASSWORD>\" \\\n"
                     + "  -d \"scope=" + scope + "\"";
             html.append(section("密码模式", "由客户端直接收集用户名密码；仅用于受信任的第一方客户端。",
-                    code, "password", true));
+                    code, "password", copyable));
         }
         if (grants.contains("refresh_token")) {
             String code = "curl -X POST \"" + issuer + "/token\" \\\n"
@@ -214,7 +235,7 @@ public final class GuidePage implements HttpHandler {
                     + "  -d \"grant_type=refresh_token\" \\\n"
                     + "  -d \"refresh_token=<REFRESH_TOKEN>\"";
             html.append(section("刷新令牌", "访问令牌过期后使用；服务端会轮换 refresh_token，旧令牌立即失效。",
-                    code, "refresh_token", true));
+                    code, "refresh_token", copyable));
         }
         if (publicClient) {
             html.append("<div class=\"card warn\">当前客户端认证方式为 <code>none</code>，是公开客户端。")
