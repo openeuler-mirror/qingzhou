@@ -154,13 +154,14 @@ public class RegistryImplTest {
 
         registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
 
-        // 被移除的实例留一条离线记录：保留基本字段，下线时间有值，不保留应用
+        // 被移除的实例留一条离线记录：保留注册时的基本字段、应用清单与最后一次续期时间
         Assert.assertEquals(registry.getOfflineInstances().size(), 1);
         InstanceInfo offline = registry.getOfflineInstances().get(0);
         Assert.assertEquals(offline.getHost(), "remote-host");
         Assert.assertEquals(offline.getPlatformVersion(), "version1.0");
         Assert.assertTrue(offline.getRefreshTime() > 0);
-        Assert.assertTrue(offline.getAppMetas().isEmpty());
+        Assert.assertEquals(offline.getAppMetas().size(), 1);
+        Assert.assertEquals(offline.getAppMetas().get(0).getApp().code, APP_CODE_1);
 
         // 同一主机和端口的实例重新上线后，离线记录清除
         registry.addRemoteInstance(newRemoteInstance("another-instance", APP_CODE_1));

@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicLong;
 final class AgentMetrics {
     private static final Map<String, AtomicLong> ENVELOPE_ERRORS = new ConcurrentHashMap<>();
     private static final AtomicLong REREGISTRATIONS = new AtomicLong();
-    private static final AtomicLong CENTER_SWITCHES = new AtomicLong();
     private static final AtomicLong CIPHER_REBUILDS = new AtomicLong();
     private static final AtomicLong INVOKES = new AtomicLong();
     private static final AtomicLong INVOKE_FAILURES = new AtomicLong();
@@ -29,10 +28,6 @@ final class AgentMetrics {
 
     static void reregistration() {
         REREGISTRATIONS.incrementAndGet();
-    }
-
-    static void centerSwitch() {
-        CENTER_SWITCHES.incrementAndGet();
     }
 
     static void cipherRebuild() {
@@ -60,10 +55,6 @@ final class AgentMetrics {
 
     static long reregistrations() {
         return REREGISTRATIONS.get();
-    }
-
-    static long centerSwitches() {
-        return CENTER_SWITCHES.get();
     }
 
     static long cipherRebuilds() {

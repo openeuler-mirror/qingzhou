@@ -27,6 +27,8 @@ public class AgentInstanceManager {
     private String qzVersion;
     // 反代/NAT 部署下本实例的对外可达地址：未配置则由 registry 按连接源地址推断
     private String advertisedHost;
+    // 实例身份标识：首次构建后保持稳定，应用变更、重注册、中心重启都不改变
+    private String instanceId;
     private int serverPort;
     private boolean serverSslEnabled;
 
@@ -53,6 +55,12 @@ public class AgentInstanceManager {
     void reCacheInstanceInfo() throws Exception {
         String contextPath = httpServer.getContextPath();
         InstanceInfo instanceInfo = new InstanceInfo();
+        // 实例身份标识：首次构建后保持稳定，中心以它作注册表键与 AAD 上下文；
+        // 每实例密钥仍随重注册轮换，仅真实实例可凭新密钥刷新自身
+        if (instanceId == null) {
+            instanceId = UUID.randomUUID().toString();
+        }
+        instanceInfo.setId(instanceId);
         // 每实例独立密钥：与实例同生命周期，仅存内存并随首次注册上报；用于派生每实例密钥
         // （registry→agent 报文加密 + 心跳续期认证），仅真实实例可凭它刷新自身
         instanceInfo.setInstanceSecret(UUID.randomUUID().toString());

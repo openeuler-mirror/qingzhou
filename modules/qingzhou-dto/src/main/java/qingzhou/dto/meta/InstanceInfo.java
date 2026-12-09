@@ -5,12 +5,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class InstanceInfo {
-    // 以下字段由 registry 在认证通过后写入，不参与 JSON 收发
-    private transient volatile long lastRefreshTime; // 续期写入与健康检查读取跨线程，须保证可见性
+    // 续期写入与健康检查读取跨线程，须保证可见性；仅 registry 写入，不参与 JSON 收发
+    private transient volatile long lastRefreshTime;
+    // 仅 registry 写入（由密钥选择确定），不参与 JSON 收发
     private transient String domain;
-    private transient volatile String id; // agent注册不带，由registry生成返回；心跳线程写、请求线程读算AAD，须保证可见性
+    // 实例身份标识：agent 生成并随注册上报，中心复用为注册表键与 AAD 上下文；
+    // 心跳线程写、请求线程读算 AAD，须保证可见性
+    private volatile String id;
 
-    // 每实例随机密钥：agent 生成、仅在完整注册报文（首次注册或切换/回切注册中心）中上报；续期心跳不携带。
+    // 每实例随机密钥：agent 生成、仅在完整注册报文（首次注册或中心丢失后补登）中上报；续期心跳不携带。
     // 用于派生每实例加密密钥（见 AgentDomainService#getInstanceCipher）；
     private String instanceSecret;
 

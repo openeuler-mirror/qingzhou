@@ -11,16 +11,12 @@ import qingzhou.common.ContextPath;
 import qingzhou.crypto.EpochKeyRotatingCipher;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
-import qingzhou.registry.AgentDomainService;
-import qingzhou.registry.Constants;
-import qingzhou.registry.Registry;
+import qingzhou.registry.*;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {
@@ -206,13 +202,6 @@ public class Register implements HttpHandler, MetricProvider {
                 return;
             }
 
-            if (registry.getAllRemoteInstances().size() >= MAX_REMOTE_INSTANCES) {
-                logger.warn("remote instance quota exceeded: " + MAX_REMOTE_INSTANCES);
-                reject("quota_exceeded");
-                httpResponse.status(503); // 容量不足：仅拒新实例，已注册实例仍可续期
-                return;
-            }
-
             InstanceInfo instanceInfo;
             try {
                 instanceInfo = json.fromJson(new String(requestData, StandardCharsets.UTF_8), InstanceInfo.class);
@@ -243,6 +232,14 @@ public class Register implements HttpHandler, MetricProvider {
                 httpResponse.status(400);
                 return;
             }
+            // 实例 id 由 agent 生成，用作注册表键与 AAD 上下文：须按同一套令牌校验并在边界层拒绝
+            String instanceId = instanceInfo.getId();
+            if (isInvalidToken(instanceId)) {
+                logger.warn("missing or illegal instance id");
+                reject("illegal_instance_id");
+                httpResponse.status(400);
+                return;
+            }
             // 应用编码是远端路由键（getRemoteApp 按其匹配）并直接进入日志：解密只保证完整性不保证内容，
             // 畸形元数据须在落表前拒绝；编码字符集不做限定，兼容既有非 ASCII 应用编码
             for (AppMeta appMeta : instanceInfo.getAppMetas()) {
@@ -257,13 +254,32 @@ public class Register implements HttpHandler, MetricProvider {
                 sanitizeIcon(appMeta);
             }
 
+            // 落表键即自报 id：先判冲突再落表，防止域内成员抢占他人 id；同一实例重注册按同 id 同 host:port 放行
+            String host = resolveHost(httpRequest.getRemoteHost(), instanceInfo.getHost());
+            InstanceInfo existingById = registry.getRemoteInstance(instanceId);
+            boolean sameInstance = existingById != null
+                    && domainId.equals(existingById.getDomain())
+                    && host.equals(existingById.getHost())
+                    && instanceInfo.getPort() == existingById.getPort();
+            if (existingById != null && !sameInstance) {
+                logger.warn("instance id conflict: " + forLog(instanceId));
+                reject("id_conflict");
+                httpResponse.status(400);
+                return;
+            }
+            if (existingById == null && registry.getAllRemoteInstances().size() >= MAX_REMOTE_INSTANCES) {
+                logger.warn("remote instance quota exceeded: " + MAX_REMOTE_INSTANCES);
+                reject("quota_exceeded");
+                httpResponse.status(503); // 容量不足：仅拒新实例，已注册实例仍可续期或重注册
+                return;
+            }
+
             // 先落表再响应：响应丢失仅让 agent 下一周期重注册（旧条目按超时淘汰）；
             // 反之若先响应，落表失败会让 agent 在下一周期内处于"自认为已注册"的错误状态
-            String registeredInstanceId = UUID.randomUUID().toString();
-            addRemoteInstance(instanceInfo, domainId, registeredInstanceId, httpRequest);
+            addRemoteInstance(instanceInfo, domainId, instanceId, host);
             newInstances.incrementAndGet();
             byte[] responseAad = agentDomainService.responseAad(aad);
-            httpResponse.send(cipher.encrypt(registeredInstanceId.getBytes(StandardCharsets.UTF_8), responseAad));
+            httpResponse.send(cipher.encrypt(instanceId.getBytes(StandardCharsets.UTF_8), responseAad));
         } catch (Exception e) {
             // 兜底仅剩内部错误（落表/加密/发送）：解密、解析、参数校验均已在各自分支内以 400 收敛
             logger.error("failed to finalize registration", e);
@@ -272,12 +288,11 @@ public class Register implements HttpHandler, MetricProvider {
         }
     }
 
-    private void addRemoteInstance(InstanceInfo instanceInfo, String domainId, String instanceId, HttpRequest httpRequest) {
+    private void addRemoteInstance(InstanceInfo instanceInfo, String domainId, String instanceId, String host) {
         // 落表键必须与上面的查询键同为 AAD 绑定值：否则可用新 id 注册、体内自报他人 id 绕过 exists 检查
         instanceInfo.setDomain(domainId); // 由密钥选择确定
         instanceInfo.setId(instanceId);
-        instanceInfo.setHost(resolveHost(
-                httpRequest.getRemoteHost(), instanceInfo.getHost()));
+        instanceInfo.setHost(host);
         registry.addRemoteInstance(instanceInfo);
         for (AppMeta appMeta : instanceInfo.getAppMetas()) {
             logger.info(String.format("registration, instance: %s, app: %s", instanceInfo.getId(), forLog(appMeta.getApp().code)));
