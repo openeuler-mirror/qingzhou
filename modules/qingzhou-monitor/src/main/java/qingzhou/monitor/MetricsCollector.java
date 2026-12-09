@@ -78,9 +78,9 @@ public class MetricsCollector {
     /**
      * 监视中心页面一次取回的数据：最近一次采集的当前值与采集状态，以及时间范围内的历史。
      */
-    public Map<String, Object> history(long from, long to) {
+    public Map<String, Object> history(long from, long to, String lang) {
         long latest = collectedAt;
-        SeriesStore.Report report = store.report(latest, from, to);
+        SeriesStore.Report report = store.report(latest, from, to, lang);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("collectedAt", latest);
         body.put("durationMillis", durationMillis);

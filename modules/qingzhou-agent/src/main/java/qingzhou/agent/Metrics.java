@@ -1,15 +1,9 @@
 package qingzhou.agent;
 
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.component.annotations.ReferenceCardinality;
-import org.osgi.service.component.annotations.ReferencePolicy;
+import org.osgi.service.component.annotations.*;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.http.server.HttpRequest;
 import qingzhou.json.Json;
@@ -80,6 +74,8 @@ public class Metrics extends AbstractAgentHandler {
         providers.forEach((provider, id) ->
                 byProvider.computeIfAbsent(id, key -> new LinkedHashSet<>()).addAll(provider.collectMetrics()));
         // 与本类同名的 DTO 须用全限定名
-        return json.toJson(qingzhou.monitor.api.Metrics.of(byProvider));
+        qingzhou.monitor.api.Metrics metrics = new qingzhou.monitor.api.Metrics();
+        metrics.setMetricsByProvider(byProvider);
+        return json.toJson(metrics);
     }
 }

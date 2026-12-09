@@ -74,16 +74,14 @@ public class Invoke implements HttpHandler, MetricProvider {
     @Override
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("invoke_temp_files", tempFileCount(), Metric.Type.GAUGE,
-                "Files left in the invoke upload temp directory"));
-        metrics.add(Metric.of("invoke_expired_cleaned_total", expiredCleaned.get(), Metric.Type.COUNTER,
-                "Expired invoke upload files removed by the TTL cleaner"));
+        metrics.add(Metric.of("invoke_temp_files", tempFileCount(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("invoke_expired_cleaned_total", expiredCleaned.get(), Metric.Type.COUNTER));
         metrics.add(Metric.of("invoke_rejected_total", forbidden.get(), Metric.Type.COUNTER,
-                Collections.singletonMap("reason", "forbidden"), "Invoke requests rejected before the application"));
+                Collections.singletonMap("reason", "forbidden")));
         metrics.add(Metric.of("invoke_rejected_total", oversizedParameters.get(), Metric.Type.COUNTER,
-                Collections.singletonMap("reason", "parameters"), "Invoke requests rejected before the application"));
+                Collections.singletonMap("reason", "parameters")));
         metrics.add(Metric.of("invoke_rejected_total", malformedBody.get(), Metric.Type.COUNTER,
-                Collections.singletonMap("reason", "body"), "Invoke requests rejected before the application"));
+                Collections.singletonMap("reason", "body")));
         return metrics;
     }
 

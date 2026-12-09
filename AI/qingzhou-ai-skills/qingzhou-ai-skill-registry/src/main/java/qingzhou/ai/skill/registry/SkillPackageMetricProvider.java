@@ -19,8 +19,7 @@ public class SkillPackageMetricProvider implements MetricProvider {
     @Override
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("packages", loader.packageCount(), Metric.Type.GAUGE,
-                "Skill packages registered from the conf/skills directory"));
+        metrics.add(Metric.of("packages", loader.packageCount(), Metric.Type.GAUGE));
         return metrics;
     }
 }

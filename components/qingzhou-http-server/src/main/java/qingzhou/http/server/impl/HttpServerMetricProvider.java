@@ -19,8 +19,6 @@ import qingzhou.monitor.api.MetricProvider;
  */
 @Component(property = MetricProvider.PROVIDER_ID + "=http")
 public class HttpServerMetricProvider implements MetricProvider {
-    private static final String REJECTIONS_DESC = "Requests rejected before the handler, by reason";
-    private static final String AUTH_FAILURES_DESC = "Authentication failures, by stage";
 
     @Reference
     private DispatcherHandler dispatcherHandler;
@@ -38,33 +36,23 @@ public class HttpServerMetricProvider implements MetricProvider {
     @Override
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("active_connections", httpServer.activeConnections(), Metric.Type.GAUGE,
-                "TCP connections currently open"));
-        metrics.add(Metric.of("inflight_requests", dispatcherHandler.inFlightRequests(), Metric.Type.GAUGE,
-                "Requests currently holding a concurrency permit"));
-        metrics.add(Metric.of("inflight_streams", dispatcherHandler.inFlightStreams(), Metric.Type.GAUGE,
-                "Streaming uploads currently holding a concurrency permit"));
-        metrics.add(Metric.of("reserved_bytes", dispatcherHandler.reservedBytes(), Metric.Type.GAUGE,
-                "Aggregated request-body bytes currently reserved against the memory quota"));
-        metrics.add(Metric.of("tracked_sources", dispatcherHandler.trackedSources(), Metric.Type.GAUGE,
-                "Remote hosts currently tracked by the per-source limiter"));
-        metrics.add(Metric.of("routes", handlerManager.routeCount(), Metric.Type.GAUGE,
-                "HTTP routes currently registered"));
-        metrics.add(Metric.of("revoked_tokens", tokenService.revokedTokenCount(), Metric.Type.GAUGE,
-                "Bearer tokens revoked but not yet expired"));
-        metrics.add(Metric.of("locked_sources", authManager.lockedSourceCount(), Metric.Type.GAUGE,
-                "Remote hosts currently locked out after authentication failures"));
-        metrics.add(Metric.of("locked_login_keys", authHandler.lockedLoginCount(), Metric.Type.GAUGE,
-                "Login keys currently locked out after credential failures"));
-        metrics.add(Metric.of("connections_rejected_total", HttpMetrics.connectionRejections(), Metric.Type.COUNTER,
-                "TCP connections closed because max_connections was exceeded"));
+        metrics.add(Metric.of("active_connections", httpServer.activeConnections(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("inflight_requests", dispatcherHandler.inFlightRequests(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("inflight_streams", dispatcherHandler.inFlightStreams(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("reserved_bytes", dispatcherHandler.reservedBytes(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("tracked_sources", dispatcherHandler.trackedSources(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("routes", handlerManager.routeCount(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("revoked_tokens", tokenService.revokedTokenCount(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("locked_sources", authManager.lockedSourceCount(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("locked_login_keys", authHandler.lockedLoginCount(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("connections_rejected_total", HttpMetrics.connectionRejections(), Metric.Type.COUNTER));
         for (Map.Entry<String, Long> rejection : HttpMetrics.rejections().entrySet()) {
             metrics.add(Metric.of("rejected_total", rejection.getValue(), Metric.Type.COUNTER,
-                    Collections.singletonMap("reason", rejection.getKey()), REJECTIONS_DESC));
+                    Collections.singletonMap("reason", rejection.getKey())));
         }
         for (Map.Entry<String, Long> failure : HttpMetrics.authFailures().entrySet()) {
             metrics.add(Metric.of("auth_failures_total", failure.getValue(), Metric.Type.COUNTER,
-                    Collections.singletonMap("stage", failure.getKey()), AUTH_FAILURES_DESC));
+                    Collections.singletonMap("stage", failure.getKey())));
         }
         return metrics;
     }

@@ -94,20 +94,15 @@ public class Upload extends AbstractAgentHandler implements MetricProvider {
     @Override
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("upload_pending_dirs", pendingDirs.get(), Metric.Type.GAUGE,
-                "Upload directories currently holding temp files"));
-        metrics.add(Metric.of("upload_pending_bytes", pendingBytes.get(), Metric.Type.GAUGE,
-                "Bytes currently reserved by pending uploads"));
+        metrics.add(Metric.of("upload_pending_dirs", pendingDirs.get(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("upload_pending_bytes", pendingBytes.get(), Metric.Type.GAUGE));
         // 键级预留表与聚合值分开暴露：聚合值正常而键数只增，即个别上传目录的配额未被归还
-        metrics.add(Metric.of("upload_reserved_keys", reservedBytes.size(), Metric.Type.GAUGE,
-                "Upload directories currently holding a reserved byte quota"));
-        metrics.add(Metric.of("upload_released_total", AgentMetrics.uploadReleases(), Metric.Type.COUNTER,
-                "Upload directories released after business use"));
-        metrics.add(Metric.of("upload_expired_cleaned_total", AgentMetrics.expiredUploads(), Metric.Type.COUNTER,
-                "Expired upload directories removed by the TTL cleaner"));
+        metrics.add(Metric.of("upload_reserved_keys", reservedBytes.size(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("upload_released_total", AgentMetrics.uploadReleases(), Metric.Type.COUNTER));
+        metrics.add(Metric.of("upload_expired_cleaned_total", AgentMetrics.expiredUploads(), Metric.Type.COUNTER));
         for (Map.Entry<String, AtomicLong> rejection : rejections.entrySet()) {
             metrics.add(Metric.of("upload_rejected_total", rejection.getValue().get(), Metric.Type.COUNTER,
-                    Collections.singletonMap("reason", rejection.getKey()), "Upload chunks rejected, by reason"));
+                    Collections.singletonMap("reason", rejection.getKey())));
         }
         return metrics;
     }

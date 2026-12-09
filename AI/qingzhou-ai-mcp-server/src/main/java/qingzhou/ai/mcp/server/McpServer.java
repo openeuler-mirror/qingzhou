@@ -64,25 +64,17 @@ public class McpServer implements HttpHandler, MetricProvider {
     public Set<Metric> collectMetrics() {
         WorkerPool pool = workers;
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("worker_active", pool.activeCount(), Metric.Type.GAUGE,
-                "Worker threads currently executing tool calls"));
-        metrics.add(Metric.of("worker_queue_size", pool.queueSize(), Metric.Type.GAUGE,
-                "Tool requests waiting in the worker queue"));
-        metrics.add(Metric.of("worker_completed_total", pool.completedCount(), Metric.Type.COUNTER,
-                "Tool requests completed by the worker pool"));
-        metrics.add(Metric.of("requests_rejected_total", rejected.get(), Metric.Type.COUNTER,
-                "Requests rejected because the worker pool was full"));
-        metrics.add(Metric.of("requests_expired_total", expired.get(), Metric.Type.COUNTER,
-                "Requests that waited in the worker queue beyond the queue timeout"));
-        metrics.add(Metric.of("tools_registered", toolRegistry.size(), Metric.Type.GAUGE,
-                "MCP tools currently registered"));
-        metrics.add(Metric.of("tool_calls_total", toolStats.calls(), Metric.Type.COUNTER,
-                "Tool calls received over MCP"));
-        metrics.add(Metric.of("tool_forbidden_total", toolStats.forbidden(), Metric.Type.COUNTER,
-                "Tool calls denied by the authorization chain"));
+        metrics.add(Metric.of("worker_active", pool.activeCount(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("worker_queue_size", pool.queueSize(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("worker_completed_total", pool.completedCount(), Metric.Type.COUNTER));
+        metrics.add(Metric.of("requests_rejected_total", rejected.get(), Metric.Type.COUNTER));
+        metrics.add(Metric.of("requests_expired_total", expired.get(), Metric.Type.COUNTER));
+        metrics.add(Metric.of("tools_registered", toolRegistry.size(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("tool_calls_total", toolStats.calls(), Metric.Type.COUNTER));
+        metrics.add(Metric.of("tool_forbidden_total", toolStats.forbidden(), Metric.Type.COUNTER));
         for (Map.Entry<String, Long> failure : toolStats.failures().entrySet()) {
             metrics.add(Metric.of("tool_failures_total", failure.getValue(), Metric.Type.COUNTER,
-                    Collections.singletonMap("tool", failure.getKey()), "Tool calls that failed inside the tool"));
+                    Collections.singletonMap("tool", failure.getKey())));
         }
         return metrics;
     }

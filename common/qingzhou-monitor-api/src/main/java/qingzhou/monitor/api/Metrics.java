@@ -14,12 +14,6 @@ public final class Metrics {
     public Metrics() {
     }
 
-    public static Metrics of(Map<String, Set<Metric>> metricsByProvider) {
-        Metrics metrics = new Metrics();
-        metrics.metricsByProvider = metricsByProvider;
-        return metrics;
-    }
-
     public Map<String, Set<Metric>> getMetricsByProvider() {
         return metricsByProvider;
     }

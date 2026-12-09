@@ -20,10 +20,8 @@ public class RegistryMetricProvider implements MetricProvider {
     @Override
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("remote_instances", registry.getAllRemoteInstances().size(), Metric.Type.GAUGE,
-                "Remote instances currently registered"));
-        metrics.add(Metric.of("local_apps", registry.getAllLocalApps().size(), Metric.Type.GAUGE,
-                "Applications registered in this instance"));
+        metrics.add(Metric.of("remote_instances", registry.getAllRemoteInstances().size(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("local_apps", registry.getAllLocalApps().size(), Metric.Type.GAUGE));
         return metrics;
     }
 }

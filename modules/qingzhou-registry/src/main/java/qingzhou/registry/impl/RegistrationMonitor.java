@@ -86,20 +86,16 @@ public class RegistrationMonitor implements MetricProvider {
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
         metrics.add(Metric.of("register_total", newInstances.get(), Metric.Type.COUNTER,
-                Collections.singletonMap("type", "new"), "Instance registrations handled, by type"));
+                Collections.singletonMap("type", "new")));
         metrics.add(Metric.of("register_total", renewedInstances.get(), Metric.Type.COUNTER,
-                Collections.singletonMap("type", "renew"), "Instance registrations handled, by type"));
-        metrics.add(Metric.of("instances_expired_total", expiredInstances.get(), Metric.Type.COUNTER,
-                "Remote instances evicted because their heartbeat timed out"));
-        metrics.add(Metric.of("remote_instances_stale", staleInstances(), Metric.Type.GAUGE,
-                "Remote instances whose last heartbeat already exceeds the configured timeout"));
-        metrics.add(Metric.of("health_check_age_seconds", healthCheckAgeSeconds(), Metric.Type.GAUGE,
-                "Seconds since the last completed remote-instance health check round"));
-        metrics.add(Metric.of("health_check_round_millis", lastHealthCheckMillis, Metric.Type.GAUGE,
-                "Duration of the last remote-instance health check round"));
+                Collections.singletonMap("type", "renew")));
+        metrics.add(Metric.of("instances_expired_total", expiredInstances.get(), Metric.Type.COUNTER));
+        metrics.add(Metric.of("remote_instances_stale", staleInstances(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("health_check_age_seconds", healthCheckAgeSeconds(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("health_check_round_millis", lastHealthCheckMillis, Metric.Type.GAUGE));
         for (Map.Entry<String, AtomicLong> rejection : rejections.entrySet()) {
             metrics.add(Metric.of("register_rejected_total", rejection.getValue().get(), Metric.Type.COUNTER,
-                    Collections.singletonMap("reason", rejection.getKey()), "Registrations rejected, by reason"));
+                    Collections.singletonMap("reason", rejection.getKey())));
         }
         return metrics;
     }

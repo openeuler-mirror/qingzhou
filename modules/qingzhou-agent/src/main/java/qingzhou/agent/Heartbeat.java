@@ -105,18 +105,17 @@ public class Heartbeat implements MetricProvider {
     @Override
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("registered", registered ? 1 : 0, Metric.Type.GAUGE,
-                "Whether this instance is currently registered with at least one registry center"));
+        metrics.add(Metric.of("registered", registered ? 1 : 0, Metric.Type.GAUGE));
         metrics.add(Metric.of("heartbeat_total", renewed.get(), Metric.Type.COUNTER,
-                Collections.singletonMap("result", "renew"), "Heartbeats sent, by result"));
+                Collections.singletonMap("result", "renew")));
         metrics.add(Metric.of("heartbeat_total", registeredCount.get(), Metric.Type.COUNTER,
-                Collections.singletonMap("result", "registered"), "Heartbeats sent, by result"));
+                Collections.singletonMap("result", "registered")));
         metrics.add(Metric.of("heartbeat_total", errorResponses.get(), Metric.Type.COUNTER,
-                Collections.singletonMap("result", "error"), "Heartbeats sent, by result"));
+                Collections.singletonMap("result", "error")));
         metrics.add(Metric.of("heartbeat_failures_total", connectFailures.get(), Metric.Type.COUNTER,
-                Collections.singletonMap("reason", "connect"), "Heartbeats that failed, by reason"));
+                Collections.singletonMap("reason", "connect")));
         metrics.add(Metric.of("heartbeat_failures_total", networkFailures.get(), Metric.Type.COUNTER,
-                Collections.singletonMap("reason", "exception"), "Heartbeats that failed, by reason"));
+                Collections.singletonMap("reason", "exception")));
         return metrics;
     }
 

@@ -47,13 +47,13 @@ final class SeriesStore {
     /**
      * 最近一次采集（时间点 latest）的当前值，以及各序列在 [from, to] 内抽稀后的历史。
      */
-    synchronized Report report(long latest, long from, long to) {
+    synchronized Report report(long latest, long from, long to, String lang) {
         Report report = new Report();
         for (Series item : series.values()) {
             if (item.lastAt == latest) {
-                report.current.add(describe(item, "value", item.valueAt(item.size - 1)));
+                report.current.add(describe(item, "value", item.valueAt(item.size - 1), lang));
             }
-            Map<String, Object> range = range(item, from, to);
+            Map<String, Object> range = range(item, from, to, lang);
             if (range != null) report.history.add(range);
         }
         return report;
@@ -92,7 +92,7 @@ final class SeriesStore {
     /**
      * 序列在 [from, to] 内的点，抽稀后不超过 MAX_POINTS + 1 个；范围内无点时返回 null。
      */
-    private static Map<String, Object> range(Series item, long from, long to) {
+    private static Map<String, Object> range(Series item, long from, long to, String lang) {
         int first = -1;
         int last = -1;
         for (int i = 0; i < item.size; i++) {
@@ -114,16 +114,17 @@ final class SeriesStore {
         }
         times[sampled] = item.timeAt(last);
         values[sampled++] = item.valueAt(last);
-        Map<String, Object> entry = describe(item, "times", Arrays.copyOf(times, sampled));
+        Map<String, Object> entry = describe(item, "times", Arrays.copyOf(times, sampled), lang);
         entry.put("values", Arrays.copyOf(values, sampled));
         return entry;
     }
 
-    private static Map<String, Object> describe(Series item, String field, Object value) {
+    private static Map<String, Object> describe(Series item, String field, Object value, String lang) {
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("name", item.name);
         entry.put("type", item.type);
-        entry.put("help", item.help);
+        entry.put("title", MetricTextRegistry.findTitle(item.providerId, item.metricName, lang));
+        entry.put("help", MetricTextRegistry.findHelp(item.providerId, item.metricName, lang));
         entry.put("labels", item.labels);
         entry.put(field, value);
         return entry;
@@ -144,8 +145,9 @@ final class SeriesStore {
     private static final class Series {
         final String key;
         final String name;
+        final String providerId;
+        final String metricName;
         final String type;
-        final String help;
         final Map<String, String> labels;
         // 定长环形缓冲：写满后覆盖最旧的点，不产生中间对象
         final long[] times;
@@ -159,9 +161,10 @@ final class SeriesStore {
 
         Series(String key, String providerId, Metric metric, int capacity) {
             this.key = key;
+            this.providerId = providerId;
+            this.metricName = metric.getName();
             this.name = PrometheusFormat.metricName(providerId, metric);
             this.type = metric.getType().name().toLowerCase(Locale.ROOT);
-            this.help = metric.getDescription();
             this.labels = Collections.unmodifiableMap(PrometheusFormat.labelsOf(providerId, metric));
             this.times = new long[capacity];
             this.values = new double[capacity];

@@ -6,9 +6,9 @@ import qingzhou.http.server.*;
 import qingzhou.json.Json;
 
 /**
- * 监视中心页面的数据接口：GET /history?from=<毫秒时间戳>&to=<毫秒时间戳>
+ * 监视中心页面的数据接口：GET /history?from=<毫秒时间戳>&to=<毫秒时间戳>&lang=<语言>
  * 一次返回最近一次采集的当前值和时间范围内的历史，只读内存中的结果，不在请求线程里采集。
- * 实时接口 /metrics 不受影响。
+ * lang 缺省或未识别时回退简体中文；实时接口 /metrics 不受影响。
  */
 @Component(property = {HttpHandler.HANDLE_PATH + "=/history"})
 public class HistoryHandler implements HttpHandler {
@@ -25,8 +25,9 @@ public class HistoryHandler implements HttpHandler {
             response.status(400).send("\"from\" must be earlier than \"to\"");
             return;
         }
+        String lang = request.getParameter("lang");
         response.contentTypeJsonUtf8()
-                .send(json.toJson(collector.history(from, to)));
+                .send(json.toJson(collector.history(from, to, lang)));
     }
 
     private static long parse(String raw, long defaultValue) {
