@@ -87,6 +87,7 @@ public class RegisterTest {
         setField(register, "registry", registry);
         setField(register, "json", json);
         setField(register, "agentDomainService", agentDomainService);
+        setField(register, "monitor", new RegistrationMonitor());
     }
 
     @Test
