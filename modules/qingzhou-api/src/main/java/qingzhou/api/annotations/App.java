@@ -1,9 +1,6 @@
 package qingzhou.api.annotations;
 
-import java.lang.annotation.ElementType;
-import java.lang.annotation.Retention;
-import java.lang.annotation.RetentionPolicy;
-import java.lang.annotation.Target;
+import java.lang.annotation.*;
 
 /**
  * 声明应用元数据并绑定入口类：被标注的类必须实现 {@code qingzhou.api.QingzhouApp}，整个应用内只允许存在一个。

@@ -41,6 +41,7 @@ public class RegistryImpl implements Registry {
     private final Map<String, AppStubLocal> localApps = Collections.synchronizedMap(new LinkedHashMap<>());
 
     private final Map<String, InstanceInfo> remoteInstances = Collections.synchronizedMap(new LinkedHashMap<>());
+
     // 最近下线的实例：键为主机:端口。只存基本字段，不保留应用元数据；访问须对该对象加锁
     private final LinkedHashMap<String, InstanceInfo> offlineInstances = new LinkedHashMap<>();
 
@@ -187,11 +188,12 @@ public class RegistryImpl implements Registry {
         // 重复注册同样要填：新对象的 lastRefreshTime 为 0，不填则重注册恢复路径必然被健康检查删除。
         instanceInfo.refreshTime();
         remoteInstances.put(instanceInfo.getId(), instanceInfo);
+        registryDataVersion.incrementAndGet();
+
         // 同一主机和端口的实例重新上线，之前留下的离线记录作废
         synchronized (offlineInstances) {
             offlineInstances.remove(instanceInfo.getHost() + ":" + instanceInfo.getPort());
         }
-        registryDataVersion.incrementAndGet();
     }
 
     @Override
@@ -199,19 +201,11 @@ public class RegistryImpl implements Registry {
         InstanceInfo removed = remoteInstances.remove(instanceId);
         registryDataVersion.incrementAndGet();
         if (removed == null) return;
+
         // 被移除的实例留一条离线记录供实例中心展示；下线时间取移除的时刻
-        InstanceInfo offline = new InstanceInfo();
-        offline.setId(removed.getId());
-        offline.setDomain(removed.getDomain());
-        offline.setHost(removed.getHost());
-        offline.setPort(removed.getPort());
-        offline.setPlatformVersion(removed.getPlatformVersion());
-        offline.setOs(removed.getOs());
-        offline.refreshTime();
         synchronized (offlineInstances) {
-            offlineInstances.put(removed.getHost() + ":" + removed.getPort(), offline);
-            // 只保留最近 100 个
-            while (offlineInstances.size() > 100) {
+            offlineInstances.put(removed.getHost() + ":" + removed.getPort(), removed);
+            while (offlineInstances.size() > 100) { // 只保留最近 100 个
                 offlineInstances.remove(offlineInstances.keySet().iterator().next());
             }
         }

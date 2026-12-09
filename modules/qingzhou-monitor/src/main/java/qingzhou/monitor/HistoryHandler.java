@@ -1,12 +1,8 @@
 package qingzhou.monitor;
 
-import java.util.Map;
-
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.http.server.*;
 import qingzhou.json.Json;
 
 /**
@@ -14,13 +10,8 @@ import qingzhou.json.Json;
  * 一次返回最近一次采集的当前值和时间范围内的历史，只读内存中的结果，不在请求线程里采集。
  * 实时接口 /metrics 不受影响。
  */
-@Component(property = {
-        HttpHandler.HANDLE_PATH + "=/history",
-        HttpHandler.HANDLE_METHODS + "=GET"})
+@Component(property = {HttpHandler.HANDLE_PATH + "=/history"})
 public class HistoryHandler implements HttpHandler {
-    // 单个序列一次最多返回的点数：页面按时间范围取数，点太多时由后端抽稀
-    static final int MAX_POINTS = 300;
-
     @Reference
     private MetricsCollector collector;
     @Reference
@@ -34,7 +25,8 @@ public class HistoryHandler implements HttpHandler {
             response.status(400).send("\"from\" must be earlier than \"to\"");
             return;
         }
-        response.contentTypeJsonUtf8().send(json.toJson(collector.history(from, to, MAX_POINTS)));
+        response.contentTypeJsonUtf8()
+                .send(json.toJson(collector.history(from, to)));
     }
 
     private static long parse(String raw, long defaultValue) {

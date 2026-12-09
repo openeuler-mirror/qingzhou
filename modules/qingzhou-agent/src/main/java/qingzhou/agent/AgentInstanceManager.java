@@ -59,7 +59,6 @@ public class AgentInstanceManager {
         instanceInfo.setHost(advertisedHost);
         // 实例版本
         instanceInfo.setPlatformVersion(qzVersion);
-        instanceInfo.fillSystemInfo();
         // 实例端口
         instanceInfo.setPort(serverPort);
         instanceInfo.setSslEnabled(serverSslEnabled);
@@ -67,6 +66,8 @@ public class AgentInstanceManager {
         // 实例部署的应用（按 appCode 排序，保证注册报文与指纹比对的稳定性）
         List<AppMeta> appMetas = currentAppMetas();
         instanceInfo.getAppMetas().addAll(appMetas);
+        // 初始化系统信息
+        instanceInfo.fillSystemInfo();
 
         cachedInstanceInfo = new CachedInstanceInfo(instanceInfo, fingerprints(appMetas), contextPath);
     }

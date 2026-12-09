@@ -57,7 +57,9 @@ public class ConversationQuotaTest {
     @Test
     public void fileBackend_rebuildRestoresConversations() throws Exception {
         Map<String, String> config = MemoryTestSupport.config(100);
-        config.put("qingzhou.instance", new File("target").getAbsolutePath());
+        config.put("store", "file"); // 本用例验证文件后端重启重建，须脱离 config 的 memory 默认值
+        // 文件后端路径固定在实例目录下，用唯一目录隔离，避免残留数据打破精确断言
+        config.put("qingzhou.instance", new File("target", "test-conversations-" + UUID.randomUUID()).getAbsolutePath());
 
         ConversationStoreImpl first = MemoryTestSupport.newStore(config);
         first.storeUserMessage("admin", "conv-file", "问题", "u-file");

@@ -25,34 +25,32 @@ public class Instance extends AbstractMetaHandler {
     }
 
     private final Function<WebParameters, Object> function = context -> {
-        List<InstanceInfo> remoteInstanceList = new ArrayList<>();
+        List<InstanceInfo> instanceList = new ArrayList<>();
         for (String id : registry.getAllRemoteInstances()) {
             InstanceInfo remote = registry.getRemoteInstance(id);
             if (remote == null) continue; // 实例可能被健康检查并发移除
-            remoteInstanceList.add(remote);
+            instanceList.add(remote);
         }
-        remoteInstanceList.sort(Comparator.comparing(InstanceInfo::getHost));
-        remoteInstanceList.add(0, registry.getLocalInstance());
+        instanceList.sort(Comparator.comparing(InstanceInfo::getHost));
+        instanceList.add(0, registry.getLocalInstance());
 
         // 实例中心：带 detail 参数时返回实时状态（在线情况、上次心跳时间、系统信息）和离线实例。
         // 心跳时间每次都在变，所以调用方不要传 cache_key，不走缓存
         if (context.getParameter("detail") != null) {
             List<Map<String, String>> details = new ArrayList<>();
-            for (InstanceInfo info : remoteInstanceList) details.add(instanceDetail(info, true));
+            for (InstanceInfo info : instanceList) details.add(instanceDetail(info, true));
             for (InstanceInfo info : registry.getOfflineInstances()) details.add(instanceDetail(info, false));
             return details;
         }
 
         List<Map<String, String>> result = new ArrayList<>();
-        for (InstanceInfo info : remoteInstanceList) {
+        for (InstanceInfo info : instanceList) {
             Map<String, String> item = new HashMap<>();
             item.put(WebParameters.INSTANCE_ID, info.getId());
             item.put("host", info.getHost());
             item.put("port", String.valueOf(info.getPort()));
-            item.put("version", info.getPlatformVersion());
             result.add(item);
         }
-
         return result;
     };
 
