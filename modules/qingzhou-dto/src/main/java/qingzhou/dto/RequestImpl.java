@@ -11,6 +11,8 @@ public class RequestImpl implements Request {
     private transient Model currentModel;
     private transient ModelAction currentModelAction;
 
+    private String principal;
+    private String[] roles;
     private String instance;
     private String app;
     private String model;
@@ -56,6 +58,16 @@ public class RequestImpl implements Request {
     @Override
     public Map<String, String> getParameters() {
         return parametersView;
+    }
+
+    @Override
+    public String getPrincipal() {
+        return principal;
+    }
+
+    @Override
+    public String[] getRoles() {
+        return roles;
     }
 
     // Jackson 反序列化入口：RequestImpl 是跨实例报文载体，无 setter 时 Jackson 回写不可变视图会失败
@@ -111,5 +123,13 @@ public class RequestImpl implements Request {
 
     public void setCurrentModelAction(ModelAction currentModelAction) {
         this.currentModelAction = currentModelAction;
+    }
+
+    public void setPrincipal(String principal) {
+        this.principal = principal;
+    }
+
+    public void setRoles(String[] roles) {
+        this.roles = roles;
     }
 }

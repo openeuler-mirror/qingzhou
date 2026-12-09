@@ -14,19 +14,14 @@ import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
 import qingzhou.dto.meta.Model;
 import qingzhou.dto.meta.ModelField;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.logger.audit.AuditEvent;
 import qingzhou.logger.audit.AuditLogger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
-import qingzhou.registry.AppStub;
-import qingzhou.registry.Constants;
-import qingzhou.registry.PermissionChecker;
-import qingzhou.registry.Registry;
+import qingzhou.registry.*;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST",
@@ -212,6 +207,8 @@ public class Invoke implements HttpHandler, MetricProvider {
             return null;
 
         RequestImpl request = new RequestImpl();
+        request.setPrincipal(httpRequest.getPrincipal());
+        request.setRoles(httpRequest.getRoles());
         request.setInstance(rest[0]);
         request.setApp(rest[1]);
         request.setModel(rest[2]);

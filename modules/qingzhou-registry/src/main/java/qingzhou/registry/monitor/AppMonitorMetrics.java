@@ -14,10 +14,7 @@ import qingzhou.dto.meta.ModelField;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
-import qingzhou.registry.AppStub;
-import qingzhou.registry.Constants;
-import qingzhou.registry.I18nService;
-import qingzhou.registry.Registry;
+import qingzhou.registry.*;
 
 /**
  * 本地应用监视数据（Monitor SPI）的指标出口：随 /metrics 抓取同步拉取，不维护后台轮询。
@@ -71,6 +68,7 @@ public class AppMonitorMetrics implements MetricProvider {
     }
 
     private Set<Metric> collect(Target target) {
+        // 后台定时任务调用，此处无法获取登录身份信息
         RequestImpl request = new RequestImpl();
         request.setApp(target.app);
         request.setModel(target.model.code);

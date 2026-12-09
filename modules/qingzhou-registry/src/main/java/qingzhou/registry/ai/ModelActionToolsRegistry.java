@@ -6,10 +6,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.ComponentContext;
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Deactivate;
-import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.*;
 import qingzhou.ai.ToolInterceptor;
 import qingzhou.ai.ToolService;
 import qingzhou.dto.RequestImpl;
@@ -19,10 +16,7 @@ import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.logger.audit.AuditEvent;
 import qingzhou.logger.audit.AuditLogger;
-import qingzhou.registry.AppStub;
-import qingzhou.registry.Constants;
-import qingzhou.registry.PermissionChecker;
-import qingzhou.registry.Registry;
+import qingzhou.registry.*;
 import qingzhou.registry.web.WebParameters;
 
 @Component(immediate = true)
@@ -44,7 +38,8 @@ public class ModelActionToolsRegistry {
     private AuditLogger auditLogger;
 
     // 授权与执行由调用方在同一线程上先后触发（McpMethodInvoker、Utils 均先拦截后执行），执行侧据此取回认证主体
-    private static final ThreadLocal<String> ACTOR = new ThreadLocal<>();
+    private static final ThreadLocal<String> PRINCIPAL = new ThreadLocal<>();
+    private static final ThreadLocal<String[]> ROLES = new ThreadLocal<>();
 
     private BundleContext bundleContext;
     private final List<ServiceRegistration> registrations = new ArrayList<>();
@@ -122,7 +117,8 @@ public class ModelActionToolsRegistry {
 
                     boolean allowed = permissionChecker.isAllowed(appStub.getAppMeta().getApp(), modelCode, actionCode, roles);
                     if (allowed) {
-                        ACTOR.set(c.getPrincipal());
+                        PRINCIPAL.set(c.getPrincipal());
+                        ROLES.set(c.getRoles());
                         return null;
                     } else {
                         audit(c.getPrincipal(), actionCode, modelCode, (String) toolArgs.get(WebParameters.DATA_ID),
@@ -146,8 +142,10 @@ public class ModelActionToolsRegistry {
     }
 
     private String invokeActionTool(String actionCode, Map<String, Object> toolArgs) {
-        String actor = ACTOR.get();
-        ACTOR.remove(); // 身份只消费一次：先取值再清理，线程复用时不会把上一次的主体带进本次调用
+        String principal = PRINCIPAL.get();
+        String[] roles = ROLES.get();
+        PRINCIPAL.remove(); // 身份只消费一次：先取值再清理，线程复用时不会把上一次的主体带进本次调用
+        ROLES.remove(); // 身份只消费一次：先取值再清理，线程复用时不会把上一次的主体带进本次调用
 
         AppStub appStub = retrieveAppStub(toolArgs);
         if (appStub == null) return null;
@@ -157,6 +155,8 @@ public class ModelActionToolsRegistry {
         String modelCode = (String) toolArgs.get(WebParameters.MODEL_CODE);
 
         RequestImpl request = new RequestImpl();
+        request.setPrincipal(principal);
+        request.setRoles(roles);
         request.setInstance(instanceId);
         request.setApp(app.code);
         request.setModel(modelCode);
@@ -181,11 +181,11 @@ public class ModelActionToolsRegistry {
         try {
             String result = json.toJson(response);
             String postInvokeMsg = postInvoke(actionCode, response);
-            audit(actor, actionCode, modelCode, dataId, response.isSuccess() ? "success" : "failure", detail);
+            audit(principal, actionCode, modelCode, dataId, response.isSuccess() ? "success" : "failure", detail);
             return postInvokeMsg == null ? result : postInvokeMsg + "\n" + result;
         } catch (Exception e) {
             logger.error(e.getMessage(), e);
-            audit(actor, actionCode, modelCode, dataId, "failure", "serialize failed");
+            audit(principal, actionCode, modelCode, dataId, "failure", "serialize failed");
             return null;
         }
     }
