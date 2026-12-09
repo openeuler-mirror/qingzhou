@@ -1,9 +1,6 @@
 package qingzhou.registry.monitor;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 import org.testng.Assert;
 import org.testng.annotations.Test;
@@ -24,12 +21,13 @@ public class MetricJsonTest {
     public void metrics_jsonRoundTrip_keepAllSamples() throws Exception {
         Map<String, Set<Metric>> byProvider = new LinkedHashMap<>();
         byProvider.put("jvm", Collections.singleton(
-                Metric.of("heap_used", 1.5, Metric.Type.GAUGE, "heap")));
+                Metric.of("heap_used", 1.5, Metric.Type.GAUGE)));
         byProvider.put("app", Collections.singleton(
                 Metric.of("monitor_value", 0d, Metric.Type.COUNTER,
-                        Collections.singletonMap("field", "count"), "")));
+                        Collections.singletonMap("field", "count"))));
 
-        Metrics metrics = Metrics.of(byProvider);
+        Metrics metrics = new Metrics();
+        metrics.setMetricsByProvider(byProvider);
         Metrics restored = json().fromJson(json().toJson(metrics), Metrics.class);
 
         Assert.assertEquals(restored.getMetricsByProvider().keySet(), byProvider.keySet());
@@ -37,7 +35,6 @@ public class MetricJsonTest {
         Assert.assertEquals(heap.getName(), "heap_used");
         Assert.assertEquals(heap.getValue(), 1.5d);
         Assert.assertEquals(heap.getType(), Metric.Type.GAUGE);
-        Assert.assertEquals(heap.getDescription(), "heap");
         Assert.assertTrue(heap.getLabels().isEmpty());
         Assert.assertEquals(restored.getMetricsByProvider().get("app").iterator().next()
                 .getLabels().get("field"), "count");
@@ -45,8 +42,10 @@ public class MetricJsonTest {
 
     @Test
     public void emptyMetrics_jsonRoundTrip_keepEmptyGroups() throws Exception {
+        Metrics metrics = new Metrics();
+        metrics.setMetricsByProvider(new LinkedHashMap<>());
         Metrics restored = json().fromJson(
-                json().toJson(Metrics.of(new LinkedHashMap<>())), Metrics.class);
+                json().toJson(metrics), Metrics.class);
         Assert.assertTrue(restored.getMetricsByProvider().isEmpty());
     }
 }

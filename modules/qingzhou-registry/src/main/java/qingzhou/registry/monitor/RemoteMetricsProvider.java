@@ -75,10 +75,8 @@ public class RemoteMetricsProvider implements MetricProvider {
         ThreadPoolExecutor pool = workers;
         // 池水位与实例数无关：无远端实例时同样要能看出线程是否被历史任务占满
         if (pool != null) {
-            metrics.add(Metric.of("remote_metrics_inflight", pool.getActiveCount(), Metric.Type.GAUGE,
-                    "Remote metric fetches currently running"));
-            metrics.add(Metric.of("remote_metrics_queue", pool.getQueue().size(), Metric.Type.GAUGE,
-                    "Remote metric fetches waiting for a fetch thread"));
+            metrics.add(Metric.of("remote_metrics_inflight", pool.getActiveCount(), Metric.Type.GAUGE));
+            metrics.add(Metric.of("remote_metrics_queue", pool.getQueue().size(), Metric.Type.GAUGE));
         }
         List<String> instances = registry.getAllRemoteInstances();
         if (instances.isEmpty()) {
@@ -101,8 +99,7 @@ public class RemoteMetricsProvider implements MetricProvider {
             metrics.addAll(task.join());
         }
         if (failures.get() > 0) {
-            metrics.add(Metric.of("remote_metrics_errors_total", failures.get(), Metric.Type.COUNTER,
-                    "Remote instance metric collections that failed"));
+            metrics.add(Metric.of("remote_metrics_errors_total", failures.get(), Metric.Type.COUNTER));
         }
         return metrics;
     }
@@ -117,7 +114,7 @@ public class RemoteMetricsProvider implements MetricProvider {
                 // provider 维度不带在 Metric 里，并入 name 才能在渲染后区分来源
                 // 示例：qingzhou_remote_jvm_memory_used{provider="remote",instance="<instanceId>",...}
                 metrics.add(Metric.of(entry.getKey() + "_" + source.getName(),
-                        source.getValue(), source.getType(), labels, source.getDescription()));
+                        source.getValue(), source.getType(), labels));
             }
         }
         return metrics;

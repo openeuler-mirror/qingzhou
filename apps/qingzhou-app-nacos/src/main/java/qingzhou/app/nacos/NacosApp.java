@@ -9,6 +9,7 @@ import qingzhou.http.client.HttpClient;
 import qingzhou.json.Json;
 
 @App(icon = "/logo.png", roles = "admin",
+        labels = "分布式协调与注册配置中心",
         name = {"Nacos应用", "en:Nacos Application"},
         info = {"Nacos配置中心和服务注册发现管理应用", "en:Nacos configuration center and service discovery management application."})
 public class NacosApp implements QingzhouApp {

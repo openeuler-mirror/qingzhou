@@ -5,12 +5,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class InstanceInfo {
-    // 以下字段由 registry 在认证通过后写入，不参与 JSON 收发
-    private transient volatile long lastRefreshTime; // 续期写入与健康检查读取跨线程，须保证可见性
+    // 续期写入与健康检查读取跨线程，须保证可见性；仅 registry 写入，不参与 JSON 收发
+    private transient volatile long lastRefreshTime;
+    // 仅 registry 写入（由密钥选择确定），不参与 JSON 收发
     private transient String domain;
-    private transient volatile String id; // agent注册不带，由registry生成返回；心跳线程写、请求线程读算AAD，须保证可见性
+    // 实例身份标识：agent 生成并随注册上报，中心复用为注册表键与 AAD 上下文；
+    // 心跳线程写、请求线程读算 AAD，须保证可见性
+    private volatile String id;
 
-    // 每实例随机密钥：agent 生成、仅在完整注册报文（首次注册或切换/回切注册中心）中上报；续期心跳不携带。
+    // 每实例随机密钥：agent 生成、仅在完整注册报文（首次注册或中心丢失后补登）中上报；续期心跳不携带。
     // 用于派生每实例加密密钥（见 AgentDomainService#getInstanceCipher）；
     private String instanceSecret;
 
@@ -21,13 +24,17 @@ public class InstanceInfo {
     // 旧版 Agent 报文无此字段：空串表示无前缀，属跨版本边界契约而非进程内兜底
     private String contextPath = "";
     private String platformVersion;
+
     // 实例的系统信息：实例注册时从 Java 运行时读取并随注册报文上报；旧版本实例不上报时保持默认值
     private String os = "";
     private int cpuCores;
     private long totalMemoryBytes;
+
     private final List<AppMeta> appMetas = new ArrayList<>();
 
-    /** 读取本进程所在机器的系统信息：操作系统、CPU 核数、物理内存总量（读不到时退回 JVM 可用的最大内存） */
+    /**
+     * 读取本进程所在机器的系统信息：操作系统、CPU 核数、物理内存总量（读不到时退回 JVM 可用的最大内存）
+     */
     public void fillSystemInfo() {
         os = System.getProperty("os.name") + " " + System.getProperty("os.version") + " " + System.getProperty("os.arch");
         cpuCores = Runtime.getRuntime().availableProcessors();
@@ -98,22 +105,6 @@ public class InstanceInfo {
         this.platformVersion = platformVersion;
     }
 
-    public String getOs() {
-        return os;
-    }
-
-    public void setOs(String os) {
-        this.os = os;
-    }
-
-    public int getCpuCores() {
-        return cpuCores;
-    }
-
-    public long getTotalMemoryBytes() {
-        return totalMemoryBytes;
-    }
-
     public List<AppMeta> getAppMetas() {
         return appMetas;
     }
@@ -132,5 +123,29 @@ public class InstanceInfo {
 
     public void refreshTime() {
         this.lastRefreshTime = System.currentTimeMillis();
+    }
+
+    public String getOs() {
+        return os;
+    }
+
+    public void setOs(String os) {
+        this.os = os;
+    }
+
+    public int getCpuCores() {
+        return cpuCores;
+    }
+
+    public void setCpuCores(int cpuCores) {
+        this.cpuCores = cpuCores;
+    }
+
+    public long getTotalMemoryBytes() {
+        return totalMemoryBytes;
+    }
+
+    public void setTotalMemoryBytes(long totalMemoryBytes) {
+        this.totalMemoryBytes = totalMemoryBytes;
     }
 }

@@ -5,7 +5,9 @@ import qingzhou.api.QingzhouApp;
 import qingzhou.api.annotations.App;
 import qingzhou.api.annotations.I18n;
 
-@App(code = "jetty", icon = "/logo.png", roles = "admin",
+@App(code = "jetty", icon = "/logo.png",
+        labels = "应用服务器",
+        roles = "admin",
         name = {"Jetty管理", "en:Jetty Manager"},
         info = {"Jetty 运行监控应用，以外围方式采集通道、应用、JVM 与系统指标，不修改目标 Jetty。",
                 "en:Jetty runtime monitoring with connector, application, JVM and system metrics, read-only."})

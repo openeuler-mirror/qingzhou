@@ -16,7 +16,6 @@ import qingzhou.monitor.api.MetricProvider;
  */
 @Component(property = MetricProvider.PROVIDER_ID + "=ai_mcp_connector")
 public class McpSkillMetricProvider implements MetricProvider {
-    private static final String FAILURES_DESC = "MCP connector operations that failed, by reason";
 
     @Reference
     private McpSkillRegistry registry;
@@ -24,17 +23,13 @@ public class McpSkillMetricProvider implements MetricProvider {
     @Override
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("servers_registered", registry.serverCount(), Metric.Type.GAUGE,
-                "MCP servers registered as skills"));
-        metrics.add(Metric.of("tools_cached", registry.cachedToolCount(), Metric.Type.GAUGE,
-                "MCP tools held in the per-server cache"));
-        metrics.add(Metric.of("requests_total", McpSkillMetrics.requests(), Metric.Type.COUNTER,
-                "JSON-RPC requests sent to MCP servers"));
-        metrics.add(Metric.of("session_reconnects_total", McpSkillMetrics.reconnects(), Metric.Type.COUNTER,
-                "MCP sessions that were re-established after the server dropped them"));
+        metrics.add(Metric.of("servers_registered", registry.serverCount(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("tools_cached", registry.cachedToolCount(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("requests_total", McpSkillMetrics.requests(), Metric.Type.COUNTER));
+        metrics.add(Metric.of("session_reconnects_total", McpSkillMetrics.reconnects(), Metric.Type.COUNTER));
         for (Map.Entry<String, AtomicLong> failure : McpSkillMetrics.failures().entrySet()) {
             metrics.add(Metric.of("failures_total", failure.getValue().get(), Metric.Type.COUNTER,
-                    Collections.singletonMap("reason", failure.getKey()), FAILURES_DESC));
+                    Collections.singletonMap("reason", failure.getKey())));
         }
         return metrics;
     }

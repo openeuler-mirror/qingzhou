@@ -41,7 +41,10 @@
                 <configuration>
                     <instructions>
                         <Export-Package/>
-                        <Import-Package>qingzhou.monitor.api,qingzhou.http.server,qingzhou.json,qingzhou.logger,org.osgi.service.cm</Import-Package>
+                        <Import-Package>
+                            qingzhou.monitor.api,qingzhou.http.server,
+                            qingzhou.common,qingzhou.json,qingzhou.logger
+                        </Import-Package>
                     </instructions>
                 </configuration>
             </plugin>

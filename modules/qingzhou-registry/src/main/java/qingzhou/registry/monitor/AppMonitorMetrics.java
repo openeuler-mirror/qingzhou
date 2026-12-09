@@ -25,7 +25,6 @@ import qingzhou.registry.Registry;
  */
 @Component(property = MetricProvider.PROVIDER_ID + "=app")
 public class AppMonitorMetrics implements MetricProvider {
-    private static final String VALUE_DESC = "Application monitoring values, by app, model and field";
 
     @Reference
     private Registry registry;
@@ -43,17 +42,14 @@ public class AppMonitorMetrics implements MetricProvider {
     public Set<Metric> collectMetrics() {
         List<Target> targets = targets();
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("monitor_targets", targets.size(), Metric.Type.GAUGE,
-                "Local application monitoring targets fetched in this scrape"));
+        metrics.add(Metric.of("monitor_targets", targets.size(), Metric.Type.GAUGE));
         for (Target target : targets) {
             metrics.addAll(collect(target));
         }
         errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
-                Metric.Type.COUNTER, Collections.singletonMap("stage", stage),
-                "Monitoring collections that failed, by stage")));
+                Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
         targetFailures.forEach((target, count) -> metrics.add(Metric.of("monitor_target_failures", count.get(),
-                Metric.Type.GAUGE, Collections.singletonMap("target", target),
-                "Consecutive failed monitoring collections, by target")));
+                Metric.Type.GAUGE, Collections.singletonMap("target", target))));
         return metrics;
     }
 
@@ -127,7 +123,7 @@ public class AppMonitorMetrics implements MetricProvider {
         labels.put("field", field.code);
         // 字段显示名与说明来自应用元数据；抓取无请求语言上下文，取元数据的默认语言
         labels.put("field_name", localized(field.name));
-        return Metric.of("monitor_value", value, Metric.Type.GAUGE, labels, VALUE_DESC);
+        return Metric.of("monitor_value", value, Metric.Type.GAUGE, labels);
     }
 
     private String localized(String[] text) {

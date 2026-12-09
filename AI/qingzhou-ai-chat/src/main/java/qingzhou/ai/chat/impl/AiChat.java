@@ -99,16 +99,13 @@ public class AiChat implements HttpHandler, MetricProvider {
     @Override
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("streams_active", ChatMetrics.streamsActive(), Metric.Type.GAUGE,
-                "Chat sessions currently streaming to a client"));
+        metrics.add(Metric.of("streams_active", ChatMetrics.streamsActive(), Metric.Type.GAUGE));
         metrics.add(Metric.of("timeouts_total", ChatMetrics.hardTimeouts(), Metric.Type.COUNTER,
-                Collections.singletonMap("kind", "hard"), "Chat sessions terminated by the watchdog"));
+                Collections.singletonMap("kind", "hard")));
         metrics.add(Metric.of("timeouts_total", ChatMetrics.firstContentTimeouts(), Metric.Type.COUNTER,
-                Collections.singletonMap("kind", "first_content"), "Chat sessions terminated by the watchdog"));
-        metrics.add(Metric.of("client_disconnects_total", ChatMetrics.clientDisconnects(), Metric.Type.COUNTER,
-                "Chat sessions aborted because the client went away"));
-        metrics.add(Metric.of("watchdog_tasks", ChatMetrics.watchdogsActive(), Metric.Type.GAUGE,
-                "Watchdog tasks registered on the shared scheduler"));
+                Collections.singletonMap("kind", "first_content")));
+        metrics.add(Metric.of("client_disconnects_total", ChatMetrics.clientDisconnects(), Metric.Type.COUNTER));
+        metrics.add(Metric.of("watchdog_tasks", ChatMetrics.watchdogsActive(), Metric.Type.GAUGE));
         return metrics;
     }
 
