@@ -104,6 +104,7 @@ public class BundleConverter {
             appDynamicPackages = "javax.security.auth,javax.naming," +
                     "javax.management,javax.management.remote,javax.management.remote.rmi,javax.management.openmbean," +
                     "javax.sql,javax.transaction.xa," +
+                    "javax.crypto,javax.crypto.spec," +
                     "javax.xml.parsers,org.w3c.dom";
 
             String dynamicPkgs = System.getProperty("qingzhou.osgi.packages.import.app");
