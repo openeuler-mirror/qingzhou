@@ -143,149 +143,142 @@ public class Register implements HttpHandler, MetricProvider {
 
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) {
-        byte[] requestBody = httpRequest.getBody();
-        if (requestBody == null || requestBody.length == 0) {
-            reject("empty_body");
-            httpResponse.status(400);
-            return;
-        }
-        if (requestBody.length > MAX_REGISTER_BODY) {
-            reject("body_too_large");
-            httpResponse.status(413);
-            return;
-        }
-
-        // AAD 绑定，防报文挪域
-        String domainId = httpRequest.getParameter(Constants.REMOTE_PARAMETER_DOMAIN_ID);
-        if (domainId == null || !agentDomainService.getAllAgentDomains().contains(domainId)) {
-            logger.warn("illegal agent-domain: " + forLog(domainId));
-            reject("illegal_domain");
-            httpResponse.status(400); // 统一 400：不回显配置状态差异，防域名枚举
-            return;
-        }
-
-        // 无 instanceId 时为新实例，有则为续期。该值同时用作注册表键与 AAD 上下文，须在边界层校验
-        String renewInstanceId = httpRequest.getParameter(Constants.REMOTE_PARAMETER_INSTANCE_ID);
-        if (renewInstanceId != null && isInvalidToken(renewInstanceId)) {
-            logger.warn("illegal instance id: " + forLog(renewInstanceId));
-            reject("illegal_instance_id");
-            httpResponse.status(400);
-            return;
-        }
-        InstanceInfo exists = renewInstanceId == null ? null : registry.getRemoteInstance(renewInstanceId);
-
         try {
-            // 已注册实例的续期用每实例密钥解密：仅真实实例可刷新自身，同域其他 agent 无法冒名续期；
-            // 新实例首注册用域密钥解密（首注册时中心尚无该实例密钥，必须靠域密钥才能取得它）
-            EpochKeyRotatingCipher cipher = exists == null
-                    ? agentDomainService.getDomainCipher(domainId)
-                    : agentDomainService.getInstanceCipher(domainId, exists.getInstanceSecret());
-            byte[] requestData;
-            byte[] aad;
-            try {
-                aad = agentDomainService.aadForRegistry(domainId, renewInstanceId);
-                requestData = cipher.decrypt(requestBody, aad);
-            } catch (Exception e) {
-                // 报文由请求方控制：密钥失配、时间窗、重放等解密失败属调用方问题，按 warn 记录并统一 400，
-                // 不以 error+栈放大不可信输入造成的日志（agent 侧同策略）
-                logger.warn("failed to decrypt registration: " + e.getMessage());
-                reject("decrypt_failed");
-                httpResponse.status(400);
-                return;
-            }
-
-            // 已存在只续期、不覆盖：即使同域成员冒名续期也已被上面的每实例密钥解密拦截
-            if (exists != null) {
-                exists.refreshTime();
-                renewedInstances.incrementAndGet();
-                httpResponse.status(304);
-                return;
-            }
-
-            InstanceInfo instanceInfo;
-            try {
-                instanceInfo = json.fromJson(new String(requestData, StandardCharsets.UTF_8), InstanceInfo.class);
-            } catch (Exception e) {
-                // 解密后报文的解析异常不得外泄：Jackson 异常消息携带报文原文（含 instanceSecret），只记类型
-                logger.warn("invalid registration payload: " + e.getClass().getSimpleName());
-                reject("invalid_payload");
-                httpResponse.status(400);
-                return;
-            }
-            if (instanceInfo.getPort() < 1 || instanceInfo.getPort() > 65535) {
-                logger.warn("illegal agent port: " + instanceInfo.getPort());
-                reject("illegal_port");
-                httpResponse.status(400);
-                return;
-            }
-            // 该值由远端自报且直接拼进回连 URL：解密只保证完整性，须按服务端同一份归一化契约 fail-closed
-            if (!ContextPath.isNormalized(instanceInfo.getContextPath())) {
-                logger.warn("illegal agent context path");
-                reject("illegal_context_path");
-                httpResponse.status(400);
-                return;
-            }
-            // 实例密钥是 center→agent 方向的认证因子：缺失即无法安全下发指令，直接拒绝注册
-            if (isInvalidToken(instanceInfo.getInstanceSecret())) {
-                logger.warn("missing or illegal instance secret");
-                reject("invalid_secret");
-                httpResponse.status(400);
-                return;
-            }
-            // 实例 id 由 agent 生成，用作注册表键与 AAD 上下文：须按同一套令牌校验并在边界层拒绝
-            String instanceId = instanceInfo.getId();
-            if (isInvalidToken(instanceId)) {
-                logger.warn("missing or illegal instance id");
-                reject("illegal_instance_id");
-                httpResponse.status(400);
-                return;
-            }
-            // 应用编码是远端路由键（getRemoteApp 按其匹配）并直接进入日志：解密只保证完整性不保证内容，
-            // 畸形元数据须在落表前拒绝；编码字符集不做限定，兼容既有非 ASCII 应用编码
-            for (AppMeta appMeta : instanceInfo.getAppMetas()) {
-                if (appMeta == null || appMeta.getApp() == null
-                        || appMeta.getApp().code == null || appMeta.getApp().code.isEmpty()) {
-                    logger.warn("illegal app meta in registration payload");
-                    reject("invalid_app_meta");
-                    httpResponse.status(400);
-                    return;
-                }
-
-                sanitizeIcon(appMeta);
-            }
-
-            // 落表键即自报 id：先判冲突再落表，防止域内成员抢占他人 id；同一实例重注册按同 id 同 host:port 放行
-            String host = resolveHost(httpRequest.getRemoteHost(), instanceInfo.getHost());
-            InstanceInfo existingById = registry.getRemoteInstance(instanceId);
-            boolean sameInstance = existingById != null
-                    && domainId.equals(existingById.getDomain())
-                    && host.equals(existingById.getHost())
-                    && instanceInfo.getPort() == existingById.getPort();
-            if (existingById != null && !sameInstance) {
-                logger.warn("instance id conflict: " + forLog(instanceId));
-                reject("id_conflict");
-                httpResponse.status(400);
-                return;
-            }
-            if (existingById == null && registry.getAllRemoteInstances().size() >= MAX_REMOTE_INSTANCES) {
-                logger.warn("remote instance quota exceeded: " + MAX_REMOTE_INSTANCES);
-                reject("quota_exceeded");
-                httpResponse.status(503); // 容量不足：仅拒新实例，已注册实例仍可续期或重注册
-                return;
-            }
-
-            // 先落表再响应：响应丢失仅让 agent 下一周期重注册（旧条目按超时淘汰）；
-            // 反之若先响应，落表失败会让 agent 在下一周期内处于"自认为已注册"的错误状态
-            addRemoteInstance(instanceInfo, domainId, instanceId, host);
-            newInstances.incrementAndGet();
-            byte[] responseAad = agentDomainService.responseAad(aad);
-            httpResponse.send(cipher.encrypt(instanceId.getBytes(StandardCharsets.UTF_8), responseAad));
+            handleRegistration(httpRequest, httpResponse);
+        } catch (RegistrationException e) {
+            logger.warn(e.getMessage());
+            reject(e.reason);
+            httpResponse.status(e.status);
         } catch (Exception e) {
-            // 兜底仅剩内部错误（落表/加密/发送）：解密、解析、参数校验均已在各自分支内以 400 收敛
+            // 兜底仅剩内部错误（落表/加密/发送）：解密、解析、参数校验均以 RegistrationException 在 400 收敛
             logger.error("failed to finalize registration", e);
             reject("internal");
             httpResponse.status(500);
         }
+    }
+
+    private void handleRegistration(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
+        byte[] requestBody = requireBody(httpRequest);
+        String domainId = requireDomain(httpRequest);
+
+        // 无 instanceId 时为新实例，有则为续期。该值同时用作注册表键与 AAD 上下文，须在边界层校验
+        String renewInstanceId = httpRequest.getParameter(Constants.REMOTE_PARAMETER_INSTANCE_ID);
+        if (renewInstanceId != null && isInvalidToken(renewInstanceId)) {
+            throw new RegistrationException(400, "illegal_instance_id", "illegal instance id: " + forLog(renewInstanceId));
+        }
+        InstanceInfo exists = renewInstanceId == null ? null : registry.getRemoteInstance(renewInstanceId);
+
+        // 已注册实例的续期用每实例密钥解密：仅真实实例可刷新自身，同域其他 agent 无法冒名续期；
+        // 新实例首注册用域密钥解密（首注册时中心尚无该实例密钥，必须靠域密钥才能取得它）
+        EpochKeyRotatingCipher cipher = exists == null
+                ? agentDomainService.getDomainCipher(domainId)
+                : agentDomainService.getInstanceCipher(domainId, exists.getInstanceSecret());
+        byte[] aad = agentDomainService.aadForRegistry(domainId, renewInstanceId);
+        byte[] requestData = decrypt(requestBody, aad, cipher);
+
+        // 已存在只续期、不覆盖：即使同域成员冒名续期也已被上面的每实例密钥解密拦截
+        if (exists != null) {
+            exists.refreshTime();
+            renewedInstances.incrementAndGet();
+            httpResponse.status(304);
+            return;
+        }
+
+        InstanceInfo instanceInfo = parseInstance(requestData);
+        validateInstance(instanceInfo);
+        register(instanceInfo, domainId, httpRequest, cipher, aad, httpResponse);
+    }
+
+    private byte[] requireBody(HttpRequest httpRequest) {
+        byte[] requestBody = httpRequest.getBody();
+        if (requestBody == null || requestBody.length == 0) {
+            throw new RegistrationException(400, "empty_body", "registration body empty");
+        }
+        if (requestBody.length > MAX_REGISTER_BODY) {
+            throw new RegistrationException(413, "body_too_large", "registration body exceeds " + MAX_REGISTER_BODY);
+        }
+        return requestBody;
+    }
+
+    // AAD 绑定，防报文挪域：统一 400 不回显配置状态差异，防域名枚举
+    private String requireDomain(HttpRequest httpRequest) {
+        String domainId = httpRequest.getParameter(Constants.REMOTE_PARAMETER_DOMAIN_ID);
+        if (domainId == null || !agentDomainService.getAllAgentDomains().contains(domainId)) {
+            throw new RegistrationException(400, "illegal_domain", "illegal agent-domain: " + forLog(domainId));
+        }
+        return domainId;
+    }
+
+    private byte[] decrypt(byte[] requestBody, byte[] aad, EpochKeyRotatingCipher cipher) {
+        try {
+            return cipher.decrypt(requestBody, aad);
+        } catch (Exception e) {
+            // 报文由请求方控制：密钥失配、时间窗、重放等解密失败属调用方问题，按 warn 记录并统一 400，
+            // 不以 error+栈放大不可信输入造成的日志（agent 侧同策略）
+            throw new RegistrationException(400, "decrypt_failed", "failed to decrypt registration: " + e.getMessage());
+        }
+    }
+
+    private InstanceInfo parseInstance(byte[] requestData) {
+        try {
+            return json.fromJson(new String(requestData, StandardCharsets.UTF_8), InstanceInfo.class);
+        } catch (Exception e) {
+            // 解密后报文的解析异常不得外泄：Jackson 异常消息携带报文原文（含 instanceSecret），只记类型
+            throw new RegistrationException(400, "invalid_payload", "invalid registration payload: " + e.getClass().getSimpleName());
+        }
+    }
+
+    // 注册报文来自不可信请求：解密/解析只保证完整性与结构，字段语义须在落表前逐项校验并 fail-closed
+    private void validateInstance(InstanceInfo instanceInfo) {
+        if (instanceInfo.getPort() < 1 || instanceInfo.getPort() > 65535) {
+            throw new RegistrationException(400, "illegal_port", "illegal agent port: " + instanceInfo.getPort());
+        }
+        // 该值由远端自报且直接拼进回连 URL：解密只保证完整性，须按服务端同一份归一化契约 fail-closed
+        if (!ContextPath.isNormalized(instanceInfo.getContextPath())) {
+            throw new RegistrationException(400, "illegal_context_path", "illegal agent context path");
+        }
+        // 实例密钥是 center→agent 方向的认证因子：缺失即无法安全下发指令，直接拒绝注册
+        if (isInvalidToken(instanceInfo.getInstanceSecret())) {
+            throw new RegistrationException(400, "invalid_secret", "missing or illegal instance secret");
+        }
+        // 实例 id 由 agent 生成，用作注册表键与 AAD 上下文：须按同一套令牌校验并在边界层拒绝
+        if (isInvalidToken(instanceInfo.getId())) {
+            throw new RegistrationException(400, "illegal_instance_id", "missing or illegal instance id");
+        }
+        // 应用编码是远端路由键（getRemoteApp 按其匹配）并直接进入日志：解密只保证完整性不保证内容，
+        // 畸形元数据须在落表前拒绝；编码字符集不做限定，兼容既有非 ASCII 应用编码
+        for (AppMeta appMeta : instanceInfo.getAppMetas()) {
+            if (appMeta == null || appMeta.getApp() == null
+                    || appMeta.getApp().code == null || appMeta.getApp().code.isEmpty()) {
+                throw new RegistrationException(400, "invalid_app_meta", "illegal app meta in registration payload");
+            }
+            sanitizeIcon(appMeta);
+        }
+    }
+
+    // 落表键即自报 id：先判冲突再落表，防止域内成员抢占他人 id；同一实例重注册按同 id 同 host:port 放行
+    private void register(InstanceInfo instanceInfo, String domainId, HttpRequest httpRequest,
+                          EpochKeyRotatingCipher cipher, byte[] aad, HttpResponse httpResponse) throws Exception {
+        String instanceId = instanceInfo.getId();
+        String host = resolveHost(httpRequest.getRemoteHost(), instanceInfo.getHost());
+        InstanceInfo existingById = registry.getRemoteInstance(instanceId);
+        boolean sameInstance = existingById != null
+                && domainId.equals(existingById.getDomain())
+                && host.equals(existingById.getHost())
+                && instanceInfo.getPort() == existingById.getPort();
+        if (existingById != null && !sameInstance) {
+            throw new RegistrationException(400, "id_conflict", "instance id conflict: " + forLog(instanceId));
+        }
+        if (existingById == null && registry.getAllRemoteInstances().size() >= MAX_REMOTE_INSTANCES) {
+            throw new RegistrationException(503, "quota_exceeded", "remote instance quota exceeded: " + MAX_REMOTE_INSTANCES);
+        }
+
+        // 先落表再响应：响应丢失仅让 agent 下一周期重注册（旧条目按超时淘汰）；
+        // 反之若先响应，落表失败会让 agent 在下一周期内处于"自认为已注册"的错误状态
+        addRemoteInstance(instanceInfo, domainId, instanceId, host);
+        newInstances.incrementAndGet();
+        byte[] responseAad = agentDomainService.responseAad(aad);
+        httpResponse.send(cipher.encrypt(instanceId.getBytes(StandardCharsets.UTF_8), responseAad));
     }
 
     private void addRemoteInstance(InstanceInfo instanceInfo, String domainId, String instanceId, String host) {
@@ -360,5 +353,17 @@ public class Register implements HttpHandler, MetricProvider {
         if (value == null) return "null";
         String text = value.length() > 64 ? value.substring(0, 64) : value;
         return text.replaceAll("\\p{Cntrl}", "?");
+    }
+
+    // 注册请求被拒绝是正常结果分支：携带 HTTP 状态、指标 reason 与日志文本，由 handle 统一收口
+    private static class RegistrationException extends RuntimeException {
+        private final int status;
+        private final String reason;
+
+        RegistrationException(int status, String reason, String logMessage) {
+            super(logMessage);
+            this.status = status;
+            this.reason = reason;
+        }
     }
 }
