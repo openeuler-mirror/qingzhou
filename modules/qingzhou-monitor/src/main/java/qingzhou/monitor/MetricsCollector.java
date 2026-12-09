@@ -85,6 +85,7 @@ public class MetricsCollector {
         body.put("collectedAt", latest);
         body.put("durationMillis", durationMillis);
         body.put("failedProviders", failedProviders);
+        body.put("providers", MetricTextRegistry.providerTitles(lang));
         body.put("current", report.current);
         body.put("series", report.history);
         return body;

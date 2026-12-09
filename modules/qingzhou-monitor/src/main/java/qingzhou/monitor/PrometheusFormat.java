@@ -14,7 +14,7 @@ final class PrometheusFormat {
      * 同名指标类型冲突、同一序列重复出现，均属编程错误，直接抛出。
      * 展示文案按指标全名统一查表，不随样本携带，因此同名说明必然一致，无需再判冲突。
      */
-    static String render(Metrics metrics) {
+    static String render(Metrics metrics, String lang) {
         Map<String, Metric.Type> types = new LinkedHashMap<>();
         Map<String, String> helps = new LinkedHashMap<>();
         Set<String> series = new HashSet<>();
@@ -30,7 +30,7 @@ final class PrometheusFormat {
                     throw new IllegalStateException("conflicting metric type for " + name);
                 }
 
-                helps.putIfAbsent(name, MetricTextRegistry.findHelp(id, metric.getName(), null));
+                helps.putIfAbsent(name, MetricTextRegistry.findHelp(id, metric.getName(), lang));
 
                 // 同族重复序列会被抓取端判为 duplicate sample 并丢弃整批，须在渲染边界拦下；族名已含 provider 前缀，跨 provider 不会误判
                 Map<String, String> labels = labelsOf(id, metric);

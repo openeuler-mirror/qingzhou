@@ -32,6 +32,7 @@ public class MonitorHandler implements HttpHandler {
                 byProvider.computeIfAbsent(id, key -> new LinkedHashSet<>()).addAll(provider.collectMetrics()));
         qingzhou.monitor.api.Metrics metrics = new qingzhou.monitor.api.Metrics();
         metrics.setMetricsByProvider(byProvider);
-        response.contentType(PrometheusFormat.CONTENT_TYPE).send(PrometheusFormat.render(metrics));
+        String lang = request.getParameter("lang");
+        response.contentType(PrometheusFormat.CONTENT_TYPE).send(PrometheusFormat.render(metrics, lang));
     }
 }
