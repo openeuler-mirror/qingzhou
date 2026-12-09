@@ -65,9 +65,9 @@ public class Register implements HttpHandler, MetricProvider {
     @Activate
     public void start(Map<String, String> config) {
         Configs configs = new Configs(config);
-        long interval = 1000L * configs.atLeast("interval", 1, 6);
-        long timeout = 1000L * configs.atLeast("timeout", 5, 12);
-        timeoutMillis = timeout;
+        long healthCheckIntervalMillis = 1000L * configs.atLeast("health_check_interval_seconds", 1, 6);
+        long expireTimeoutMillis = 1000L * configs.atLeast("expire_timeout_seconds", 5, 12);
+        timeoutMillis = expireTimeoutMillis;
         // 视为「本轮尚未完成」的计时起点：积压期越长，该值越大
         lastHealthCheckAt = System.currentTimeMillis();
         trustAdvertisedHost = configs.getOrDefault("trust_advertised_host", false);
@@ -81,7 +81,7 @@ public class Register implements HttpHandler, MetricProvider {
                     InstanceInfo remoteInstance = registry.getRemoteInstance(next);
                     if (remoteInstance != null) {
                         long lastRefreshTime = remoteInstance.getRefreshTime();
-                        if (lastRefreshTime + timeout < System.currentTimeMillis()) {
+                        if (lastRefreshTime + expireTimeoutMillis < System.currentTimeMillis()) {
                             toRemove.add(next);
                         }
                     }
@@ -91,7 +91,7 @@ public class Register implements HttpHandler, MetricProvider {
                 lastHealthCheckAt = System.currentTimeMillis();
                 lastHealthCheckMillis = lastHealthCheckAt - startedAt;
             }
-        }, interval, interval);
+        }, healthCheckIntervalMillis, healthCheckIntervalMillis);
     }
 
     @Deactivate

@@ -48,7 +48,7 @@ public class MetricsCollector {
     @Activate
     public void start(Map<String, String> config) {
         Configs configs = new Configs(config);
-        long intervalMillis = TimeUnit.SECONDS.toMillis(configs.between("interval", 5, 300, 30));
+        long intervalMillis = TimeUnit.SECONDS.toMillis(configs.between("collect_interval_seconds", 5, 300, 30));
         long retentionMillis = TimeUnit.HOURS.toMillis(configs.between("retention_hours", 1, 72, 6));
         store.reset(retentionMillis, intervalMillis);
         scheduler = Executors.newSingleThreadScheduledExecutor(r -> daemonThread(r, "qz-metrics-collector"));

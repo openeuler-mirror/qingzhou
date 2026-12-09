@@ -91,7 +91,7 @@ public class Heartbeat implements MetricProvider {
                     logger.error("heartbeat service error", e);
                 }
             }
-        }, 0L, 1000L * configs.atLeast("interval", 2, 6));
+        }, 0L, 1000L * configs.atLeast("heartbeat_interval_seconds", 2, 6));
     }
 
     @Deactivate
