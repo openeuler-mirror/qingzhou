@@ -185,6 +185,12 @@
         </dependency>
 
         <dependency>
+            <artifactId>qingzhou-audit</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
             <artifactId>qingzhou-dto</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>

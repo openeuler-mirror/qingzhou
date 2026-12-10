@@ -5,7 +5,5 @@ package qingzhou.logger.audit;
  * 不经过 warn/error 的限流窗口，避免关键审计事件被合并。
  */
 public interface AuditLogger {
-    String LOGGER_NAME = "audit";
-
     void record(AuditEvent event);
 }
