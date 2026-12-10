@@ -28,6 +28,7 @@ public class StoreMetricProvider implements MetricProvider {
                 Collections.singletonMap("kind", "file")));
         metrics.add(Metric.of("temp_files", fileUsage.tempFiles, Metric.Type.GAUGE));
         metrics.add(Metric.of("scan_failures_total", StoreMetrics.scanFailures(), Metric.Type.COUNTER));
+        metrics.add(Metric.of("sweep_failures_total", StoreMetrics.sweepFailures(), Metric.Type.COUNTER));
         return metrics;
     }
 }

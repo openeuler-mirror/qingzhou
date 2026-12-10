@@ -8,6 +8,7 @@ import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
 import qingzhou.llm.ChatMemory;
+import qingzhou.store.CacheStore;
 import qingzhou.store.Store;
 import qingzhou.store.StoreFactory;
 
@@ -76,6 +77,11 @@ public class ConversationStoreImplTest {
             @Override
             public Store buildFileStore(File baseDir) {
                 return new FailingStore();
+            }
+
+            @Override
+            public CacheStore cache(String storeName) {
+                throw new UnsupportedOperationException("cache is not used by this test");
             }
         };
         ConversationStoreImpl store = MemoryTestSupport.newStore(MemoryTestSupport.config(100), failing);
