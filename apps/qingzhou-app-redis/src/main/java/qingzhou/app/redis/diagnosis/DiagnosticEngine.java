@@ -12,6 +12,9 @@ public class DiagnosticEngine implements Runnable {
 
     private static volatile DiagnosticEngine instance;
 
+    // 大 Key 判定阈值：内存占用低于该值不视为大 Key，过滤掉 Redis 内部 key 开销造成的误报
+    private static final long BIG_KEY_THRESHOLD_BYTES = 10 * 1024;
+
     private final DiagnosisStore diagnosisStore;
     private final MetricsStore metricsStore;
 
@@ -99,17 +102,36 @@ public class DiagnosticEngine implements Runnable {
         } catch (Exception e) {
         }
 
-        for (DiagnosisReport report : reports) {
-            diagnosisStore.add(report);
+        try {
+            diagnoseTopology(util, now, reports);
+        } catch (Exception e) {
         }
+
+        // 去重：同一问题（分类+诊断项）未处理时不重复新增；本轮未再出现的问题标记为已恢复
+        Set<String> activeKeys = new HashSet<>();
+        for (DiagnosisReport report : reports) {
+            activeKeys.add(report.getCategory() + "|" + report.getTitle());
+            if (!diagnosisStore.hasUnresolved(report.getCategory(), report.getTitle())) {
+                diagnosisStore.add(report);
+            }
+        }
+        diagnosisStore.markResolved(activeKeys);
     }
 
     private void diagnoseBigKeys(RedisUtil util, long now, List<DiagnosisReport> reports) {
         List<Map.Entry<String, Long>> bigKeys = util.findBigKeys(10);
-        if (bigKeys != null && !bigKeys.isEmpty()) {
+        List<Map.Entry<String, Long>> realBigKeys = new ArrayList<>();
+        if (bigKeys != null) {
+            for (Map.Entry<String, Long> entry : bigKeys) {
+                if (entry.getValue() != null && entry.getValue() >= BIG_KEY_THRESHOLD_BYTES) {
+                    realBigKeys.add(entry);
+                }
+            }
+        }
+        if (!realBigKeys.isEmpty()) {
             StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < Math.min(5, bigKeys.size()); i++) {
-                Map.Entry<String, Long> entry = bigKeys.get(i);
+            for (int i = 0; i < Math.min(5, realBigKeys.size()); i++) {
+                Map.Entry<String, Long> entry = realBigKeys.get(i);
                 sb.append(entry.getKey()).append("(").append(entry.getValue()).append(" bytes) ");
             }
             reports.add(buildReport(now, "内存", "发现大 Key",
@@ -117,6 +139,80 @@ public class DiagnosticEngine implements Runnable {
                     "单个 Key 内存占用过大，可能阻塞主线程或导致延迟尖刺。",
                     "警告", "拆分大 Key、使用 Hash 分片，或降低单个 Value 大小。"));
         }
+    }
+
+    private void diagnoseTopology(RedisUtil util, long now, List<DiagnosisReport> reports) {
+        String topology = RedisApp.getCurrentTopology();
+        if (topology == null) return;
+
+        if ("replication".equals(topology) || "sentinel".equals(topology)) {
+            diagnoseReplication(util, now, reports);
+        } else if ("cluster".equals(topology)) {
+            diagnoseCluster(util, now, reports);
+        }
+    }
+
+    private void diagnoseReplication(RedisUtil util, long now, List<DiagnosisReport> reports) {
+        try {
+            Map<String, String> repl = util.infoSection("replication");
+            String role = repl.get("role");
+            if ("slave".equals(role)) {
+                String link = repl.get("master_link_status");
+                if ("up".equals(link)) {
+                    long lag = parseLong(repl.get("master_last_io_seconds_ago"));
+                    if (lag > 60) {
+                        reports.add(buildReport(now, "复制", "主从复制延迟过高",
+                                "从节点距上次主节点同步已达 " + lag + " 秒。",
+                                "主从网络抖动、主节点写入压力大或复制缓冲区不足。",
+                                "警告", "检查主从网络与主节点负载，必要时调大 repl-backlog-size。"));
+                    }
+                } else {
+                    reports.add(buildReport(now, "复制", "主从复制链路断开",
+                            "从节点主从链路状态为 " + (link == null ? "未知" : link) + "。",
+                            "主节点不可达、网络中断或认证失败。",
+                            "严重", "检查主节点存活与网络连通性，确认复制配置与密码一致。"));
+                }
+            } else if ("master".equals(role)) {
+                long slaves = parseLong(repl.get("connected_slaves"));
+                if (slaves == 0) {
+                    reports.add(buildReport(now, "复制", "主节点无可用从节点",
+                            "当前主节点已连接从节点数为 0，无冗余副本。",
+                            "从节点全部掉线或未配置主从。",
+                            "警告", "检查从节点状态，恢复至少一个从节点以保障高可用。"));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void diagnoseCluster(RedisUtil util, long now, List<DiagnosisReport> reports) {
+        String cluster = util.clusterInfo();
+        if (cluster == null) return;
+
+        String state = kv(cluster, "cluster_state");
+        if (state != null && !"ok".equals(state)) {
+            reports.add(buildReport(now, "集群", "集群状态异常",
+                    "当前集群状态为 " + state + "。",
+                    "存在节点下线、槽位不可用或集群配置不一致。",
+                    "严重", "执行 CLUSTER INFO / CLUSTER NODES 排查失败节点与槽位。"));
+        }
+        long assigned = parseLong(kv(cluster, "cluster_slots_assigned"));
+        long ok = parseLong(kv(cluster, "cluster_slots_ok"));
+        if (assigned > 0 && ok < assigned) {
+            reports.add(buildReport(now, "集群", "存在不可用槽位",
+                    "正常槽 " + ok + " / 已分配槽 " + assigned + "。",
+                    "部分主节点下线或主从未完成接管，导致槽位无主。",
+                    "严重", "定位缺失槽位对应的主节点，恢复节点或触发故障转移。"));
+        }
+    }
+
+    private static String kv(String info, String key) {
+        for (String line : info.split("\\r?\\n")) {
+            if (line.startsWith(key + ":")) {
+                return line.substring(key.length() + 1).trim();
+            }
+        }
+        return null;
     }
 
     private long getMaxClients(RedisUtil util) {

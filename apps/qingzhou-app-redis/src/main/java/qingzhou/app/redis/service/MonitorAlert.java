@@ -15,9 +15,10 @@ import qingzhou.app.redis.alert.AlertEngine;
 import qingzhou.app.redis.store.model.AlertRecord;
 import qingzhou.app.redis.store.model.AlertRule;
 
-@Model(code = "monitorAlert", icon = "Bell", menu = "redis-monitor", order = 2,
+@Model(code = "monitorAlert", icon = "Bell", menu = "redis-monitor", order = 7, roles = "operator,admin",
         name = {"监控告警", "en:Monitor Alert"},
         info = {"告警规则配置与告警历史", "en:Alert rules and alert history"})
+@ModelAction(code = "delete", list = true, icon = "Delete", name = {"删除", "en:Delete"}, confirm = {"确认删除该告警规则？", "en:Confirm deleting this alert rule?"})
 public class MonitorAlert extends RedisModelBase implements Page, Show, Add, Update, Delete {
 
 
@@ -32,7 +33,9 @@ public class MonitorAlert extends RedisModelBase implements Page, Show, Add, Upd
     @ModelField(list = true, show = true, add = true, update = true, required = true,
             options = {"redis.used_memory", "redis.connected_clients", "redis.instantaneous_ops_per_sec",
                     "redis.hit_rate", "redis.mem_fragmentation_ratio", "redis.latency_ms",
-                    "redis.rejected_connections", "redis.total_keys", "machine.process_cpu_usage",
+                    "redis.rejected_connections", "redis.total_keys",
+                    "redis.repl_lag", "redis.connected_slaves", "redis.cluster_known_nodes", "redis.cluster_slots_ok_ratio",
+                    "machine.process_cpu_usage",
                     "machine.system_cpu_usage", "machine.memory_usage_rate"},
             input_type = InputType.select, name = {"监控指标", "en:Metric"},
             info = {"要监控的指标", "en:Metric to monitor"})
@@ -62,6 +65,9 @@ public class MonitorAlert extends RedisModelBase implements Page, Show, Add, Upd
             info = {"是否启用该规则", "en:Whether the rule is enabled"})
     public String enabled;
 
+    @ModelField(show = true, add = true, update = true, name = {"Webhook", "en:Webhook URL"},
+            info = {"告警触发时 POST 通知的地址（可选，留空则不通知）", "en:Optional webhook URL to POST on alert"})
+    public String webhookUrl;
 
     @ModelField(show = true, name = {"触发值", "en:Triggered Value"},
             info = {"触发告警时的指标值", "en:Metric value when triggered"})
@@ -77,7 +83,7 @@ public class MonitorAlert extends RedisModelBase implements Page, Show, Add, Upd
     public String historyLevel;
 
     @ModelField(show = true,
-            color = {"未确认:#F56C6C", "已确认:#67C23A"}, name = {"状态", "en:Status"},
+            color = {"未确认:#F56C6C", "已确认:#67C23A", "已恢复:#909399"}, name = {"状态", "en:Status"},
             info = {"告警状态", "en:Alert status"})
     public String status;
 
@@ -132,7 +138,6 @@ public class MonitorAlert extends RedisModelBase implements Page, Show, Add, Upd
 
     @Override
     public void add(Map<String, String> data) throws Exception {
-        checkWriteAllowed();
         validateRequiredFields(data);
         AlertRule rule = new AlertRule();
         rule.setName(data.get("name"));
@@ -141,6 +146,7 @@ public class MonitorAlert extends RedisModelBase implements Page, Show, Add, Upd
         rule.setThreshold(Double.parseDouble(data.get("threshold")));
         rule.setLevel(data.get("level"));
         rule.setEnabled(!"false".equalsIgnoreCase(data.get("enabled")));
+        rule.setWebhookUrl(data.get("webhookUrl"));
         RedisApp.getAlertStore().addRule(rule);
 
         AlertEngine engine = AlertEngine.getInstance();
@@ -151,7 +157,6 @@ public class MonitorAlert extends RedisModelBase implements Page, Show, Add, Upd
 
     @Override
     public void update(String id, Map<String, String> data) throws Exception {
-        checkWriteAllowed();
         validateRequiredFields(data);
         AlertRule existing = RedisApp.getAlertStore().getRule(id);
         if (existing == null) {
@@ -163,20 +168,23 @@ public class MonitorAlert extends RedisModelBase implements Page, Show, Add, Upd
         existing.setThreshold(Double.parseDouble(data.get("threshold")));
         existing.setLevel(data.get("level"));
         existing.setEnabled(!"false".equalsIgnoreCase(data.get("enabled")));
+        existing.setWebhookUrl(data.get("webhookUrl"));
         RedisApp.getAlertStore().updateRule(existing);
     }
 
     @Override
     public void delete(String id) throws Exception {
-        checkDangerousAllowed();
         RedisApp.getAlertStore().deleteRule(id);
     }
 
-    @ModelAction(name = {"确认告警", "en:Confirm Alert"},
+    @ModelAction(name = {"确认告警", "en:Confirm Alert"}, show = true,
             info = {"确认该告警已处理", "en:Confirm this alert has been handled"})
     public void confirm(Request request) throws Exception {
         String id = request.getId();
-        String operator = request.getParameter("operator");
+        String operator = request.getPrincipal();
+        if (operator == null || operator.isEmpty()) {
+            operator = request.getParameter("operator");
+        }
         if (operator == null || operator.isEmpty()) {
             operator = "unknown";
         }
@@ -202,6 +210,7 @@ public class MonitorAlert extends RedisModelBase implements Page, Show, Add, Upd
         data.put("threshold", String.valueOf(rule.getThreshold()));
         data.put("level", rule.getLevel());
         data.put("enabled", String.valueOf(rule.isEnabled()));
+        data.put("webhookUrl", rule.getWebhookUrl() != null ? rule.getWebhookUrl() : "");
         return data;
     }
 

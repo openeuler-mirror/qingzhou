@@ -16,7 +16,8 @@ import qingzhou.registry.Registry;
  * 计数器唯一真源，Register 只调用 recordNew/recordRenewed/reject 写入。
  */
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = MetricProvider.PROVIDER_ID + "=registry")
+        property = MetricProvider.PROVIDER_ID + "=registry",
+        service = {RegistrationMonitor.class, MetricProvider.class})
 public class RegistrationMonitor implements MetricProvider {
     @Reference
     private Registry registry;

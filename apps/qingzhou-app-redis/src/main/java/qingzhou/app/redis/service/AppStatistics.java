@@ -16,7 +16,7 @@ import qingzhou.app.redis.store.MetricsStore;
 import qingzhou.app.redis.store.model.MetricPoint;
 import qingzhou.app.redis.util.RedisUtil;
 
-@Model(code = "appStatistics", icon = "Histogram", menu = "redis-monitor", order = 5,
+@Model(code = "appStatistics", icon = "Histogram", menu = "redis-monitor", order = 2, roles = "viewer,operator,admin",
         name = {"应用统计", "en:App Statistics"},
         info = {"Redis 应用关键统计指标趋势", "en:Key Redis application statistics and trends"})
 public class AppStatistics extends RedisModelBase implements Monitor, Page {
@@ -52,15 +52,21 @@ public class AppStatistics extends RedisModelBase implements Monitor, Page {
             info = {"缓存命中率", "en:Cache hit rate"})
     public String hitRate;
 
-    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line,
-            name = {"近 5 分钟平均 OPS", "en:Avg OPS (5m)"},
-            info = {"近 5 分钟平均 OPS", "en:Average OPS in last 5 minutes"})
-    public String avgOps5m;
+    @ModelField(field_type = FieldType.monitor, chart_type = ChartType.stat,
+            options = {"5m", "1h", "24h", "7d"},
+            name = {"统计窗口", "en:Stats Window"},
+            info = {"当前统计时间窗口", "en:Current statistics time window"})
+    public String timeWindow;
 
     @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line,
-            name = {"近 1 小时内存增长(MB)", "en:Memory Growth (1h)"},
-            info = {"近 1 小时内存增长", "en:Memory growth in last hour"})
-    public String memoryGrowth1h;
+            name = {"窗口内平均 OPS", "en:Avg OPS (window)"},
+            info = {"统计窗口内平均每秒操作数", "en:Average operations per second within the window"})
+    public String avgOps;
+
+    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line,
+            name = {"窗口内内存变化(MB)", "en:Memory Change (window, MB)"},
+            info = {"统计窗口内内存增长", "en:Memory growth within the window"})
+    public String memoryGrowth;
 
     @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.stat,
             name = {"慢日志总数", "en:Slow Log Total"},
@@ -105,10 +111,24 @@ public class AppStatistics extends RedisModelBase implements Monitor, Page {
 
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    /** 可选统计窗口：5m / 1h / 24h / 7d。 */
+    private static final Map<String, Long> WINDOWS = new LinkedHashMap<>();
+
+    static {
+        WINDOWS.put("5m", 5 * 60 * 1000L);
+        WINDOWS.put("1h", 60 * 60 * 1000L);
+        WINDOWS.put("24h", 24 * 60 * 60 * 1000L);
+        WINDOWS.put("7d", 7L * 24 * 60 * 60 * 1000L);
+    }
+
     @Override
     public Map<String, String> monitor(String id) throws Exception {
         Map<String, String> data = new LinkedHashMap<>();
         data.put("statsTime", LocalDateTime.now().format(DATE_FORMAT));
+
+        String window = (id != null && WINDOWS.containsKey(id)) ? id : "1h";
+        long windowMs = WINDOWS.get(window);
+        data.put("timeWindow", window);
 
         RedisUtil util = RedisApp.getRedisUtil();
         MetricsStore metricsStore = RedisApp.getMetricsStore();
@@ -121,26 +141,23 @@ public class AppStatistics extends RedisModelBase implements Monitor, Page {
         long usedMemory = Long.parseLong(info.getOrDefault("used_memory", "0"));
         data.put("usedMemory", RedisUtil.formatBytes(usedMemory));
 
-
-        data.put("avgOps5m", String.format("%.2f", avgMetric(metricsStore, "redis.instantaneous_ops_per_sec", 5 * 60 * 1000)));
-
+        data.put("avgOps", String.format("%.2f", avgMetric(metricsStore, "redis.instantaneous_ops_per_sec", windowMs)));
 
         long now = System.currentTimeMillis();
-        List<MetricPoint> memPoints = metricsStore.query("redis.used_memory", now - 60 * 60 * 1000, now);
+        List<MetricPoint> memPoints = metricsStore.query("redis.used_memory", now - windowMs, now);
         double growthMb = 0;
         if (memPoints != null && memPoints.size() >= 2) {
             double first = memPoints.get(0).getValue();
             double last = memPoints.get(memPoints.size() - 1).getValue();
             growthMb = (last - first) / (1024 * 1024);
         }
-        data.put("memoryGrowth1h", String.format("%.2f", growthMb));
-
+        data.put("memoryGrowth", String.format("%.2f", growthMb));
 
         long slowLogLen = util.execute(jedis -> jedis.slowlogLen());
         data.put("slowLogTotal", String.valueOf(slowLogLen));
 
         List<MetricPoint> latencyPoints = metricsStore.query("redis.latency_ms",
-                System.currentTimeMillis() - 5 * 60 * 1000, System.currentTimeMillis());
+                System.currentTimeMillis() - windowMs, System.currentTimeMillis());
         long avg = 0, max = 0;
         if (latencyPoints != null && !latencyPoints.isEmpty()) {
             long sum = 0;
@@ -189,7 +206,12 @@ public class AppStatistics extends RedisModelBase implements Monitor, Page {
     @Override
     public int total(Map<String, String> query) {
         MetricsStore metricsStore = RedisApp.getMetricsStore();
-        return metricsStore.getMetricNames().size();
+        if (metricsStore == null) return 0;
+        int count = 0;
+        for (java.util.List<MetricPoint> points : metricsStore.queryLatest(1).values()) {
+            if (points != null && !points.isEmpty()) count++;
+        }
+        return count;
     }
 
     @Override

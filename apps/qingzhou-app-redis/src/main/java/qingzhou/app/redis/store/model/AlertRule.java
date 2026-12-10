@@ -11,6 +11,7 @@ public class AlertRule implements Serializable {
     private String comparator;
     private double threshold;
     private String level;
+    private String webhookUrl;
     private boolean enabled;
     private long createdAt;
 
@@ -60,6 +61,14 @@ public class AlertRule implements Serializable {
 
     public void setLevel(String level) {
         this.level = level;
+    }
+
+    public String getWebhookUrl() {
+        return webhookUrl;
+    }
+
+    public void setWebhookUrl(String webhookUrl) {
+        this.webhookUrl = webhookUrl;
     }
 
     public boolean isEnabled() {

@@ -12,7 +12,6 @@ public class AuditEntry implements Serializable, StoreEntry {
     private String targetType;
     private String targetId;
     private String instanceName;
-    private String envType;
     private String result;
     private String detail;
 
@@ -70,14 +69,6 @@ public class AuditEntry implements Serializable, StoreEntry {
 
     public void setInstanceName(String instanceName) {
         this.instanceName = instanceName;
-    }
-
-    public String getEnvType() {
-        return envType;
-    }
-
-    public void setEnvType(String envType) {
-        this.envType = envType;
     }
 
     public String getResult() {

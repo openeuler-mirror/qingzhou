@@ -10,7 +10,7 @@ import qingzhou.app.redis.store.model.AlertRule;
 
 public class AlertStore {
 
-    private static final int MAX_RECORDS = 5000;
+    private static final int MAX_RECORDS = 10000;
     private final List<AlertRule> rules = Collections.synchronizedList(new ArrayList<>());
     private final Deque<AlertRecord> records = new ConcurrentLinkedDeque<>();
     private final SnapshotFile snapshotFile;
@@ -136,6 +136,17 @@ public class AlertStore {
         }
         record.setStatus("已确认");
         record.setConfirmedBy(operator);
+        record.setConfirmedAt(System.currentTimeMillis());
+        saveSnapshot();
+    }
+
+    /** 指标恢复正常时由告警引擎自动标记为「已恢复」。 */
+    public void recoverRecord(String id) {
+        AlertRecord record = getRecord(id);
+        if (record == null) {
+            return;
+        }
+        record.setStatus("已恢复");
         record.setConfirmedAt(System.currentTimeMillis());
         saveSnapshot();
     }

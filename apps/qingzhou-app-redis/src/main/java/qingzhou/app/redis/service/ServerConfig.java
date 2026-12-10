@@ -3,26 +3,87 @@ package qingzhou.app.redis.service;
 import java.util.*;
 
 import qingzhou.api.InputType;
+import qingzhou.api.Request;
 import qingzhou.api.action.*;
 import qingzhou.api.annotations.Model;
+import qingzhou.api.annotations.ModelAction;
 import qingzhou.api.annotations.ModelField;
 import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.RedisModelBase;
-import qingzhou.app.redis.store.model.AuditEntry;
 
-@Model(code = "serverConfig", icon = "Setting", menu = "redis", order = 2,
+@Model(code = "serverConfig", icon = "Setting", menu = "redis-ops", order = 1, roles = "operator,admin",
         name = {"配置查看", "en:Server Config"},
         info = {"查看 Redis 服务器的运行配置参数。", "en:View Redis server runtime configuration."})
 public class ServerConfig extends RedisModelBase implements Page, Show, Update, Add {
 
 
-    private static final Set<String> READONLY_CONFIGS = new HashSet<>(Arrays.asList(
+    /** 运行中不可通过 CONFIG SET 修改的参数（配置模板应用时同样校验）。 */
+    static final Set<String> READONLY_CONFIGS = new HashSet<>(Arrays.asList(
             "protected-mode", "bind", "port", "tls-port",
             "unixsocket", "unixsocketperm",
             "cluster-enabled", "cluster-config-file", "cluster-node-timeout",
             "slaveof", "replicaof", "masterauth",
             "tls-cert-file", "tls-key-file", "tls-ca-cert-file"
     ));
+
+    /** 本地内置参数字典：说明 / 默认值 / 生产建议 / 危险等级，用于详情页展示。 */
+    private static final Map<String, ConfigMeta> CONFIG_DICT = buildConfigDict();
+
+    private static Map<String, ConfigMeta> buildConfigDict() {
+        Map<String, ConfigMeta> dict = new LinkedHashMap<>();
+        put(dict, "maxmemory", "最大内存上限（字节）", "0（不限制）", "建议设为物理内存的 50%~70%，为系统与内存碎片留余量", "高危");
+        put(dict, "maxmemory-policy", "内存淘汰策略", "noeviction", "缓存场景建议 allkeys-lru；慎用 allkeys-random", "高危");
+        put(dict, "appendonly", "是否开启 AOF 持久化", "no", "生产建议 yes，避免重启丢数据", "高危");
+        put(dict, "appendfsync", "AOF 刷盘策略", "everysec", "everysec 平衡性能与安全；always 最安全但最慢", "高危");
+        put(dict, "save", "RDB 快照触发条件（秒 写次数，可多组）", "3600 1 300 100 60 10000", "生产保留默认；纯缓存可关闭", "高危");
+        put(dict, "stop-writes-on-bgsave-error", "RDB 快照失败时停止写入", "yes", "保留 yes，防止持久化失效时继续写", "高危");
+        put(dict, "requirepass", "旧版访问密码（Redis 6 前）", "", "Redis 6+ 改用 ACL 管理用户", "高危");
+        put(dict, "timeout", "客户端空闲断开秒数", "0（不超时）", "建议 300，及时回收空闲连接", "普通");
+        put(dict, "maxclients", "最大客户端连接数", "10000", "按并发估算，并预留系统文件描述符", "中危");
+        put(dict, "tcp-keepalive", "TCP 保活探测间隔（秒）", "300", "保留默认", "普通");
+        put(dict, "tcp-backlog", "TCP 连接队列长度", "511", "高并发可调大到 1024 以上", "普通");
+        put(dict, "slowlog-log-slower-than", "慢查询阈值（微秒）", "10000", "按业务延迟要求设置，10000=10ms", "普通");
+        put(dict, "slowlog-max-len", "慢日志最大条数", "128", "可调大到 1024，便于回溯", "普通");
+        put(dict, "hash-max-listpack-entries", "hash 转紧凑编码的字段数阈值", "512", "保留默认", "中危");
+        put(dict, "hash-max-listpack-value", "hash 字段值转紧凑编码的字节阈值", "64", "保留默认", "中危");
+        put(dict, "list-max-listpack-size", "list 转紧凑编码的条目数阈值", "-2", "保留默认", "中危");
+        put(dict, "set-max-intset-entries", "set 转整数集合的成员数阈值", "512", "保留默认", "中危");
+        put(dict, "zset-max-listpack-entries", "zset 转紧凑编码的成员数阈值", "128", "保留默认", "中危");
+        put(dict, "zset-max-listpack-value", "zset 成员值转紧凑编码的字节阈值", "64", "保留默认", "中危");
+        put(dict, "repl-backlog-size", "主从复制积压缓冲大小", "1mb", "写量大时调大，如 64mb", "中危");
+        put(dict, "repl-timeout", "复制超时秒数", "60", "保留默认", "普通");
+        put(dict, "cluster-node-timeout", "集群节点超时毫秒数", "15000", "网络抖动时可适当调大", "中危");
+        put(dict, "lazyfree-lazy-eviction", "淘汰时异步释放内存", "no", "大 Key 场景建议 yes，避免阻塞", "中危");
+        put(dict, "lazyfree-lazy-expire", "过期时异步释放内存", "no", "大 Key 场景建议 yes", "中危");
+        put(dict, "lazyfree-lazy-server-del", "DEL 异步释放内存", "no", "大 Key 场景建议 yes", "中危");
+        put(dict, "activedefrag", "内存碎片自动整理", "no", "碎片率长期 >1.5 建议 yes", "中危");
+        put(dict, "rdbcompression", "RDB 是否压缩", "yes", "保留 yes（省空间）", "普通");
+        put(dict, "aof-use-rdb-preamble", "AOF 重写是否用 RDB 前导", "yes", "保留 yes（重写更快）", "普通");
+        put(dict, "auto-aof-rewrite-percentage", "AOF 重写触发增长率", "100", "保留默认", "普通");
+        put(dict, "auto-aof-rewrite-min-size", "AOF 重写最小触发大小", "64mb", "保留默认", "普通");
+        put(dict, "loglevel", "日志级别", "notice", "排查期可临时 debug，稳定后改回 notice", "普通");
+        put(dict, "databases", "逻辑数据库数量", "16", "运行中不可改", "只读");
+        put(dict, "dir", "工作目录", "-", "运行中不可改（CONFIG REWRITE 可改）", "只读");
+        return dict;
+    }
+
+    private static void put(Map<String, ConfigMeta> dict, String name, String desc, String def, String rec, String danger) {
+        dict.put(name, new ConfigMeta(desc, def, rec, danger));
+    }
+
+    private static final class ConfigMeta {
+        final String desc;
+        final String defaultValue;
+        final String recommend;
+        final String danger;
+
+        ConfigMeta(String desc, String defaultValue, String recommend, String danger) {
+            this.desc = desc;
+            this.defaultValue = defaultValue;
+            this.recommend = recommend;
+            this.danger = danger;
+        }
+    }
 
     @ModelField(id = true, list = true, show = true, readonly = true, search = true, add = true, update = false, name = {"参数名", "en:Parameter Name"}, info = {"Redis 配置参数名称", "en:Redis configuration parameter name"})
     public String paramName;
@@ -32,6 +93,18 @@ public class ServerConfig extends RedisModelBase implements Page, Show, Update, 
 
     @ModelField(show = true, readonly = true, add = false, update = false, name = {"只读", "en:Readonly"}, info = {"该配置是否为只读（不可修改）", "en:Whether this config is readonly"})
     public String readonly;
+
+    @ModelField(show = true, readonly = true, add = false, update = false, name = {"参数说明", "en:Description"}, info = {"参数含义说明", "en:Parameter description"})
+    public String paramDesc;
+
+    @ModelField(show = true, readonly = true, add = false, update = false, name = {"默认值", "en:Default"}, info = {"参数默认值", "en:Default value"})
+    public String defaultValue;
+
+    @ModelField(show = true, readonly = true, add = false, update = false, name = {"生产建议", "en:Recommendation"}, info = {"生产环境建议值", "en:Production recommendation"})
+    public String recommendation;
+
+    @ModelField(show = true, readonly = true, add = false, update = false, name = {"危险等级", "en:Danger"}, info = {"修改该参数的风险等级", "en:Change risk level"})
+    public String dangerLevel;
 
     @Override
     public java.util.List<String[]> page(int pageNum, int pageSize,
@@ -118,12 +191,16 @@ public class ServerConfig extends RedisModelBase implements Page, Show, Update, 
             data.put("paramValue", "");
         }
         data.put("readonly", READONLY_CONFIGS.contains(id) ? "是" : "否");
+        ConfigMeta meta = CONFIG_DICT.get(id);
+        data.put("paramDesc", meta != null ? meta.desc : "（未收录，请参考 Redis 官方文档）");
+        data.put("defaultValue", meta != null ? meta.defaultValue : "-");
+        data.put("recommendation", meta != null ? meta.recommend : "-");
+        data.put("dangerLevel", meta != null ? meta.danger : "普通");
         return data;
     }
 
     @Override
     public void update(String id, Map<String, String> data) throws Exception {
-        if (!checkWriteAllowed(getCurrentRequest())) return;
         String name = data.get("paramName");
         String value = data.get("paramValue");
 
@@ -139,12 +216,10 @@ public class ServerConfig extends RedisModelBase implements Page, Show, Update, 
         }
 
         executeConfigSet(name, value);
-        logConfigAudit("update", name, value);
     }
 
     @Override
     public void add(Map<String, String> data) throws Exception {
-        if (!checkWriteAllowed(getCurrentRequest())) return;
         String name = data.get("paramName");
         String value = data.get("paramValue");
 
@@ -160,24 +235,11 @@ public class ServerConfig extends RedisModelBase implements Page, Show, Update, 
         }
 
         executeConfigSet(name, value);
-        logConfigAudit("add", name, value);
     }
 
     private void executeConfigSet(String name, String value) throws Exception {
         if (getRedisUtil().isCluster()) {
-            getRedisUtil().executeWithCluster(jedisCluster -> {
-                try {
-
-                    String result = jedisCluster.configSet(name, value);
-                    if (!"OK".equals(result)) {
-                        throw new RuntimeException("CONFIG SET 失败: " + result);
-                    }
-                } catch (redis.clients.jedis.exceptions.JedisDataException e) {
-
-                    throw new RuntimeException("集群模式不支持 CONFIG SET: " + e.getMessage());
-                }
-                return null;
-            });
+            getRedisUtil().configSetOnAllNodes(name, value);
         } else {
             getRedisUtil().execute(jedis -> {
                 String result = jedis.configSet(name, value);
@@ -189,18 +251,25 @@ public class ServerConfig extends RedisModelBase implements Page, Show, Update, 
         }
     }
 
-    private void logConfigAudit(String operationType, String name, String value) {
-        AuditEntry audit = new AuditEntry();
-        String operator = getCurrentRequest() != null
-                ? getCurrentRequest().getParameter("operator") : null;
-        audit.setOperator(operator != null && !operator.isEmpty() ? operator : "unknown");
-        audit.setOperationType(operationType);
-        audit.setTargetType("serverConfig");
-        audit.setTargetId(name);
-        audit.setInstanceName(RedisApp.getCurrentInstanceName());
-        audit.setEnvType(getCurrentEnvType());
-        audit.setResult("成功");
-        audit.setDetail("set " + name + "=" + value);
-        RedisApp.getAuditStore().log(audit);
+    @ModelAction(name = {"持久化配置", "en:Persist Config"}, list_head = true, roles = "operator",
+            confirm = {"确认将当前运行配置写入配置文件（CONFIG REWRITE）？", "en:Persist runtime config to config file (CONFIG REWRITE)?"},
+            info = {"把当前 CONFIG SET 的修改持久化到配置文件，重启后仍生效", "en:Persist runtime config changes to config file"})
+    public void persistConfig(Request request) throws Exception {
+        if (getRedisUtil().isCluster()) {
+            throw new Exception("集群模式不支持 CONFIG REWRITE");
+        }
+        try {
+            getRedisUtil().execute(jedis -> {
+                jedis.configRewrite();
+                return null;
+            });
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+            if (msg.contains("without a config file")) {
+                throw new Exception("该 Redis 实例未使用配置文件启动，无法持久化配置；请改用 redis.conf 启动后重试");
+            }
+            throw e;
+        }
     }
+
 }
