@@ -106,6 +106,10 @@ qingzhou-logger.audit.writer_file.policies=审计滚动策略，按合规要求�
 qingzhou-logger.audit.writer_file.backups=审计保留份数，按合规要求设置
 qingzhou-logger.audit.writer_file.level=审计保留级别，须为 info；启用审计时 qingzhou-logger.default.level 不得高于 info，否则审计事件会被 tinylog 过滤
 
+# audit
+qingzhou-audit.audit_roles=可查询审计记录的角色列表，逗号分隔，默认 admin；取 * 表示所有已登录用户可查，无交集角色返回 403
+qingzhou-audit.query_max_days=审计单次查询的时间跨度上限，单位天，默认 30，最小 1，最大 180
+
 # jdbc
 qingzhou-jdbc~h2.url=数据源连接地址，h2 为数据源名称，应用按名称获取该数据源
 qingzhou-jdbc~h2.username=数据源用户名

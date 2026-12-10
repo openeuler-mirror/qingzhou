@@ -1,6 +1,7 @@
 package qingzhou.logger.impl;
 
 import java.lang.reflect.Field;
+import java.util.HashMap;
 
 import org.testng.Assert;
 import org.testng.annotations.Test;
@@ -15,7 +16,7 @@ public class AuditLoggerImplTest {
         setLoggerProvider(audit, new StubProvider(false, null));
 
         try {
-            audit.init();
+            audit.init(new HashMap<>());
             Assert.fail("缺少 audit 日志器时应快速失败");
         } catch (IllegalStateException expected) {
         }
@@ -26,7 +27,7 @@ public class AuditLoggerImplTest {
         RecordingLogger logger = new RecordingLogger();
         AuditLoggerImpl audit = new AuditLoggerImpl();
         setLoggerProvider(audit, new StubProvider(true, logger));
-        audit.init();
+        audit.init(new HashMap<>());
 
         audit.record(AuditEvent.of("admin", "login", "success", "ok"));
 

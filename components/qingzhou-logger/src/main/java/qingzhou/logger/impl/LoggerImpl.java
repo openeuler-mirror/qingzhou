@@ -1,17 +1,11 @@
 package qingzhou.logger.impl;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.*;
 import qingzhou.common.Configs;
 import qingzhou.logger.Logger;
 import qingzhou.logger.LoggerProvider;
-import qingzhou.logger.audit.AuditLogger;
 
 /**
  * 多命名日志器：单实例组件按 qingzhou-logger.loggers 构建日志器目录。
@@ -20,8 +14,7 @@ import qingzhou.logger.audit.AuditLogger;
  * 若每个命名日志器都注册 Logger 服务，框架停止期默认日志器先注销时，无 target 的
  * {@code @Reference Logger} 会重绑到其余实例，服务器日志便混入应用日志 writer。</p>
  */
-@Component(service = {Logger.class, LoggerProvider.class},
-        configurationPid = "qingzhou-logger", configurationPolicy = ConfigurationPolicy.REQUIRE)
+@Component(configurationPid = "qingzhou-logger", configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class LoggerImpl implements Logger, LoggerProvider {
     static final String DEFAULT_LOGGER = "default";
     private static final long DEFAULT_THROTTLE_WINDOW_MS = 30_000L;
@@ -40,14 +33,6 @@ public class LoggerImpl implements Logger, LoggerProvider {
         if (names.isEmpty())
             throw new IllegalArgumentException("qingzhou-logger.loggers must list at least the " + DEFAULT_LOGGER);
         for (String name : names) validateName(name);
-
-        // tinylog 会把 writer 级别抬到不低于全局级别：全局高于 info 时审计的 info 事件会被静默丢弃
-        if (names.contains(AuditLogger.LOGGER_NAME)) {
-            String level = configs.getOrDefault("level", "info");
-            if (level.equalsIgnoreCase("warn") || level.equalsIgnoreCase("error") || level.equalsIgnoreCase("off")) {
-                throw new IllegalArgumentException("qingzhou-logger level must be info or lower when audit is enabled, got: " + level);
-            }
-        }
 
         TinylogBootstrap.apply(props, names);
         for (String name : names) {
