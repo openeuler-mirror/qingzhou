@@ -15,5 +15,15 @@ public interface ToolInterceptor {
         default String[] getRoles() {
             return null;
         }
+
+        // 发起本次调用的客户端地址，用于审计
+        default String getClientIp() {
+            return "";
+        }
+
+        // 发起本次调用的请求的追踪编号
+        default String getTraceId() {
+            return "";
+        }
     }
 }

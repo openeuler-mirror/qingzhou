@@ -40,6 +40,9 @@ public class ModelActionToolsRegistry {
     // 授权与执行由调用方在同一线程上先后触发（McpMethodInvoker、Utils 均先拦截后执行），执行侧据此取回认证主体
     private static final ThreadLocal<String> PRINCIPAL = new ThreadLocal<>();
     private static final ThreadLocal<String[]> ROLES = new ThreadLocal<>();
+    // 审计用的来源地址和追踪编号：拦截时有、执行时写审计，同样靠线程传递
+    private static final ThreadLocal<String> CLIENT_IP = new ThreadLocal<>();
+    private static final ThreadLocal<String> TRACE_ID = new ThreadLocal<>();
 
     private BundleContext bundleContext;
     private final List<ServiceRegistration> registrations = new ArrayList<>();
@@ -119,10 +122,12 @@ public class ModelActionToolsRegistry {
                     if (allowed) {
                         PRINCIPAL.set(c.getPrincipal());
                         ROLES.set(c.getRoles());
+                        CLIENT_IP.set(c.getClientIp());
+                        TRACE_ID.set(c.getTraceId());
                         return null;
                     } else {
                         audit(c.getPrincipal(), actionCode, modelCode, (String) toolArgs.get(WebParameters.DATA_ID),
-                                "denied", "forbidden");
+                                "denied", c.getClientIp(), c.getTraceId(), "forbidden");
                         return "操作执行失败：当前身份缺少对应工具执行权限，请检查权限配置后重试。";
                     }
                 }
@@ -144,8 +149,12 @@ public class ModelActionToolsRegistry {
     private String invokeActionTool(String actionCode, Map<String, Object> toolArgs) {
         String principal = PRINCIPAL.get();
         String[] roles = ROLES.get();
+        String clientIp = CLIENT_IP.get();
+        String traceId = TRACE_ID.get();
         PRINCIPAL.remove(); // 身份只消费一次：先取值再清理，线程复用时不会把上一次的主体带进本次调用
         ROLES.remove(); // 身份只消费一次：先取值再清理，线程复用时不会把上一次的主体带进本次调用
+        CLIENT_IP.remove();
+        TRACE_ID.remove();
 
         AppStub appStub = retrieveAppStub(toolArgs);
         if (appStub == null) return null;
@@ -181,20 +190,21 @@ public class ModelActionToolsRegistry {
         try {
             String result = json.toJson(response);
             String postInvokeMsg = postInvoke(actionCode, response);
-            audit(principal, actionCode, modelCode, dataId, response.isSuccess() ? "success" : "failure", detail);
+            audit(principal, actionCode, modelCode, dataId, response.isSuccess() ? "success" : "failure", clientIp, traceId, detail);
             return postInvokeMsg == null ? result : postInvokeMsg + "\n" + result;
         } catch (Exception e) {
             logger.error(e.getMessage(), e);
-            audit(principal, actionCode, modelCode, dataId, "failure", "serialize failed");
+            audit(principal, actionCode, modelCode, dataId, "failure", clientIp, traceId, "serialize failed");
             return null;
         }
     }
 
     // 目标描述与 web 通道保持一致：model 或 model/id
-    private void audit(String actor, String actionCode, String modelCode, String dataId, String result, String detail) {
+    private void audit(String actor, String actionCode, String modelCode, String dataId, String result,
+                       String clientIp, String traceId, String detail) {
         if (Constants.READ_ONLY_ACTIONS.contains(actionCode)) return;
         String targetId = modelCode + (dataId == null || dataId.isEmpty() ? "" : "/" + dataId);
-        auditLogger.record(AuditEvent.of(actor, actionCode, "model", targetId, result, "", "", detail));
+        auditLogger.record(AuditEvent.of(actor, actionCode, "model", targetId, result, clientIp, traceId, detail));
     }
 
     private void applyToolParameters(String actionCode, int index, Hashtable<String, String> properties) {

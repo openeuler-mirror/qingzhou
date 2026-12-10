@@ -113,14 +113,14 @@ public class AuthHandler implements HttpHandler {
         String reqUser = request.getParameter("username");
         String ip = request.getRemoteHost();
         if (reqUser != null && reqUser.length() > 128) {
-            audit("", "login", "failure", "username too long", ip); // 不回显超长输入
+            audit("", "login", "failure", "username too long", request); // 不回显超长输入
             response.status(401).send("invalid username or password");
             return;
         }
         String lockKey = ip + '\0' + (reqUser == null ? "" : reqUser);
         if (ipUserLockout.isLocked(lockKey) || ipLockout.isLocked(ip)) {
             HttpMetrics.authFailure("login_lockout");
-            audit(reqUser, "login", "failure", "locked out", ip);
+            audit(reqUser, "login", "failure", "locked out", request);
             response.status(429).send("too many login failures, try again later");
             return;
         }
@@ -131,7 +131,7 @@ public class AuthHandler implements HttpHandler {
             HttpMetrics.authFailure("password");
             ipUserLockout.record(lockKey);
             ipLockout.record(ip);
-            audit(reqUser, "login", "failure", "invalid credentials", ip);
+            audit(reqUser, "login", "failure", "invalid credentials", request);
             response.status(401).send("invalid username or password");
             return;
         }
@@ -139,7 +139,7 @@ public class AuthHandler implements HttpHandler {
         if (totpEnabled) {
             String code = request.getParameter("code");
             if (code == null || code.isEmpty()) {
-                audit(reqUser, "login", "failure", "totp code required", ip); // 请求不完整，不计入失败
+                audit(reqUser, "login", "failure", "totp code required", request); // 请求不完整，不计入失败
                 response.status(401).send("totp code required");
                 return;
             }
@@ -147,7 +147,7 @@ public class AuthHandler implements HttpHandler {
                 HttpMetrics.authFailure("totp");
                 ipUserLockout.record(lockKey);
                 ipLockout.record(ip);
-                audit(reqUser, "login", "failure", "invalid totp code", ip);
+                audit(reqUser, "login", "failure", "invalid totp code", request);
                 return;
             }
         }
@@ -155,7 +155,7 @@ public class AuthHandler implements HttpHandler {
         ipUserLockout.clear(lockKey);
         ipLockout.clear(ip);
         tokenService.sendToken(reqUser, roles, request, response);
-        audit(reqUser, "login", "success", "", ip);
+        audit(reqUser, "login", "success", "", request);
     }
 
     /**
@@ -203,11 +203,12 @@ public class AuthHandler implements HttpHandler {
     private void logout(HttpRequest request, HttpResponse response) {
         String actor = tokenService.getPrincipal(request);
         tokenService.revokeToken(request, response);
-        audit(actor, "logout", "success", "", request.getRemoteHost());
+        audit(actor, "logout", "success", "", request);
     }
 
-    private void audit(String actor, String action, String result, String detail, String clientIp) {
-        auditLogger.record(AuditEvent.of(actor, action, "auth", actor, result, clientIp, "", detail));
+    private void audit(String actor, String action, String result, String detail, HttpRequest request) {
+        auditLogger.record(AuditEvent.of(actor, action, "auth", actor, result,
+                request.getRemoteHost(), request.getTraceId(), detail));
     }
 
     // 两个锁定器分列「来源+用户名」与「来源」：任一误锁都会拒掉正常登录，须分别可见；指标出口在 impl 包

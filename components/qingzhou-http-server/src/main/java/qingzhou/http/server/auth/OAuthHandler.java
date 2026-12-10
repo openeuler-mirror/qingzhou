@@ -169,7 +169,7 @@ public class OAuthHandler implements HttpHandler {
 
     private void audit(String actor, String result, String detail, HttpRequest request) {
         auditLogger.record(AuditEvent.of(actor, "login", "auth", actor, result,
-                request.getRemoteHost(), "", detail));
+                request.getRemoteHost(), request.getTraceId(), detail));
     }
 
     private String exchangeCodeForAccessToken(String code, HttpResponse response) throws Exception {
