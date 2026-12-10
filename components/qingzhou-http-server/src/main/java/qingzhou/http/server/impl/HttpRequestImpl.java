@@ -4,7 +4,6 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import io.netty.handler.codec.TooLongFrameException;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.QueryStringDecoder;
@@ -29,10 +28,17 @@ public class HttpRequestImpl implements HttpRequest {
     private final AtomicBoolean authSet = new AtomicBoolean();
     private volatile String authPrincipal;
     private volatile String[] authRoles;
+    // 追踪编号在构造时生成：请求对象只创建一次，之后只读，无需延迟生成
+    private final String traceId = UUID.randomUUID().toString().replace("-", "");
 
     HttpRequestImpl(HttpServerRequest request, String requestPath) {
         this.request = request;
         this.requestPath = requestPath;
+    }
+
+    @Override
+    public String getTraceId() {
+        return traceId;
     }
 
     // body 更新与缓存失效须在同一临界区内：「缓存与 body 配对」的不变式不依赖调用方时序；

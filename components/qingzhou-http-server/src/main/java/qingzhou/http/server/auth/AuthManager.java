@@ -46,7 +46,7 @@ public class AuthManager {
         String host = httpRequest.getRemoteHost();
         if (lockout.isLocked(host)) {
             HttpMetrics.authFailure("lockout");
-            audit("lockout", host);
+            audit("lockout", httpRequest);
             return false;
         }
 
@@ -64,13 +64,14 @@ public class AuthManager {
         if (authResult.status() != AuthResult.Status.NO_CREDENTIAL) {
             HttpMetrics.authFailure("session");
             lockout.record(host);
-            audit("invalid token", host);
+            audit("invalid token", httpRequest);
         }
         return false;
     }
 
-    private void audit(String detail, String clientIp) {
-        auditLogger.record(AuditEvent.of("", "authenticate", "auth", "", "failure", clientIp, "", detail));
+    private void audit(String detail, HttpRequest httpRequest) {
+        auditLogger.record(AuditEvent.of("", "authenticate", "auth", "", "failure",
+                httpRequest.getRemoteHost(), httpRequest.getTraceId(), detail));
     }
 
     // 误锁会把同 IP 下全部正常用户挡在门外，锁定水位须可观测；指标出口在 impl 包，故须公开

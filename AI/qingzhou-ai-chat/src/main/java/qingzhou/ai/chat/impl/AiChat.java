@@ -137,7 +137,8 @@ public class AiChat implements HttpHandler, MetricProvider {
                     .docs(request.refDocs)
                     .skills(skills)
                     .enableThinking(true)
-                    .interceptor((toolName, argsMap) -> interceptionService.intercept(toolName, argsMap, request.userId, request.userRoles))
+                    .interceptor((toolName, argsMap) -> interceptionService.intercept(toolName, argsMap, request.userId, request.userRoles,
+                            httpRequest.getRemoteHost(), httpRequest.getTraceId()))
                     .maxDocChars(refDocMaxChars)
                     .chatMemory(() -> memory);
             ChatModel chatModel = builder.build();

@@ -80,7 +80,8 @@ class McpMethods {
         stats.onCall();
 
         // 授权：所有工具调用必须过共享拦截链；未认证请求已在框架闸门拦截
-        String denied = interceptionService.intercept(toolCache.toolName, toolArgs, request.getPrincipal(), request.getRoles());
+        String denied = interceptionService.intercept(toolCache.toolName, toolArgs, request.getPrincipal(), request.getRoles(),
+                request.getRemoteHost(), request.getTraceId());
         if (denied != null) {
             stats.onForbidden();
             // data 带机器可读分类，客户端不必解析文案
