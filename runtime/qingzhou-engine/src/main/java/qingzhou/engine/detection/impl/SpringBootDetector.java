@@ -29,10 +29,12 @@ public class SpringBootDetector implements InstanceDetector {
     private static final long CWD_LOOKUP_TIMEOUT_MILLIS = 5_000;
 
     private final boolean isEnabled;
+    private final List<String> excludes;
     private final ProcessSnapshot processSnapshot;
 
     public SpringBootDetector(DetectionAttributes attributes, ProcessSnapshot processSnapshot) {
         isEnabled = attributes.isProcessJarSpringBootEnabled();
+        excludes = attributes.processJarSpringBootExcludes();
         this.processSnapshot = processSnapshot;
     }
 
@@ -59,6 +61,8 @@ public class SpringBootDetector implements InstanceDetector {
             File jarFile = resolveJarFile(jarArg, info.pid);
             if (jarFile == null) continue;
 
+            if (isExcluded(jarFile)) continue;
+
             if (!isSpringBootJar(jarFile)) continue;
 
             detected.add(new DetectedInstance(jarFile, info.pid));
@@ -81,6 +85,19 @@ public class SpringBootDetector implements InstanceDetector {
         String cwd = cwdOf(pid);
         if (cwd == null) return null;
         return new File(cwd, jarArg);
+    }
+
+    /**
+     * 中间件自证排除：只看 jar 文件名，不看路径，避免项目目录名（如 kafka-demo）连坐。
+     * 配 {@code nacos} 命中 {@code nacos-server.jar}；配 {@code nacos-server.jar} 只命中同名文件。
+     */
+    private boolean isExcluded(File jarFile) {
+        if (excludes.isEmpty()) return false;
+        String name = jarFile.getName().toLowerCase(Locale.ROOT);
+        for (String exclude : excludes) {
+            if (name.equals(exclude) || name.startsWith(exclude + "-") || name.startsWith(exclude + ".")) return true;
+        }
+        return false;
     }
 
     private boolean isSpringBootJar(File jarFile) {

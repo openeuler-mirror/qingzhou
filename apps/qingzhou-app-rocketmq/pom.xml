@@ -10,12 +10,10 @@
     <artifactId>qingzhou-app-rocketmq</artifactId>
 
     <dependencies>
-        <dependency>
-            <groupId>org.apache.rocketmq</groupId>
-            <artifactId>rocketmq-tools</artifactId>
-            <version>4.9.3</version>
-            <scope>provided</scope>
-        </dependency>
+        <!--
+          不依赖 RocketMQ 客户端类库：4.x/5.x 的响应类包路径不同（common.protocol → remoting.protocol），
+          快照采集器改为反射调用，编译期不绑定版本，运行时使用被管安装目录的 lib/*。
+        -->
     </dependencies>
 
     <build>

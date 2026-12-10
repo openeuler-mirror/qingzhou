@@ -24,6 +24,8 @@ public final class DetectionAttributes {
     private static final String PROCESS_KEYWORDS = KEY_PREFIX + "Process-Keywords";
     private static final String PROCESS_HOME_REGEX = KEY_PREFIX + "Process-Home-Regex";
     private static final String PROCESS_JAR_SPRINGBOOT = KEY_PREFIX + "Process-Jar-SpringBoot";
+    // 同名前缀的系统属性用于部署期追加排除项，与清单值合并
+    private static final String PROCESS_JAR_SPRINGBOOT_EXCLUDE = KEY_PREFIX + "Process-Jar-SpringBoot-Exclude";
 
     private final List<String> featureFileNames;
     private final List<String> envVarNames;
@@ -31,6 +33,7 @@ public final class DetectionAttributes {
     private final List<String> processKeywords;
     private final Pattern processHomeRegex;
     private final boolean isProcessJarSpringBootEnabled;
+    private final List<String> processJarSpringBootExcludes;
 
     /**
      * 总闸：单独供启动流程判定，不触发其余清单项的解析与校验。
@@ -53,6 +56,27 @@ public final class DetectionAttributes {
         processKeywords = splitCsv(headers.get(PROCESS_KEYWORDS));
         processHomeRegex = compileHomeRegex(headers.get(PROCESS_HOME_REGEX));
         isProcessJarSpringBootEnabled = readBoolean(headers.get(PROCESS_JAR_SPRINGBOOT));
+
+        // 排除项与扫描根同一套合并口径：清单声明默认值，系统属性用于部署期追加，
+        // 统一小写并校验为 jar 文件名（不含路径分隔符），避免"按路径子串"误伤用户自己的服务
+        Set<String> excludes = new LinkedHashSet<>();
+        for (String name : splitCsv(headers.get(PROCESS_JAR_SPRINGBOOT_EXCLUDE))) {
+            excludes.add(normalizeJarName(name));
+        }
+        for (String name : splitCsv(System.getProperty(PROCESS_JAR_SPRINGBOOT_EXCLUDE))) {
+            excludes.add(normalizeJarName(name));
+        }
+        processJarSpringBootExcludes = Collections.unmodifiableList(new ArrayList<>(excludes));
+    }
+
+    // 只接受 jar 文件名（可省略 .jar）：路径分隔符意味着配错，早失败好过静默误判
+    private static String normalizeJarName(String name) {
+        String trimmed = name.trim();
+        if (trimmed.indexOf('/') >= 0 || trimmed.indexOf('\\') >= 0) {
+            throw new IllegalArgumentException(
+                    PROCESS_JAR_SPRINGBOOT_EXCLUDE + " must be jar file names, not paths: " + name);
+        }
+        return trimmed.toLowerCase(Locale.ROOT);
     }
 
     /**
@@ -80,6 +104,13 @@ public final class DetectionAttributes {
 
     public boolean isProcessJarSpringBootEnabled() {
         return isProcessJarSpringBootEnabled;
+    }
+
+    /**
+     * 不按 Spring Boot 应用收编的 jar 文件名（小写，可省略 .jar 后缀）。
+     */
+    public List<String> processJarSpringBootExcludes() {
+        return processJarSpringBootExcludes;
     }
 
     // 正则须含捕获组：缺组时 group(1) 会在每拍探测里抛异常，故在配置边界一次校验
