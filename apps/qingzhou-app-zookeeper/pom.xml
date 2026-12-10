@@ -17,9 +17,12 @@
                     <archive>
                         <manifestEntries>
                             <Qingzhou-Detection-Enabled>true</Qingzhou-Detection-Enabled>
-                            <Qingzhou-Detection-Feature-Files>conf/zoo_sample.cfg</Qingzhou-Detection-Feature-Files>
+                            <Qingzhou-Detection-Feature-Files>bin/zkServer.sh,conf/zoo_sample.cfg</Qingzhou-Detection-Feature-Files>
                             <Qingzhou-Detection-Env-Vars/>
-                            <Qingzhou-Detection-Process-Keywords/>
+                            <Qingzhou-Detection-Process-Keywords>org.apache.zookeeper.server.quorum.QuorumPeerMain</Qingzhou-Detection-Process-Keywords>
+                            <!-- zkServer.sh 以 "... QuorumPeerMain <home>/bin/../conf/zoo.cfg" 启动，从配置路径反推安装目录；
+                                 (?!\S*kafka) 排除 Kafka 自带 ZK -->
+                            <Qingzhou-Detection-Process-Home-Regex>QuorumPeerMain\s+(?!\S*kafka)(\S+?)[/\\]conf[/\\]zoo\.cfg</Qingzhou-Detection-Process-Home-Regex>
                         </manifestEntries>
                     </archive>
                 </configuration>
