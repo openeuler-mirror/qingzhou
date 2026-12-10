@@ -1,13 +1,17 @@
 package qingzhou.app.redis.store;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
 import java.util.*;
 
 import qingzhou.api.AppContext;
 import qingzhou.app.redis.store.model.AuditEntry;
+import qingzhou.json.Json;
 
 public class AuditStore extends AbstractStore<AuditEntry> {
 
-    private static final int MAX_ENTRIES = 10000;
+    private static final int MAX_ENTRIES = 100000;
+    private static final long MAX_FILE_SIZE_BYTES = 50L * 1024 * 1024;
 
     public AuditStore(AppContext appContext) {
         super(appContext, StoreConstants.AUDIT_LOG_FILE);
@@ -23,9 +27,30 @@ public class AuditStore extends AbstractStore<AuditEntry> {
         loadAppendEntries(AuditEntry.class);
     }
 
-    public void log(AuditEntry entry) {
+    public synchronized void log(AuditEntry entry) {
         addEntry(entry);
         appendToFile(entry);
+        compactIfNeeded();
+    }
+
+    /** 追加文件超过阈值时，用内存中的条目覆盖写回，截断历史，防止审计文件无限增长。 */
+    private void compactIfNeeded() {
+        try {
+            Path storageFile = snapshotFile.path();
+            if (!Files.exists(storageFile) || Files.size(storageFile) <= MAX_FILE_SIZE_BYTES) {
+                return;
+            }
+            Json json = snapshotFile.json();
+            if (json == null) return;
+            List<String> lines = new ArrayList<>(entries.size());
+            for (AuditEntry entry : entries) {
+                lines.add(json.toJson(entry));
+            }
+            Files.write(storageFile, lines, StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        } catch (Exception e) {
+            snapshotFile.warn("failed to compact audit log", e);
+        }
     }
 
     public List<AuditEntry> query(String keyword, String type, int pageNum, int pageSize) {

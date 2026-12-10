@@ -40,7 +40,7 @@ public class ProcessCommandLineSource implements CandidateSource {
 
         List<CandidateSource.Candidate> candidates = new ArrayList<>();
         for (ProcessSnapshot.ProcessInfo info : infos) {
-            File dir = dirOf(info.args);
+            File dir = dirOf(info);
             // 目录与进程同出一行命令行：pid 随候选带出，判定通过后即可作为该实例的监视凭据
             if (dir != null) candidates.add(new CandidateSource.Candidate(dir, info.pid));
         }
@@ -49,7 +49,8 @@ public class ProcessCommandLineSource implements CandidateSource {
 
     // 关键字是入口锚点也是目标进程身份：配了关键字而命令行未命中，即不是目标进程。
     // 关键字命中即试正则：避免关键字恰在行首时丢掉本可由正则命中的目录；正则取不到再退回关键字前缀
-    private File dirOf(String line) {
+    private File dirOf(ProcessSnapshot.ProcessInfo info) {
+        String line = info.args;
         int cut = -1;
         if (!processKeywords.isEmpty()) {
             cut = entryIndex(line);
@@ -64,7 +65,22 @@ public class ProcessCommandLineSource implements CandidateSource {
             }
         }
 
+        // 相对路径或裸命令名启动时，命令行前缀随调用方工作目录漂移；
+        // 优先取内核记录的二进制真实路径（/proc/pid/exe），它跟随 symlink 且不受相对路径影响
+        File exeDir = exeDirOf(info.pid);
+        if (exeDir != null) return exeDir;
+
         return cut > 0 ? new File(line.substring(0, cut).trim()) : null;
+    }
+
+    // Linux 下 /proc/pid/exe 指向进程当前真实二进制；其它平台返回 null，回退到命令行前缀。
+    private File exeDirOf(String pid) {
+        if (pid == null) return null;
+        try {
+            return new File("/proc/" + pid + "/exe").getCanonicalFile().getParentFile();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     // 兼容“带引号路径”和“多个候选捕获组”的写法：取第一个非空捕获组；

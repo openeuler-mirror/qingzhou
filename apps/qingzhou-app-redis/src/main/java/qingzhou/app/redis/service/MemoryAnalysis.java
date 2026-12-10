@@ -6,14 +6,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import qingzhou.api.*;
 import qingzhou.api.action.Page;
 import qingzhou.api.annotations.*;
+import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.RedisModelBase;
+import qingzhou.app.redis.util.AsyncTaskExecutor;
 import qingzhou.app.redis.util.RedisUtil;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.Pipeline;
 import redis.clients.jedis.params.ScanParams;
 import redis.clients.jedis.resps.ScanResult;
 
-@Model(code = "memoryAnalysis", icon = "PieChart", menu = "redis-monitor", order = 6,
+@Model(code = "memoryAnalysis", icon = "PieChart", menu = "redis-data", order = 2, roles = "viewer,operator,admin",
         name = {"内存分析", "en:Memory Analysis"},
         info = {"按 Key 前缀、大 Key、数据类型多维度分析内存分布，帮助定位内存热点。",
                 "en:Analyze memory distribution by key prefix, big keys, and data types to identify memory hotspots."})
@@ -22,6 +24,8 @@ public class MemoryAnalysis extends RedisModelBase implements Page, qingzhou.api
     private static final int MAX_SAMPLE = 10000;
     private static final long CACHE_TTL_MS = 5 * 60 * 1000;
     private static final int BIG_KEY_TOP_N = 50;
+    /** MEMORY USAGE 采样限流：单次分析每节点最多执行的 MEMORY USAGE 次数，避免大 Key 扫描长时间阻塞。 */
+    private static final int MEMORY_USAGE_MAX_SAMPLE = 2000;
 
     private static volatile Map<String, long[]> cachedPrefixStats;
     private static volatile Map<String, long[]> cachedTypeStats;
@@ -264,20 +268,25 @@ public class MemoryAnalysis extends RedisModelBase implements Page, qingzhou.api
 
     private Map<String, long[]> getOrRefreshCache() {
         long now = System.currentTimeMillis();
-        String currentInstance = qingzhou.app.redis.RedisApp.getCurrentInstanceName();
+        String currentInstance = RedisApp.getCurrentInstanceName();
 
         if (cachedPrefixStats != null && (now - cachedTimestamp) < CACHE_TTL_MS
                 && currentInstance != null && currentInstance.equals(cachedInstanceName)) {
             return cachedPrefixStats;
         }
 
+        return rebuildCache(getRedisUtil(), currentInstance);
+    }
+
+    /** 重新扫描并填充采样缓存，可被后台异步任务调用。 */
+    public static Map<String, long[]> rebuildCache(RedisUtil util, String instanceName) {
         Map<String, long[]> prefixStats = new ConcurrentHashMap<>();
         Map<String, long[]> typeStats = new ConcurrentHashMap<>();
 
-        if (getRedisUtil().isCluster()) {
-            getRedisUtil().executeOnAllClusterNodes(jedis -> collectStats(jedis, prefixStats, typeStats));
+        if (util.isCluster()) {
+            util.executeOnAllClusterNodes(jedis -> collectStats(jedis, prefixStats, typeStats));
         } else {
-            getRedisUtil().execute(jedis -> {
+            util.execute(jedis -> {
                 collectStats(jedis, prefixStats, typeStats);
                 return null;
             });
@@ -285,8 +294,8 @@ public class MemoryAnalysis extends RedisModelBase implements Page, qingzhou.api
 
         cachedPrefixStats = prefixStats;
         cachedTypeStats = typeStats;
-        cachedTimestamp = now;
-        cachedInstanceName = currentInstance;
+        cachedTimestamp = System.currentTimeMillis();
+        cachedInstanceName = instanceName;
         return prefixStats;
     }
 
@@ -295,7 +304,7 @@ public class MemoryAnalysis extends RedisModelBase implements Page, qingzhou.api
         return cachedTypeStats;
     }
 
-    private void collectStats(Jedis jedis, Map<String, long[]> prefixStats, Map<String, long[]> typeStats) {
+    private static void collectStats(Jedis jedis, Map<String, long[]> prefixStats, Map<String, long[]> typeStats) {
         String cursor = ScanParams.SCAN_POINTER_START;
         ScanParams params = new ScanParams().count(500);
         int sampled = 0;
@@ -313,47 +322,59 @@ public class MemoryAnalysis extends RedisModelBase implements Page, qingzhou.api
             currentCursor = result.getCursor();
         } while (!currentCursor.equals(ScanParams.SCAN_POINTER_START) && sampled < MAX_SAMPLE);
 
-        if (!batchKeys.isEmpty()) {
-            Pipeline pipeline = jedis.pipelined();
-            for (String key : batchKeys) {
-                pipeline.memoryUsage(key);
-                pipeline.type(key);
+        if (batchKeys.isEmpty()) {
+            return;
+        }
+
+        // 类型全量采样（TYPE 开销低，覆盖所有扫描到的 Key）
+        List<String> types = new ArrayList<>(batchKeys.size());
+        Pipeline typePipeline = jedis.pipelined();
+        for (String key : batchKeys) {
+            typePipeline.type(key);
+        }
+        List<Object> typeResults = typePipeline.syncAndReturnAll();
+
+        // MEMORY USAGE 采样限流：仅对前 N 个 Key 执行，其余按 0 字节统计
+        int memSample = Math.min(batchKeys.size(), MEMORY_USAGE_MAX_SAMPLE);
+        long[] memVals = new long[batchKeys.size()];
+        if (memSample > 0) {
+            Pipeline memPipeline = jedis.pipelined();
+            for (int i = 0; i < memSample; i++) {
+                memPipeline.memoryUsage(batchKeys.get(i));
             }
-            List<Object> results = pipeline.syncAndReturnAll();
-
-            for (int i = 0; i < batchKeys.size(); i++) {
-                String key = batchKeys.get(i);
-                String prefix = extractPrefix(key);
-
-                Object memObj = results.get(i * 2);
-                long memVal = 0;
+            List<Object> memResults = memPipeline.syncAndReturnAll();
+            for (int i = 0; i < memSample && i < memResults.size(); i++) {
+                Object memObj = memResults.get(i);
                 if (memObj instanceof Long) {
-                    memVal = (Long) memObj;
+                    memVals[i] = (Long) memObj;
                 }
-
-                Object typeObj = results.get(i * 2 + 1);
-                String type = String.valueOf(typeObj);
-
-                final long memBytes = memVal;
-
-                prefixStats.compute(prefix, (k, v) -> {
-                    if (v == null) return new long[]{1, memBytes};
-                    v[0]++;
-                    v[1] += memBytes;
-                    return v;
-                });
-
-                typeStats.compute(type, (k, v) -> {
-                    if (v == null) return new long[]{1, memBytes};
-                    v[0]++;
-                    v[1] += memBytes;
-                    return v;
-                });
             }
+        }
+
+        for (int i = 0; i < batchKeys.size(); i++) {
+            String key = batchKeys.get(i);
+            String prefix = extractPrefix(key);
+            String type = i < typeResults.size() && typeResults.get(i) != null
+                    ? String.valueOf(typeResults.get(i)) : "";
+            final long memBytes = memVals[i];
+
+            prefixStats.compute(prefix, (k, v) -> {
+                if (v == null) return new long[]{1, memBytes};
+                v[0]++;
+                v[1] += memBytes;
+                return v;
+            });
+
+            typeStats.compute(type, (k, v) -> {
+                if (v == null) return new long[]{1, memBytes};
+                v[0]++;
+                v[1] += memBytes;
+                return v;
+            });
         }
     }
 
-    private String extractPrefix(String key) {
+    private static String extractPrefix(String key) {
         int firstColon = key.indexOf(':');
         if (firstColon < 0) return key;
         int secondColon = key.indexOf(':', firstColon + 1);
@@ -457,9 +478,14 @@ public class MemoryAnalysis extends RedisModelBase implements Page, qingzhou.api
     }
 
     @ModelAction(name = {"刷新缓存", "en:Refresh Cache"},
-            info = {"清除采样缓存并重新分析", "en:Clear sampling cache and re-analyze"},
-            list_head = true)
+            info = {"在后台重新分析内存采样（清除缓存并重新扫描）", "en:Re-analyze memory sampling in the background"},
+            list_head = true, roles = "operator,admin")
     public void refreshCache(Request request) {
-        clearCache();
+        final RedisUtil util = getRedisUtil();
+        final String instanceName = RedisApp.getCurrentInstanceName();
+        String taskId = AsyncTaskExecutor.submit(RedisApp.getAsyncTaskStore(), "内存分析", "内存分析", instanceName, progress -> {
+            rebuildCache(util, instanceName);
+        });
+        request.getResponse().success(true).message("内存分析任务已提交").data(taskId);
     }
 }

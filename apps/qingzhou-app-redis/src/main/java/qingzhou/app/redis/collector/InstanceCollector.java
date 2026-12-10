@@ -38,7 +38,50 @@ public class InstanceCollector {
 
             long latency = util.latencyPing();
             metricsStore.record("redis.latency_ms", latency, now);
+            collectTopology(util, now);
         } catch (Exception e) {
+        }
+    }
+
+    private void collectTopology(RedisUtil util, long now) {
+        String topology = RedisApp.getCurrentTopology();
+        if (topology == null) return;
+        try {
+            if ("cluster".equals(topology)) {
+                String cluster = util.clusterInfo();
+                if (cluster == null) return;
+                record("redis.cluster_known_nodes", kv(cluster, "cluster_known_nodes"), now);
+                long assigned = parseLong(kv(cluster, "cluster_slots_assigned"));
+                long ok = parseLong(kv(cluster, "cluster_slots_ok"));
+                if (assigned > 0) {
+                    metricsStore.record("redis.cluster_slots_ok_ratio", (double) ok * 100 / assigned, now);
+                }
+            } else if ("replication".equals(topology) || "sentinel".equals(topology)) {
+                Map<String, String> repl = util.infoSection("replication");
+                if ("slave".equals(repl.get("role"))) {
+                    record("redis.repl_lag", repl.get("master_last_io_seconds_ago"), now);
+                } else {
+                    record("redis.connected_slaves", repl.get("connected_slaves"), now);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String kv(String info, String key) {
+        for (String line : info.split("\\r?\\n")) {
+            if (line.startsWith(key + ":")) {
+                return line.substring(key.length() + 1).trim();
+            }
+        }
+        return null;
+    }
+
+    private static long parseLong(String value) {
+        try {
+            return value == null ? 0 : Long.parseLong(value);
+        } catch (Exception e) {
+            return 0;
         }
     }
 

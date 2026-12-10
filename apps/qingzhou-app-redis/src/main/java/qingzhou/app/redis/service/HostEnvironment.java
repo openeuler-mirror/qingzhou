@@ -8,10 +8,12 @@ import qingzhou.api.FieldType;
 import qingzhou.api.action.Monitor;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
+import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.RedisModelBase;
 import qingzhou.app.redis.util.HostInfoUtil;
+import qingzhou.app.redis.util.RedisProcessInfo;
 
-@Model(code = "hostEnvironment", icon = "Platform", menu = "redis-ops", order = 1,
+@Model(code = "hostEnvironment", icon = "Platform", menu = "redis-ops", order = 4, roles = "viewer,operator,admin",
         name = {"宿主环境", "en:Host Environment"},
         info = {"应用宿主机器的运行环境与资源概况", "en:Host machine environment and resource overview"})
 public class HostEnvironment extends RedisModelBase implements Monitor {
@@ -88,6 +90,16 @@ public class HostEnvironment extends RedisModelBase implements Monitor {
             info = {"当前主机名", "en:Current hostname"})
     public String hostname;
 
+    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.gauge, group = "redis-process",
+            name = {"Redis 进程 CPU(%)", "en:Redis Process CPU (%)"},
+            info = {"当前实例对应本机 Redis 进程的 CPU 使用率", "en:CPU usage of the local Redis process"})
+    public String redisProcessCpu;
+
+    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line, group = "redis-process",
+            name = {"Redis 进程内存(MB)", "en:Redis Process RSS (MB)"},
+            info = {"当前实例对应本机 Redis 进程的常驻内存", "en:RSS of the local Redis process"})
+    public String redisProcessRss;
+
     @Override
     public Map<String, String> monitor(String id) throws Exception {
         Map<String, String> data = new LinkedHashMap<>();
@@ -126,6 +138,17 @@ public class HostEnvironment extends RedisModelBase implements Monitor {
         data.put("javaVersion", HostInfoUtil.getJavaVersion());
         data.put("processPid", HostInfoUtil.getProcessPid());
         data.put("hostname", HostInfoUtil.getHostname());
+
+        // 当前实例本机进程级指标：远程节点无 pid，直接省略
+        String current = RedisApp.getCurrentInstanceName();
+        Map<String, String> instance = current != null ? RedisApp.getInstances().get(current) : null;
+        String pid = instance != null ? instance.getOrDefault("pid", "") : "";
+        if (!pid.isEmpty()) {
+            long rss = RedisProcessInfo.rss(pid);
+            if (rss >= 0) data.put("redisProcessRss", String.valueOf(rss / (1024 * 1024)));
+            double cpu = RedisProcessInfo.cpuPercent(pid);
+            if (cpu >= 0) data.put("redisProcessCpu", String.format("%.2f", cpu));
+        }
 
         return data;
     }

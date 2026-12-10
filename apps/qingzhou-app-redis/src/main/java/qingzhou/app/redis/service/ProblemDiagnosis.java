@@ -14,9 +14,10 @@ import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.RedisModelBase;
 import qingzhou.app.redis.diagnosis.DiagnosticEngine;
 import qingzhou.app.redis.store.model.DiagnosisReport;
+import qingzhou.app.redis.util.AsyncTaskExecutor;
 import qingzhou.app.redis.util.RedisUtil;
 
-@Model(code = "problemDiagnosis", icon = "FirstAidKit", menu = "redis-ops", order = 3,
+@Model(code = "problemDiagnosis", icon = "FirstAidKit", menu = "redis-monitor", order = 6, roles = "viewer,operator,admin",
         name = {"诊断分析", "en:Diagnostic Analysis"},
         info = {"Redis 问题综合诊断报告", "en:Comprehensive Redis problem diagnosis reports"})
 public class ProblemDiagnosis extends RedisModelBase implements Page, Show {
@@ -30,7 +31,7 @@ public class ProblemDiagnosis extends RedisModelBase implements Page, Show {
     public String diagnosisTime;
 
     @ModelField(list = true, show = true, search = true,
-            options = {"性能", "内存", "连接", "配置"},
+            options = {"性能", "内存", "连接", "配置", "复制", "集群"},
             input_type = InputType.select, name = {"问题分类", "en:Category"},
             info = {"问题分类", "en:Problem category"})
     public String category;
@@ -95,8 +96,8 @@ public class ProblemDiagnosis extends RedisModelBase implements Page, Show {
     }
 
     @ModelAction(name = {"刷新诊断", "en:Refresh Diagnosis"},
-            info = {"立即重新执行诊断分析", "en:Run diagnostic analysis immediately"},
-            list_head = true)
+            info = {"在后台重新执行诊断分析", "en:Run diagnostic analysis in the background"},
+            list_head = true, roles = "operator,admin")
     public void refresh(Request request) throws Exception {
         RedisUtil util = RedisApp.getRedisUtil();
         if (util == null || !util.isConnected()) {
@@ -105,10 +106,15 @@ public class ProblemDiagnosis extends RedisModelBase implements Page, Show {
                     .message("请先切换到一个 Redis 实例");
             return;
         }
-        DiagnosticEngine engine = DiagnosticEngine.getInstance();
-        if (engine != null) {
-            engine.diagnose(util);
-        }
+        final RedisUtil captured = util;
+        final String instanceName = RedisApp.getCurrentInstanceName();
+        String taskId = AsyncTaskExecutor.submit(RedisApp.getAsyncTaskStore(), "诊断分析", "诊断分析", instanceName, progress -> {
+            DiagnosticEngine engine = DiagnosticEngine.getInstance();
+            if (engine != null) {
+                engine.diagnose(captured);
+            }
+        });
+        request.getResponse().success(true).message("诊断任务已提交").data(taskId);
     }
 
     private String[] toArray(DiagnosisReport report) {

@@ -38,6 +38,7 @@
                         <Export-Package/>
                         <Import-Package>
                             org.osgi.service.cm,
+                            qingzhou.api,
                             qingzhou.registry,
                             qingzhou.dto,qingzhou.dto.meta,
                             qingzhou.http.server,qingzhou.http.client,

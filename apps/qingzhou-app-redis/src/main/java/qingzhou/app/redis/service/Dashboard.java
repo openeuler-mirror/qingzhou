@@ -10,10 +10,12 @@ import qingzhou.api.FieldType;
 import qingzhou.api.action.Monitor;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
+import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.RedisModelBase;
+import qingzhou.app.redis.store.model.AlertRecord;
 import qingzhou.app.redis.util.RedisUtil;
 
-@Model(code = "dashboard", icon = "Odometer", menu = "redis-monitor", order = 1,
+@Model(code = "dashboard", icon = "Odometer", menu = "redis-monitor", order = 1, roles = "viewer,operator,admin",
         name = {"监控面板", "en:Dashboard"},
         info = {"Redis 服务器核心指标监控面板。", "en:Redis server key metrics dashboard."})
 public class Dashboard extends RedisModelBase implements Monitor {
@@ -87,6 +89,64 @@ public class Dashboard extends RedisModelBase implements Monitor {
             info = {"当前 Pubsub 通道数", "en:Current pubsub channels"})
     public String pubsubChannels;
 
+    @ModelField(field_type = FieldType.monitor, group = "replication", name = {"角色", "en:Role"},
+            info = {"当前节点角色（主/从）", "en:Node role (master/replica)"})
+    public String replRole;
+
+    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line, group = "replication",
+            name = {"已连接从节点数", "en:Connected Replicas"},
+            info = {"已连接的从节点数量（主节点）", "en:Number of connected replicas (master)"})
+    public String replConnectedSlaves;
+
+    @ModelField(field_type = FieldType.monitor, group = "replication", name = {"主从链路", "en:Link Status"},
+            info = {"主从复制链路状态（从节点）", "en:Replication link status (replica)"})
+    public String replMasterLinkStatus;
+
+    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line, group = "replication",
+            name = {"复制延迟(秒)", "en:Replication Lag(s)"},
+            info = {"从节点距上次主节点同步的秒数（从节点）", "en:Seconds since last sync from master (replica)"})
+    public String replMasterLastIoAgo;
+
+    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line, group = "replication",
+            name = {"复制偏移量", "en:Replication Offset"},
+            info = {"主从复制偏移量", "en:Replication offset"})
+    public String replOffset;
+
+    @ModelField(field_type = FieldType.monitor, group = "cluster", name = {"集群状态", "en:Cluster State"},
+            info = {"集群状态（ok / fail）", "en:Cluster state (ok/fail)"})
+    public String clusterState;
+
+    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.stat, group = "cluster",
+            name = {"集群节点数", "en:Known Nodes"},
+            info = {"集群已知节点数", "en:Known nodes in cluster"})
+    public String clusterKnownNodes;
+
+    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.stat, group = "cluster",
+            name = {"集群主分片数", "en:Cluster Size"},
+            info = {"集群主分片（master）数量", "en:Number of masters in cluster"})
+    public String clusterSize;
+
+    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.stat, group = "cluster",
+            name = {"已分配槽数", "en:Assigned Slots"},
+            info = {"已分配槽位数量", "en:Number of assigned slots"})
+    public String clusterSlotsAssigned;
+
+    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.stat, group = "cluster",
+            name = {"正常槽数", "en:OK Slots"},
+            info = {"处于正常状态的槽位数量", "en:Number of slots in OK state"})
+    public String clusterSlotsOk;
+
+    @ModelField(field_type = FieldType.monitor, numeric = true, chart_type = ChartType.stat, group = "alerts",
+            name = {"未确认告警", "en:Unconfirmed Alerts"},
+            info = {"当前未确认的告警条数", "en:Number of unconfirmed alerts"})
+    public String alertCount;
+
+    @ModelField(field_type = FieldType.monitor, group = "alerts",
+            color = {"严重:#F56C6C", "警告:#E6A23C"},
+            name = {"最高告警级别", "en:Highest Alert Level"},
+            info = {"当前未确认告警的最高级别", "en:Highest level among unconfirmed alerts"})
+    public String alertMaxLevel;
+
     @Override
     public Map<String, String> monitor(String id) throws Exception {
         Map<String, String> data = new LinkedHashMap<>();
@@ -94,6 +154,7 @@ public class Dashboard extends RedisModelBase implements Monitor {
 
         Map<String, String> info = getRedisUtil().getAggregatedInfo();
         fillBaseMetrics(data, info);
+        fillAlertSummary(data);
 
         data.put("redisVersion", info.getOrDefault("redis_version", "-"));
         long uptimeSec = Long.parseLong(info.getOrDefault("uptime_in_seconds", "0"));
@@ -110,6 +171,86 @@ public class Dashboard extends RedisModelBase implements Monitor {
         data.put("keyspaceMisses", info.getOrDefault("keyspace_misses", "0"));
         data.put("pubsubChannels", info.getOrDefault("pubsub_channels", "0"));
 
+        // 按形态补充：单机不出现复制组；集群出现集群组；主从/哨兵出现复制组
+        String topology = RedisApp.getCurrentTopology();
+        if (topology != null && !"standalone".equals(topology)) {
+            fillReplication(data);
+        }
+        if ("cluster".equals(topology)) {
+            fillCluster(data);
+        }
+
         return data;
+    }
+
+    private void fillAlertSummary(Map<String, String> data) {
+        int unconfirmed = 0;
+        int maxSeverity = 0;
+        for (AlertRecord record : RedisApp.getAlertStore().getRecords()) {
+            if (!"未确认".equals(record.getStatus())) {
+                continue;
+            }
+            unconfirmed++;
+            maxSeverity = Math.max(maxSeverity, severity(record.getLevel()));
+        }
+        data.put("alertCount", String.valueOf(unconfirmed));
+        data.put("alertMaxLevel", unconfirmed > 0 ? levelName(maxSeverity) : "无");
+    }
+
+    private static int severity(String level) {
+        if ("严重".equals(level)) return 3;
+        if ("警告".equals(level)) return 2;
+        if ("提示".equals(level)) return 1;
+        return 0;
+    }
+
+    private static String levelName(int severity) {
+        switch (severity) {
+            case 3: return "严重";
+            case 2: return "警告";
+            case 1: return "提示";
+            default: return "";
+        }
+    }
+
+    private void fillReplication(Map<String, String> data) {
+        try {
+            Map<String, String> repl = getRedisUtil().infoSection("replication");
+            String role = repl.get("role");
+            if (role == null) return;
+            data.put("replRole", role);
+            if ("master".equals(role)) {
+                put(data, "replConnectedSlaves", repl.get("connected_slaves"));
+                put(data, "replOffset", repl.get("master_repl_offset"));
+            } else {
+                put(data, "replMasterLinkStatus", repl.get("master_link_status"));
+                put(data, "replMasterLastIoAgo", repl.get("master_last_io_seconds_ago"));
+                put(data, "replOffset", repl.get("slave_repl_offset"));
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void fillCluster(Map<String, String> data) {
+        String clusterInfo = getRedisUtil().clusterInfo();
+        if (clusterInfo == null) return;
+        put(data, "clusterState", kv(clusterInfo, "cluster_state"));
+        put(data, "clusterKnownNodes", kv(clusterInfo, "cluster_known_nodes"));
+        put(data, "clusterSize", kv(clusterInfo, "cluster_size"));
+        put(data, "clusterSlotsAssigned", kv(clusterInfo, "cluster_slots_assigned"));
+        put(data, "clusterSlotsOk", kv(clusterInfo, "cluster_slots_ok"));
+    }
+
+    private static void put(Map<String, String> data, String key, String value) {
+        if (value != null) data.put(key, value);
+    }
+
+    private static String kv(String info, String key) {
+        for (String line : info.split("\\r?\\n")) {
+            if (line.startsWith(key + ":")) {
+                return line.substring(key.length() + 1).trim();
+            }
+        }
+        return null;
     }
 }

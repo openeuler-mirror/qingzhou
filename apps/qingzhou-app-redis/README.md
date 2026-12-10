@@ -1,139 +1,47 @@
 # Qingzhou App Redis
 
-Redis 日常运维管理控制台，支持单机（standalone）、哨兵（sentinel）、集群（cluster）三种模式。
+Redis 日常运维管理控制台，自动探测本机 Redis 进程，并识别单机（standalone）、主从（replication）、哨兵（sentinel）、集群（cluster）四种部署形态，按形态展示与裁剪功能。
 
-## 配置 Redis 实例
+## 自动探测
 
-Redis 实例通过配置文件管理，不支持在界面中新增或删除。在轻舟产品包的 `instances/default/conf/qingzhou.properties` 文件中配置
-Redis 实例，修改后重启轻舟实例生效。
+Redis 应用为**探测型**：不再通过 `qingzhou.properties` 手工配置实例，实例列表完全由本机进程自动探测驱动。
 
-配置项格式为：
+- 轻舟启动后扫描本机 `redis-server` / `redis-sentinel` 进程；
+- 从 conf 文件或命令行解析端口、密码等连接信息；
+- 通过 RESP 指纹（PING + INFO）确认是真实 Redis 后，识别其部署形态与角色；
+- 实例在「实例管理」页面只读展示，支持切换当前实例。
 
-```
-app~qingzhou-app-redis.{序号}.{属性名}=值
-```
+探测每 30 秒刷新一次；实例上下线、主从切换会自动更新列表。旧的手工配置项 `app~qingzhou-app-redis.{序号}.*` 已废弃，升级后将被忽略。
 
-其中 `{序号}` 为实例编号（如 `1`、`2`、`3`），每个序号代表一个独立的 Redis 实例配置。
+## 部署形态识别
 
-### 配置示例
+| 形态 | 识别依据 | 实例呈现 |
+|------|----------|----------|
+| 单机 | `INFO server` 的 `redis_mode=standalone`，且无复制关系 | 一个实例 |
+| 主从 | `INFO replication` 的 `role=master/replica` | 主、从各一个实例，标注角色与主从关联 |
+| 哨兵 | `redis_mode=sentinel` + `SENTINEL masters` | 每个被监控 master 一个「哨兵监控」实例（数据连接走 JedisSentinelPool，failover 自动跟主） |
+| 集群 | `redis_mode=cluster` + `CLUSTER NODES` | 同一集群聚合为一个实例（含远程节点） |
 
-#### 单机模式（Standalone）
+「拓扑视图」按当前实例形态展示拓扑：单机单节点、主从复制链、哨兵监控关系、集群分片-槽-节点；「概览」按形态补充指标：主从/哨兵显示复制组（角色 / 从节点数 / 复制延迟 / 偏移量），集群显示集群组（集群状态 / 节点数 / 主分片数 / 槽覆盖），单机不显示这两组。「诊断分析」在复制/集群形态下增加：主从链路断开、复制延迟、主节点无可用从节点、集群状态异常、存在不可用槽位等形态特有诊断项。「监控告警」新增可配置指标：`redis.repl_lag`、`redis.connected_slaves`、`redis.cluster_known_nodes`、`redis.cluster_slots_ok_ratio`。「宿主环境」在当前实例为本机 Redis 进程时显示其 CPU 使用率与常驻内存（RSS），远程节点不采集。
 
-```properties
-app~qingzhou-app-redis.1.active=true
-app~qingzhou-app-redis.1.name=本地开发
-app~qingzhou-app-redis.1.mode=standalone
-app~qingzhou-app-redis.1.host=127.0.0.1
-app~qingzhou-app-redis.1.port=6379
-app~qingzhou-app-redis.1.database=0
-app~qingzhou-app-redis.1.password=
-app~qingzhou-app-redis.1.envType=development
-```
+## 凭据与安全
 
-#### 哨兵模式（Sentinel）
+- 连接密码从 conf 的 `requirepass` / 命令行 `--requirepass` / 哨兵的 `sentinel auth-pass` 读取；
+- 探测到但无法自动读取密码的实例，可在「凭据管理」页补填主机/端口/密码，保存后立即重新探测，补填凭据优先于 conf/命令行解析结果；
+- 密码以明文存储于探测结果；需要加密时可在后续版本补充（`ENC:`Base64 机制保留）；
+- 探测实例默认 `envType=test`：写操作需二次确认，production 下危险操作禁止执行；
+- 从节点（replica）写操作受 Redis 自身 `replica-read-only` 限制，不会被误写。
 
-```properties
-app~qingzhou-app-redis.2.active=false
-app~qingzhou-app-redis.2.name=哨兵集群
-app~qingzhou-app-redis.2.mode=sentinel
-app~qingzhou-app-redis.2.sentinelNodes=192.168.1.101:26379\n192.168.1.102:26379\n192.168.1.103:26379
-app~qingzhou-app-redis.2.sentinelMaster=mymaster
-app~qingzhou-app-redis.2.password=
-app~qingzhou-app-redis.2.database=0
-app~qingzhou-app-redis.2.envType=production
-```
+## 边界（探测不到的情况）
 
-> `sentinelNodes` 多个节点用 `\n` 分隔。
-
-#### 集群模式（Cluster）
-
-```properties
-app~qingzhou-app-redis.3.active=false
-app~qingzhou-app-redis.3.name=生产集群
-app~qingzhou-app-redis.3.mode=cluster
-app~qingzhou-app-redis.3.clusterNodes=192.168.1.201:6379\n192.168.1.202:6379\n192.168.1.203:6379
-app~qingzhou-app-redis.3.password=
-app~qingzhou-app-redis.3.envType=production
-```
-
-> `clusterNodes` 多个节点用 `\n` 分隔。集群模式只支持 database 0。
-
-### 配置项说明
-
-| 属性名              | 必填            | 默认值           | 说明                                     |
-|------------------|---------------|---------------|----------------------------------------|
-| `active`         | 否             | `false`       | 设为 `true` 时，轻舟启动后自动连接该实例               |
-| `name`           | 否             | 序号            | 实例显示名称，用于界面展示和切换                       |
-| `mode`           | 是             | `standalone`  | 连接模式：`standalone`、`sentinel`、`cluster` |
-| `host`           | standalone 必填 | `127.0.0.1`   | Redis 服务器地址                            |
-| `port`           | standalone 必填 | `6379`        | Redis 服务器端口                            |
-| `database`       | 否             | `0`           | 选择的数据库编号（集群模式下固定为 0）                   |
-| `password`       | 否             | 空             | Redis 认证密码，留空表示无密码                     |
-| `envType`        | 否             | `development` | 环境类型：`development`、`test`、`production` |
-| `sentinelNodes`  | sentinel 必填   | -             | 哨兵节点地址列表，用 `\n` 分隔                     |
-| `sentinelMaster` | sentinel 必填   | `mymaster`    | 哨兵监控的 master 名称                        |
-| `clusterNodes`   | cluster 必填    | -             | 集群节点地址列表，用 `\n` 分隔                     |
-
-### 密码加密
-
-密码支持加密存储，以 `ENC:` 前缀标识。加密方式为 Base64 编码。
-
-例如，密码 `mypassword` 的 Base64 编码为 `bXlwYXNzd29yZA==`，配置如下：
-
-```properties
-app~qingzhou-app-redis.1.password=ENC:bXlwYXNzd29yZA==
-```
-
-不加密时直接填写明文：
-
-```properties
-app~qingzhou-app-redis.1.password=mypassword
-```
-
-### 环境类型
-
-`envType` 用于控制写操作的安全级别：
-
-| 环境类型          | 说明                     |
-|---------------|------------------------|
-| `development` | 开发环境，写操作无需确认           |
-| `test`        | 测试环境，写操作需二次确认          |
-| `production`  | 生产环境，写操作需二次确认，危险操作禁止执行 |
-
-### 多实例配置
-
-可以同时配置多个 Redis 实例，通过 `{序号}` 区分。启动时 `active=true` 的实例会自动连接。
-启动后也可在「实例管理」页面通过「切换」按钮切换当前使用的实例。
-
-```properties
-# 实例 1 - 开发环境，启动时自动连接
-app~qingzhou-app-redis.1.active=true
-app~qingzhou-app-redis.1.name=开发环境
-app~qingzhou-app-redis.1.mode=standalone
-app~qingzhou-app-redis.1.host=127.0.0.1
-app~qingzhou-app-redis.1.port=6379
-
-# 实例 2 - 生产环境，不自动连接
-app~qingzhou-app-redis.2.active=false
-app~qingzhou-app-redis.2.name=生产环境
-app~qingzhou-app-redis.2.mode=cluster
-app~qingzhou-app-redis.2.clusterNodes=10.0.0.1:6379\n10.0.0.2:6379
-app~qingzhou-app-redis.2.envType=production
-```
-
-> 同一时间只能使用一个实例。在「实例管理」页面点击「切换」按钮可切换当前连接的实例。
+改名二进制、PATH 相对路径启动且无 `REDIS_HOME`、容器化、unixsocket-only / `port 0`、TLS-only 的实例本机无法探测，属声明边界，不会误报为 Redis。
 
 ## 常见问题
 
-**Q: 启动后页面提示"请先切换到一个 Redis 实例"？**
+**Q: 页面提示"请先切换到一个 Redis 实例"？**
 
-A: 说明没有配置任何 `active=true` 的实例，或配置的实例连接失败。请检查 `qingzhou.properties` 中是否有 `active=true`
-的实例，并确保 Redis 服务可达。也可在「实例管理」页面手动切换到一个已配置的实例。
+A: 说明本机未探测到运行中的 Redis，或探测到的实例因密码/端口不明无法连接。请确认本机 `redis-server` 进程在运行，并在「实例管理」页查看状态为「待补凭据」的实例。
 
 **Q: 连接提示密码错误？**
 
-A: 检查 `password` 配置项。如果使用了 `ENC:` 前缀，确保后面跟的是密码的 Base64 编码。
-
-**Q: 集群模式连接失败？**
-
-A: 集群模式下 `database` 必须为 0。确保 `clusterNodes` 中至少有一个节点是可用的，且节点间可以互相通信。
+A: 探测从 conf / 命令行读取密码；若 conf 不可读（权限不足）或密码写在别处，实例会标记「待补凭据」，当前版本需确保 conf 可读后重新探测。

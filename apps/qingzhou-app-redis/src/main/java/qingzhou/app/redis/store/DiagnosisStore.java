@@ -7,7 +7,7 @@ import qingzhou.app.redis.store.model.DiagnosisReport;
 
 public class DiagnosisStore extends AbstractStore<DiagnosisReport> {
 
-    private static final int MAX_REPORTS = 100;
+    private static final int MAX_REPORTS = 5000;
 
     public DiagnosisStore(AppContext appContext) {
         super(appContext, StoreConstants.DIAGNOSIS_FILE);
@@ -24,7 +24,12 @@ public class DiagnosisStore extends AbstractStore<DiagnosisReport> {
         if (snapshot != null) {
             entries.clear();
             if (snapshot.getReports() != null) {
+                // 存量去重：同一问题（分类+诊断项）只保留最新一条，清理历史周期重复记录
+                Map<String, DiagnosisReport> latest = new LinkedHashMap<>();
                 for (DiagnosisReport report : snapshot.getReports()) {
+                    latest.put(report.getCategory() + "|" + report.getTitle(), report);
+                }
+                for (DiagnosisReport report : latest.values()) {
                     entries.offerLast(report);
                 }
             }
@@ -66,6 +71,36 @@ public class DiagnosisStore extends AbstractStore<DiagnosisReport> {
     public void clear() {
         entries.clear();
         saveSnapshot(buildSnapshot());
+    }
+
+    /** 是否存在同分类同诊断项、仍未处理的记录。 */
+    public boolean hasUnresolved(String category, String title) {
+        for (DiagnosisReport report : entries) {
+            if ("未处理".equals(report.getStatus())
+                    && category.equals(report.getCategory())
+                    && title.equals(report.getTitle())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 将「未处理」且本轮诊断未再出现的问题标记为「已恢复」。 */
+    public int markResolved(Set<String> activeKeys) {
+        int changed = 0;
+        for (DiagnosisReport report : entries) {
+            if ("未处理".equals(report.getStatus())) {
+                String key = report.getCategory() + "|" + report.getTitle();
+                if (!activeKeys.contains(key)) {
+                    report.setStatus("已恢复");
+                    changed++;
+                }
+            }
+        }
+        if (changed > 0) {
+            saveSnapshot(buildSnapshot());
+        }
+        return changed;
     }
 
     public Deque<DiagnosisReport> getReports() {
