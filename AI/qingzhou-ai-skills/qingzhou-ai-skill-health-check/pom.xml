@@ -10,6 +10,29 @@
     <artifactId>qingzhou-ai-skill-health-check</artifactId>
     <packaging>bundle</packaging>
 
+    <dependencies>
+        <dependency>
+            <artifactId>qingzhou-store</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-json</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-http-server</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-logger</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+    </dependencies>
+
     <build>
         <plugins>
             <plugin>
@@ -18,7 +41,7 @@
                 <configuration>
                     <instructions>
                         <Export-Package/>
-                        <Import-Package>qingzhou.ai</Import-Package>
+                        <Import-Package>qingzhou.ai,qingzhou.json,qingzhou.store,qingzhou.http.server,qingzhou.logger</Import-Package>
                     </instructions>
                 </configuration>
             </plugin>
