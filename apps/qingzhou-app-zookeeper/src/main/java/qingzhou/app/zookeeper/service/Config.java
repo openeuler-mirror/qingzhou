@@ -11,7 +11,7 @@ import qingzhou.api.annotations.ModelField;
 import qingzhou.app.zookeeper.ZookeeperApp;
 import qingzhou.app.zookeeper.util.Util;
 
-@Model(code = "config", order = 5, icon = "icon-file-text-o",
+@Model(code = "config", order = 5, icon = "Setting",
         name = {"配置", "en:Config"},
         info = {"zookeeper 配置。", "en:zookeeper Configuration."})
 public class Config extends ModelBase implements Monitor {

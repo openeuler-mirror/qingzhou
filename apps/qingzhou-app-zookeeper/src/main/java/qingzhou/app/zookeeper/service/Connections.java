@@ -9,7 +9,7 @@ import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 import qingzhou.app.zookeeper.ZookeeperApp;
 
-@Model(code = "connections", order = 3, icon = "icon icon-minus",
+@Model(code = "connections", order = 3, icon = "Connection",
         name = {"连接", "en:Connections"},
         info = {"关于客户端到服务器连接的信息。", "en:Information on client connections to server."})
 public class Connections extends AbstractZkCommandService implements Monitor, Page, Show {

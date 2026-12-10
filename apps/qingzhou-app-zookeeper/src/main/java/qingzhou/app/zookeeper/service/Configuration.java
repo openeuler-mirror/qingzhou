@@ -7,7 +7,7 @@ import qingzhou.api.action.Monitor;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 
-@Model(code = "configuration", order = 4, icon = "icon-file-o",
+@Model(code = "configuration", order = 4, icon = "Document",
         name = {"生效参数", "en:Validity parameter"},
         info = {"展示生效中配置参数的值。", "en:Displays the values of the configuration parameters in effect."})
 public class Configuration extends AbstractZkCommandService implements Monitor {
