@@ -16,14 +16,19 @@
                 <configuration>
                     <archive>
                         <manifestEntries>
-                            <Qingzhou-Detection-Enabled>false</Qingzhou-Detection-Enabled>
+                            <Qingzhou-Detection-Enabled>true</Qingzhou-Detection-Enabled>
                             <Qingzhou-Detection-Feature-Files>
-                                bin/startup.sh,bin/shutdown.sh,conf,data
+                                conf/application.properties,bin/startup.sh,bin/startup.cmd
                             </Qingzhou-Detection-Feature-Files>
-                            <Qingzhou-Detection-Env-Vars>
-                                nacos.home,NACOS_HOME
-                            </Qingzhou-Detection-Env-Vars>
-                            <Qingzhou-Detection-Process-Keywords/>
+                            <Qingzhou-Detection-Env-Vars>NACOS_HOME</Qingzhou-Detection-Env-Vars>
+                            <Qingzhou-Detection-Scan-Roots>
+                                user.home,/usr/local,/opt,/opt/homebrew/opt
+                            </Qingzhou-Detection-Scan-Roots>
+                            <Qingzhou-Detection-Process-Keywords>
+                                nacos-server.jar,nacos.nacos
+                            </Qingzhou-Detection-Process-Keywords>
+                            <Qingzhou-Detection-Process-Home-Regex>-Dnacos\.home=(?:"([^"]+)"|(\S+))
+                            </Qingzhou-Detection-Process-Home-Regex>
                         </manifestEntries>
                     </archive>
                 </configuration>

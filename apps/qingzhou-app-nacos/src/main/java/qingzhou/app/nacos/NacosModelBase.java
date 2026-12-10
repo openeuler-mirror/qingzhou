@@ -1,10 +1,11 @@
 package qingzhou.app.nacos;
 
-import java.io.UnsupportedEncodingException;
-import java.net.URLDecoder;
 import java.util.*;
 
+import qingzhou.api.AppContext;
 import qingzhou.api.ModelBase;
+import qingzhou.http.client.HttpClient;
+import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 
 /**
@@ -13,8 +14,19 @@ import qingzhou.logger.Logger;
  */
 public abstract class NacosModelBase extends ModelBase {
 
+    /**
+     * 取所属实例的连接：安装目录即实例身份，端口与凭据从该目录的配置推导，
+     * 每次请求按当前配置重建，实例改了端口或轮换了密钥无需重启应用。
+     */
     protected NacosApi getNacosApi() {
-        return NacosApp.nacosApi;
+        AppContext context = getAppContext();
+        String home = context.getDetectedPath();
+        if (home == null || home.isEmpty()) {
+            throw new IllegalStateException(NacosConstants.ERROR_INSTALL_NOT_FOUND);
+        }
+        NacosInstall install = NacosInstall.of(home);
+        return new NacosApi(context.getService(HttpClient.class), context.getService(Json.class),
+                install.serverAddr(), install.accessToken(), install.identityKey(), install.identityValue());
     }
 
     /**
@@ -42,17 +54,6 @@ public abstract class NacosModelBase extends ModelBase {
     }
 
     /**
-     * 前端传入的 id 可能含 URL 编码字符（如 dataId 中的斜杠），统一解码。
-     */
-    protected String decode(String id) {
-        try {
-            return URLDecoder.decode(id, "UTF-8");
-        } catch (UnsupportedEncodingException e) {
-            throw new RuntimeException(e);
-        }
-    }
-
-    /**
      * 把查询结果按 listFields 投影为列表行。
      */
     protected List<String[]> toRows(List<Map<String, String>> items, String[] listFields) {
@@ -75,6 +76,49 @@ public abstract class NacosModelBase extends ModelBase {
 
     protected String getEffectiveNamespaceId(String namespaceId) {
         return isPublicNamespace(namespaceId) ? NacosConstants.EMPTY_NAMESPACE : namespaceId;
+    }
+
+    /**
+     * 命名空间 id → 展示名。列表里直接显示 id 用户无法辨认，取不到名字时退回 id。
+     */
+    protected Map<String, String> namespaceNames(NacosApi api) {
+        Map<String, String> names = new HashMap<>();
+        try {
+            List<?> namespaces = api.getNamespaces();
+            if (namespaces != null) {
+                for (Object item : namespaces) {
+                    Map<String, Object> ns = asMap(item);
+                    if (ns == null) continue;
+                    names.put(String.valueOf(ns.getOrDefault("namespace", "")),
+                            String.valueOf(ns.getOrDefault("namespaceShowName", "")));
+                }
+            }
+        } catch (Exception e) {
+            logError("Nacos namespace query failed", e);
+        }
+        return names;
+    }
+
+    protected String namespaceLabel(String namespaceId, Map<String, String> names) {
+        if (isPublicNamespace(namespaceId)) return NacosConstants.PUBLIC_NAMESPACE;
+        String name = names.get(namespaceId);
+        return name == null || name.isEmpty() ? namespaceId : name;
+    }
+
+    @SuppressWarnings("unchecked")
+    protected Map<String, Object> asMap(Object value) {
+        return value instanceof Map ? (Map<String, Object>) value : null;
+    }
+
+    @SuppressWarnings("unchecked")
+    protected List<Object> asList(Object value) {
+        return value instanceof List ? (List<Object>) value : null;
+    }
+
+    protected String stringOf(Map<String, Object> map, String key) {
+        if (map == null) return "";
+        Object value = map.get(key);
+        return value == null ? "" : String.valueOf(value);
     }
 
     protected void logError(String message, Throwable e) {
