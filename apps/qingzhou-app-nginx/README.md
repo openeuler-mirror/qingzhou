@@ -33,14 +33,23 @@
 | `Qingzhou-Detection-Env-Vars`           | `NGINX_HOME`、`NGINX_PREFIX`（变量值须为安装目录）                                                                                                                                                                |
 | `Qingzhou-Detection-Scan-Roots`         | `user.home`、`/usr`、`/usr/local`、`/opt`、`/opt/homebrew/opt`、`/opt/homebrew`、`/usr/share`、`/etc`，以及 Windows 的 `C:\nginx`、`C:\Program Files\nginx`、`C:\Program Files (x86)\nginx`、`C:\ProgramData\nginx` |
 | `Qingzhou-Detection-Process-Keywords`   | `sbin/nginx`、`bin/nginx`、`nginx.exe`                                                                                                                                                                  |
-| `Qingzhou-Detection-Process-Home-Regex` | `-p\s+(\S+)`（优先从 `nginx -p <prefix>` 提取安装目录）                                                                                                                                                          |
+| `Qingzhou-Detection-Process-Home-Regex` | 带 `-p` 启动时取 `-p` 的值；否则取二进制所在目录的上一级（完整表达式见下）                                                                                                                                                          |
 
 说明：
 
 - 扫描根会扫描根目录自身及其一级子目录；`user.home` 会替换为当前用户主目录。
 - 清单中的扫描根与 JVM 参数 `-DQingzhou-Detection-Scan-Roots` **合并**，全局参数不会覆盖应用自身的常用路径。
-- 进程关键字选择 `sbin/nginx`/`bin/nginx` 而不是 `nginx: master process`，因为 `ps` 输出可能以
-  `nginx: master process` 开头，而引擎按“关键字之前的片段”回退定位目录；带路径的二进制片段更可靠。
+- 进程来源的安装目录由 `Qingzhou-Detection-Process-Home-Regex` 提取，表达式如下：
+
+  ```regex
+  -p\s+(\S+)|(?![\s\S]*\s-p\s)(?:(\S+)[/\\]s?bin[/\\]nginx(?:\.exe)?|(\S+)[/\\]nginx(?:\.exe)?)(?=\s|$)
+  ```
+
+  命令行带 `-p` 时取 `-p` 的值；不带 `-p` 时从二进制路径（`<目录>/sbin/nginx`、`<目录>/bin/nginx`、
+  `<目录>/nginx.exe`）取上一级目录。因此手动执行 `sbin/nginx`、`systemctl start nginx` 等不带 `-p`
+  的启动方式也能关联到进程号，首页状态才会显示“运行中”。
+- 进程关键字选择 `sbin/nginx`/`bin/nginx` 而不是 `nginx: master process`，因为 `ps` 输出以
+  `nginx: master process` 开头，关键字须出现在二进制路径上才能定位到目录。
 - 命中后 `getDetectedPath()` 是该 bundle 实例的唯一身份，应用优先使用它，不再读取共享的 `app~...path`，
   避免多实例全部操作同一个目录。
 
