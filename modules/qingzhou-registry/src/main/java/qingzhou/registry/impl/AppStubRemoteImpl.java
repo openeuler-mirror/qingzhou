@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.*;
 
+import qingzhou.common.Logs;
 import qingzhou.crypto.EpochKeyRotatingCipher;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
@@ -18,6 +19,7 @@ import qingzhou.registry.Constants;
 
 class AppStubRemoteImpl implements AppStubRemote {
     private static final int UPLOAD_CHUNK_BYTES = 256 * 1024; // 分片过小会让大文件按 8KB 逐片独立加密 POST，请求数激增
+    private static final int PREVIEW_BYTES = 256; // 失败响应只取首段入日志：整段可能很大且多为对端 HTML 错误页
 
     private final RegistryImpl registry;
     private final InstanceInfo instanceInfo;
@@ -170,7 +172,6 @@ class AppStubRemoteImpl implements AppStubRemote {
 
     // 远端响应体可能很大或含控制字符：截断并清洗后再入日志
     private static String preview(byte[] body) {
-        int len = Math.min(body.length, 256);
-        return new String(body, 0, len, StandardCharsets.UTF_8).replaceAll("\\p{Cntrl}", "?");
+        return Logs.sanitize(new String(body, 0, Math.min(body.length, PREVIEW_BYTES), StandardCharsets.UTF_8));
     }
 }

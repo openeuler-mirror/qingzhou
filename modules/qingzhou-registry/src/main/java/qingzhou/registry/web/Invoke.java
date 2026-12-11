@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.osgi.service.component.annotations.*;
 import qingzhou.api.InputType;
 import qingzhou.common.ExpiredFileCleaner;
+import qingzhou.common.Logs;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
 import qingzhou.dto.meta.Model;
@@ -25,7 +26,7 @@ import qingzhou.registry.*;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST",
-                MetricProvider.PROVIDER_ID + "=registry"},
+                MetricProvider.PROVIDER_ID + "=" + Constants.METRIC_PROVIDER_ID},
         service = {HttpHandler.class, Invoke.class, MetricProvider.class})
 public class Invoke implements HttpHandler, MetricProvider {
     public static final String UPLOAD_TEMP_NAME = "qingzhou-upload";
@@ -185,9 +186,11 @@ public class Invoke implements HttpHandler, MetricProvider {
             return false;
         } else {
             forbidden.incrementAndGet();
-            logger.warn("forbidden: app=" + forLog(request.getApp()) + ", model=" + forLog(request.getModel())
-                    + ", action=" + forLog(request.getAction()) + ", user=" + forLog(httpRequest.getPrincipal())
-                    + ", host=" + forLog(httpRequest.getRemoteHost()));
+            logger.warn("forbidden: app=" + Logs.sanitize(request.getApp())
+                    + ", model=" + Logs.sanitize(request.getModel())
+                    + ", action=" + Logs.sanitize(request.getAction())
+                    + ", user=" + Logs.sanitize(httpRequest.getPrincipal())
+                    + ", host=" + Logs.sanitize(httpRequest.getRemoteHost()));
             if (!isBuiltinRequest(request)) audit(request, "failure", "forbidden", httpRequest); // 内置请求不写模型审计
             httpResponse.status(403).send("Forbidden").finish();
             return true;
@@ -224,7 +227,7 @@ public class Invoke implements HttpHandler, MetricProvider {
             String value = values.get(0);
             if (value.length() > MAX_PARAMETER_CHARS) {
                 oversizedParameters.incrementAndGet();
-                logger.warn("invoke parameter too long, rejected: " + forLog(entry.getKey()));
+                logger.warn("invoke parameter too long, rejected: " + Logs.sanitize(entry.getKey()));
                 return null;
             }
             request.setParameter(entry.getKey(), value);
@@ -250,8 +253,9 @@ public class Invoke implements HttpHandler, MetricProvider {
                         String value = entry.getValue() != null ? String.valueOf(entry.getValue()) : "";
                         if (parameters.size() >= MAX_PARAMETERS || value.length() > MAX_PARAMETER_CHARS) {
                             oversizedParameters.incrementAndGet();
-                            logger.warn("invoke parameters exceed quota, rejected: instance=" + forLog(request.getInstance())
-                                    + ", app=" + forLog(request.getApp()));
+                            logger.warn("invoke parameters exceed quota, rejected: instance="
+                                    + Logs.sanitize(request.getInstance())
+                                    + ", app=" + Logs.sanitize(request.getApp()));
                             return false;
                         }
                         request.setParameter(String.valueOf(entry.getKey()), value);
@@ -326,11 +330,6 @@ public class Invoke implements HttpHandler, MetricProvider {
         return true;
     }
 
-    // 请求来源字段不可信：URL 段与参数名可经 %0A 携带换行，入日志前剔除控制字符
-    private static String forLog(String value) {
-        return value == null ? "null" : value.replaceAll("\\p{Cntrl}", "?");
-    }
-
     // 远端响应头透传前须剔除：长度类与 hop-by-hop 头会破坏中心侧 HTTP 响应分帧；content-type 由下方显式设置；
     // set-cookie 属中心域的会话凭据，不得由远端实例写入
     private static final Set<String> BLOCKED_PASSTHROUGH_HEADERS = new HashSet<>(Arrays.asList(
@@ -402,7 +401,7 @@ public class Invoke implements HttpHandler, MetricProvider {
                 applyParserResults(parser, request);
                 if (!handleBuiltin(app, request)) app.invokeApp(request); // 流式入口与聚合入口共用内置请求分派
             } catch (MultipartStreamParser.MalformedException e) {
-                logger.warn("malformed multipart body: " + forLog(e.getMessage()));
+                logger.warn("malformed multipart body: " + Logs.sanitize(e.getMessage()));
                 httpResponse.status(400);
                 return;
             } catch (Throwable e) {

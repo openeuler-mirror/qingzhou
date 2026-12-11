@@ -17,8 +17,8 @@ import qingzhou.monitor.api.MetricProvider;
 @Component(configurationPid = "qingzhou-monitor", configurationPolicy = ConfigurationPolicy.REQUIRE,
         service = MetricsCollector.class)
 public class MetricsCollector {
-    // 单个来源的采集时限：应用或远程实例无响应时，不能让后台采集停住
-    private static final long PROVIDER_TIMEOUT_MILLIS = 10_000;
+    // 单个来源的采集时限：应用或远程实例无响应时，不能让一次采集停住；实时出口与历史采集同口径
+    static final long PROVIDER_TIMEOUT_MILLIS = 10_000;
 
     private final Map<MetricProvider, String> providers = new ConcurrentHashMap<>();
     private final SeriesStore store = new SeriesStore();

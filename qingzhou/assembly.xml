@@ -184,26 +184,5 @@
             <useTransitiveDependencies>false</useTransitiveDependencies>
             <outputDirectory>/lib/version/common</outputDirectory>
         </dependencySet>
-
-        <dependencySet>
-            <includes>
-                <include>${project.groupId}:qingzhou-app-demo</include>
-                <include>${project.groupId}:qingzhou-app-redis</include>
-                <include>${project.groupId}:qingzhou-app-tomcat</include>
-                <include>${project.groupId}:qingzhou-app-nacos</include>
-                <include>${project.groupId}:qingzhou-app-zookeeper</include>
-                <include>${project.groupId}:qingzhou-app-oauth</include>
-                <include>${project.groupId}:qingzhou-app-nginx</include>
-                <include>${project.groupId}:qingzhou-app-jetty</include>
-                <include>${project.groupId}:qingzhou-app-springboot</include>
-                <include>${project.groupId}:qingzhou-app-kafka</include>
-                <include>${project.groupId}:qingzhou-app-rocketmq</include>
-            </includes>
-            <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>
-            <useProjectArtifact>false</useProjectArtifact>
-            <useProjectAttachments>false</useProjectAttachments>
-            <useTransitiveDependencies>false</useTransitiveDependencies>
-            <outputDirectory>/instances/default/apps</outputDirectory>
-        </dependencySet>
     </dependencySets>
 </assembly>

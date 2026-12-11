@@ -173,8 +173,7 @@ final class MetricTextRegistry {
                 new MetricText("upload_rejected_total", "上传拒绝总数", "被拒绝的上传分片数，按原因", "Upload Rejected Total", "Upload chunks rejected, by reason"));
 
         put(texts, "remote", "远程实例", "Remote Instance",
-                new MetricText("remote_metrics_inflight", "远程拉取进行中", "当前正在进行的远程指标拉取数", "Remote Metrics Inflight", "Remote metric fetches currently running"),
-                new MetricText("remote_metrics_queue", "远程拉取排队数", "等待拉取线程的远程指标拉取数", "Remote Metrics Queue", "Remote metric fetches waiting for a fetch thread"),
+                new MetricText("remote_metrics_age_seconds", "远程数据年龄", "距上次汇总发布远端指标快照的秒数", "Remote Metrics Age Seconds", "Seconds since the remote metric snapshot was last published"),
                 new MetricText("remote_metrics_errors_total", "远程拉取错误总数", "失败的远程实例指标采集数", "Remote Metrics Errors Total", "Remote instance metric collections that failed"));
 
         put(texts, "app", "应用监控", "App Monitor",

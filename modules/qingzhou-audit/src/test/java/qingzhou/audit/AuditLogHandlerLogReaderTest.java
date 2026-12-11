@@ -153,4 +153,41 @@ public class AuditLogHandlerLogReaderTest {
         Assert.assertTrue(reader().query(from, to, null, null, null, null, 0, 20, 0L).truncated);
         Assert.assertEquals(reader().query(from, to, null, null, null, null, 500, 20, deadline()).items.size(), 0);
     }
+
+    @Test
+    public void query_deepPageAcrossFiles_keepsSliceOrderAndTotal() throws IOException {
+        write("audit_2026-12-09_0.log",
+                line("2026-12-09 23:00:00.000", "u1", "login", "success", ""),
+                line("2026-12-09 23:30:00.000", "u2", "login", "success", ""));
+        write("audit_2026-12-10_0.log",
+                line("2026-12-10 08:00:00.000", "u3", "login", "success", ""),
+                line("2026-12-10 09:00:00.000", "u4", "login", "success", ""),
+                line("2026-12-10 10:00:00.000", "u5", "login", "success", ""));
+
+        AuditLogReader.Result page = reader().query(
+                millis(2026, 12, 9, 0, 0, 0), millis(2026, 12, 10, 23, 0, 0),
+                null, null, null, null, 2, 2, deadline());
+
+        // 新到旧为 u5 u4 u3 u2 u1，offset=2 起取两条
+        Assert.assertEquals(page.total, 5);
+        Assert.assertFalse(page.truncated);
+        Assert.assertEquals(page.items.size(), 2);
+        Assert.assertEquals(page.items.get(0).get("actor"), "u3");
+        Assert.assertEquals(page.items.get(1).get("actor"), "u2");
+    }
+
+    @Test
+    public void query_windowLargerThanMatches_returnsRemainder() throws IOException {
+        write("audit_2026-12-10_0.log",
+                line("2026-12-10 08:00:00.000", "u1", "login", "success", ""),
+                line("2026-12-10 09:00:00.000", "u2", "login", "success", ""));
+
+        AuditLogReader.Result page = reader().query(
+                millis(2026, 12, 10, 0, 0, 0), millis(2026, 12, 10, 23, 0, 0),
+                null, null, null, null, 1, 10, deadline());
+
+        Assert.assertEquals(page.total, 2);
+        Assert.assertEquals(page.items.size(), 1);
+        Assert.assertEquals(page.items.get(0).get("actor"), "u1");
+    }
 }
