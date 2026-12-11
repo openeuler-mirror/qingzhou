@@ -24,6 +24,8 @@ public class InstanceReconciler {
     });
     // 进程快照与执行器同寿命：引擎 bundle 与应用 bundle 分两批启动，若由调用方按批创建就会各持一份缓存，每拍跑两次 ps
     private static final ProcessSnapshot PROCESS_SNAPSHOT = ProcessSnapshot.getInstance();
+    // 文件系统事实同理：多个应用配同样的扫描根/特征文件时共用一份缓存，IO 不随应用数量放大
+    private static final DetectionFacts DETECTION_FACTS = DetectionFacts.getInstance();
 
     private final List<InstanceDetector> instanceDetectors;
     private final BundleInstances bundleInstances;
@@ -38,8 +40,8 @@ public class InstanceReconciler {
         // 清单只解析一次，两个探测器共享同一份配置
         DetectionAttributes attributes = new DetectionAttributes(bundle.getHeaders());
         this.instanceDetectors = Arrays.asList(
-                new InstallDirDetector(attributes, PROCESS_SNAPSHOT),
-                new SpringBootDetector(attributes, PROCESS_SNAPSHOT));
+                new InstallDirDetector(attributes, PROCESS_SNAPSHOT, DETECTION_FACTS),
+                new SpringBootDetector(attributes, PROCESS_SNAPSHOT, DETECTION_FACTS));
         this.symbolicName = bundle.getSymbolicName();
         this.bundleInstances = new BundleInstances(bundle, bundleContext);
     }
@@ -56,6 +58,8 @@ public class InstanceReconciler {
 
     private void detectOnce() {
         try {
+            DETECTION_FACTS.prune(); // 过期事实按拍回收：键随扫描根内容增长
+
             // 去重只在合并处做一次：探测器可以放心返回重复项。
             // 同一路径优先保留带 pid 的一条——目录来源给不出 pid，进程来源能给出
             Map<String, InstanceDetector.DetectedInstance> detected = new LinkedHashMap<>();

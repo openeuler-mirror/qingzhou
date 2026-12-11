@@ -11,6 +11,7 @@ import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 
 import qingzhou.engine.detection.DetectionAttributes;
+import qingzhou.engine.detection.DetectionFacts;
 import qingzhou.engine.detection.InstanceDetector;
 import qingzhou.engine.detection.ProcessSnapshot;
 
@@ -31,11 +32,13 @@ public class SpringBootDetector implements InstanceDetector {
     private final boolean isEnabled;
     private final List<String> excludes;
     private final ProcessSnapshot processSnapshot;
+    private final DetectionFacts facts;
 
-    public SpringBootDetector(DetectionAttributes attributes, ProcessSnapshot processSnapshot) {
+    public SpringBootDetector(DetectionAttributes attributes, ProcessSnapshot processSnapshot, DetectionFacts facts) {
         isEnabled = attributes.isProcessJarSpringBootEnabled();
         excludes = attributes.processJarSpringBootExcludes();
         this.processSnapshot = processSnapshot;
+        this.facts = facts;
     }
 
     @Override
@@ -63,7 +66,7 @@ public class SpringBootDetector implements InstanceDetector {
 
             if (isExcluded(jarFile)) continue;
 
-            if (!isSpringBootJar(jarFile)) continue;
+            if (!facts.jarVerdict(jarFile, this::isSpringBootJar)) continue;
 
             detected.add(new DetectedInstance(jarFile, info.pid));
         }
@@ -100,6 +103,7 @@ public class SpringBootDetector implements InstanceDetector {
         return false;
     }
 
+    // 判定规则本身留在探测器；DetectionFacts 只按 jar 身份缓存结论
     private boolean isSpringBootJar(File jarFile) {
         if (!jarFile.isFile()) return false;
         try (JarFile jar = new JarFile(jarFile)) {
