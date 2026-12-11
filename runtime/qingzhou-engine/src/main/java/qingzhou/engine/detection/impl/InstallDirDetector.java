@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import qingzhou.engine.detection.DetectionAttributes;
+import qingzhou.engine.detection.DetectionFacts;
 import qingzhou.engine.detection.InstanceDetector;
 import qingzhou.engine.detection.ProcessSnapshot;
 import qingzhou.engine.detection.source.*;
@@ -21,13 +22,15 @@ import qingzhou.engine.detection.source.*;
  */
 public class InstallDirDetector implements InstanceDetector {
     private final List<String> featureFileNames;
+    private final DetectionFacts facts;
     private final List<CandidateSource> sources;
 
-    public InstallDirDetector(DetectionAttributes attributes, ProcessSnapshot processSnapshot) {
+    public InstallDirDetector(DetectionAttributes attributes, ProcessSnapshot processSnapshot, DetectionFacts facts) {
+        this.facts = facts;
         featureFileNames = attributes.featureFileNames();
         sources = Arrays.asList(
                 new EnvVarSource(attributes.envVarNames()),
-                new ScanRootSource(attributes.scanRoots()),
+                new ScanRootSource(attributes.scanRoots(), facts),
                 new ProcessCommandLineSource(attributes.processKeywords(),
                         attributes.processHomeRegex(),
                         processSnapshot));
@@ -46,8 +49,8 @@ public class InstallDirDetector implements InstanceDetector {
         return detected;
     }
 
-    // 唯一的"是不是目标安装目录"判据：三路来源共用
+    // 唯一的"是不是目标安装目录"判据：三路来源共用，存在性结果由共享事实缓存
     private boolean hasFeatureFile(File dir) {
-        return featureFileNames.stream().anyMatch(name -> new File(dir, name).exists());
+        return facts.hasFeatureFile(dir, featureFileNames);
     }
 }
