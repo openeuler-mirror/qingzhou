@@ -26,7 +26,7 @@
                 <configuration>
                     <instructions>
                         <Export-Package>qingzhou.dto,qingzhou.dto.meta</Export-Package>
-                        <Import-Package>qingzhou.api</Import-Package>
+                        <Import-Package>qingzhou.api,com.sun.management</Import-Package>
                     </instructions>
                 </configuration>
             </plugin>
