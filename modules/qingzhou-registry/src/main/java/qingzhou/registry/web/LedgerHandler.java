@@ -90,10 +90,12 @@ public class LedgerHandler implements HttpHandler {
         return stub.getAppContext() == null ? null : stub.getAppContext().getDetectedPid();
     }
 
-    // 远程实例的应用元数据随注册报文上报，直接从实例信息里取，不发起远程调用
+    // 远程实例的应用元数据随注册报文上报，直接从实例信息里取，不发起远程调用。
+    // 探测型应用的进程号由实例随注册报文更新（状态变化会触发重新注册），与应用列表接口的判定依据相同
     private void addRemoteApp(List<Map<String, Object>> apps, InstanceInfo instance, AppMeta appMeta, boolean online, String lang) {
         if (appMeta == null || appMeta.getApp() == null) return;
-        apps.add(app(instance, appMeta.getApp(), null, online, lang));
+        App app = appMeta.getApp();
+        apps.add(app(instance, app, app.detectedPid, online, lang));
     }
 
     private Map<String, Object> instance(InstanceInfo info, boolean online) {
