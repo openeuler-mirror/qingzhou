@@ -39,14 +39,19 @@ public class InstanceInfo {
         os = System.getProperty("os.name") + " " + System.getProperty("os.version") + " " + System.getProperty("os.arch");
         cpuCores = Runtime.getRuntime().availableProcessors();
         totalMemoryBytes = Runtime.getRuntime().maxMemory();
-        try {
-            // 物理内存总量不在 Java 标准接口里，HotSpot 系列虚拟机通过这个扩展接口提供
-            Object size = Class.forName("com.sun.management.OperatingSystemMXBean")
-                    .getMethod("getTotalPhysicalMemorySize").invoke(ManagementFactory.getOperatingSystemMXBean());
-            totalMemoryBytes = ((Number) size).longValue();
-        } catch (Exception ignored) {
-            // 非 HotSpot 虚拟机：保留 JVM 可用的最大内存
+        // 物理内存总量不在 Java 标准接口里，只能经 HotSpot 扩展接口读取；
+        // 方法名随 JDK 变更（JDK 14 起为 getTotalMemorySize，旧名为 getTotalPhysicalMemorySize），按运行时择优
+        for (String methodName : new String[]{"getTotalMemorySize", "getTotalPhysicalMemorySize"}) {
+            try {
+                Object size = Class.forName("com.sun.management.OperatingSystemMXBean")
+                        .getMethod(methodName).invoke(ManagementFactory.getOperatingSystemMXBean());
+                totalMemoryBytes = ((Number) size).longValue();
+                return;
+            } catch (Exception e) {
+                // 当前虚拟机不含该接口或该名称：尝试下一个
+            }
         }
+        // 非 HotSpot 虚拟机：保留 JVM 可用的最大内存
     }
 
     public String getId() {

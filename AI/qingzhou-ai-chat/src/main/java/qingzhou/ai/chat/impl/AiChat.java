@@ -7,25 +7,17 @@ import qingzhou.ai.SkillCatalog;
 import qingzhou.ai.ToolCallInterceptionService;
 import qingzhou.ai.chat.ConversationStore;
 import qingzhou.common.Configs;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.http.server.*;
 import qingzhou.json.Json;
-import qingzhou.llm.ChatMemory;
-import qingzhou.llm.ChatModel;
-import qingzhou.llm.ChatModelFactory;
-import qingzhou.llm.Skill;
+import qingzhou.llm.*;
 import qingzhou.logger.Logger;
-import qingzhou.monitor.api.Metric;
-import qingzhou.monitor.api.MetricProvider;
 
 @Component(configurationPid = "qingzhou-ai-chat", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {
                 HttpHandler.HANDLE_PATH + "=/ai/chat/stream",
                 HttpHandler.HANDLE_PATH_ABSOLUTE + "=true",
-                HttpHandler.HANDLE_METHODS + "=POST",
-                MetricProvider.PROVIDER_ID + "=ai_chat"})
-public class AiChat implements HttpHandler, MetricProvider {
+                HttpHandler.HANDLE_METHODS + "=POST"})
+public class AiChat implements HttpHandler {
     private static final String SYSTEM_PROMPT = "\n" +
             "## 身份定义\n" +
             "你是轻舟平台智能助手，帮助开发者、运维人员和管理员理解和使用轻舟平台\n" +
@@ -91,22 +83,6 @@ public class AiChat implements HttpHandler, MetricProvider {
         }
         attachmentLimits = new AttachmentLimits(config);
         streamTimeouts = new StreamTimeouts(config);
-    }
-
-    /**
-     * 会话侧健康度：活跃流反映并发压力，超时与客户端断连反映交互质量。
-     */
-    @Override
-    public Set<Metric> collectMetrics() {
-        Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("streams_active", ChatMetrics.streamsActive(), Metric.Type.GAUGE));
-        metrics.add(Metric.of("timeouts_total", ChatMetrics.hardTimeouts(), Metric.Type.COUNTER,
-                Collections.singletonMap("kind", "hard")));
-        metrics.add(Metric.of("timeouts_total", ChatMetrics.firstContentTimeouts(), Metric.Type.COUNTER,
-                Collections.singletonMap("kind", "first_content")));
-        metrics.add(Metric.of("client_disconnects_total", ChatMetrics.clientDisconnects(), Metric.Type.COUNTER));
-        metrics.add(Metric.of("watchdog_tasks", ChatMetrics.watchdogsActive(), Metric.Type.GAUGE));
-        return metrics;
     }
 
     @Override

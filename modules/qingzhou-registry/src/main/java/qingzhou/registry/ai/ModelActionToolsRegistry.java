@@ -147,12 +147,13 @@ public class ModelActionToolsRegistry {
     }
 
     private String invokeActionTool(String actionCode, Map<String, Object> toolArgs) {
+        // 只消费一次：先取值再清理
         String principal = PRINCIPAL.get();
         String[] roles = ROLES.get();
         String clientIp = CLIENT_IP.get();
         String traceId = TRACE_ID.get();
-        PRINCIPAL.remove(); // 身份只消费一次：先取值再清理，线程复用时不会把上一次的主体带进本次调用
-        ROLES.remove(); // 身份只消费一次：先取值再清理，线程复用时不会把上一次的主体带进本次调用
+        PRINCIPAL.remove();
+        ROLES.remove();
         CLIENT_IP.remove();
         TRACE_ID.remove();
 

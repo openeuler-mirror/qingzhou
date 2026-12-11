@@ -58,7 +58,5 @@ public interface HttpRequest {
     /**
      * 本次请求的追踪编号，每个请求一个。该请求产生的审计记录都带上它，便于把相关记录关联起来。
      */
-    default String getTraceId() {
-        return "";
-    }
+    String getTraceId();
 }

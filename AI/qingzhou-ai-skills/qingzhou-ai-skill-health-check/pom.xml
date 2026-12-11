@@ -41,7 +41,11 @@
                 <configuration>
                     <instructions>
                         <Export-Package/>
-                        <Import-Package>qingzhou.ai,qingzhou.json,qingzhou.store,qingzhou.http.server,qingzhou.logger</Import-Package>
+                        <Import-Package>
+                            qingzhou.ai,
+                            qingzhou.json,qingzhou.logger,
+                            qingzhou.store,qingzhou.http.server
+                        </Import-Package>
                     </instructions>
                 </configuration>
             </plugin>
