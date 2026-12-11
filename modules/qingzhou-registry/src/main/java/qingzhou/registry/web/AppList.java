@@ -67,12 +67,13 @@ public class AppList extends AbstractMetaHandler {
         // 探测型应用才有值，用于前端区分同名的多实例
         appInfo.put("detectedPath", app.detectedPath);
         // 设置应用状态
-        appInfo.put("state", getState(app, appStubLocal));
+        appInfo.put("state", getState(app, app.detectionEnabled && appStubLocal != null
+                ? appStubLocal.getAppContext().getDetectedPid() : app.detectedPid));
 
         return appInfo;
     }
 
-    private static List<String> splitLabels(String labels) {
+    static List<String> splitLabels(String labels) {
         List<String> result = new ArrayList<>();
         if (labels == null) return result;
         for (String label : labels.split(",")) {
@@ -82,15 +83,12 @@ public class AppList extends AbstractMetaHandler {
         return result;
     }
 
-    private String getState(App app, AppStubLocal appStubLocal) {
-        String STATE_RUNNING = "running";
+    // 应用运行状态：非探测型恒为运行中；探测型按「是否找到安装路径、是否有进程号」判定。台账接口复用同一判定
+    static String getState(App app, Long detectedPid) {
+        final String STATE_RUNNING = "running";
         if (!app.detectionEnabled) return STATE_RUNNING;
 
         if (app.detectedPath == null || app.detectedPath.isEmpty()) return "notFound";
-
-        if (appStubLocal != null) {
-            app.detectedPid = appStubLocal.getAppContext().getDetectedPid();
-        }
-        return app.detectedPid == null ? "notRunning" : STATE_RUNNING;
+        return detectedPid == null ? "notRunning" : STATE_RUNNING;
     }
 }

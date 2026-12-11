@@ -99,7 +99,7 @@ public class ShellHandler implements HttpHandler, MetricProvider {
             denied.incrementAndGet();
             logger.warn("shell forbidden: instance=" + forLog(instanceId) + ", user=" + forLog(httpRequest.getPrincipal()));
             if ("execute".equals(op)) {
-                audit(httpRequest, instanceId, commandOf(body), "denied", "forbidden");
+                audit(httpRequest, instanceId, commandOf(body), "failure", "forbidden");
             }
             httpResponse.status(403).send("Forbidden").finish();
             return;
@@ -135,7 +135,7 @@ public class ShellHandler implements HttpHandler, MetricProvider {
         String command = commandOf(body);
         if (command == null || !COMMAND_PATTERN.matcher(command).matches()) {
             rejected.incrementAndGet();
-            audit(httpRequest, instanceId, "-", "denied", "invalid command");
+            audit(httpRequest, instanceId, "-", "failure", "invalid command");
             httpResponse.status(400).finish();
             return;
         }
@@ -168,7 +168,7 @@ public class ShellHandler implements HttpHandler, MetricProvider {
             httpResponse.contentTypeJsonUtf8().send(resultJson);
         } catch (IllegalArgumentException e) { // 未知/离线实例，或未知/危险命令
             rejected.incrementAndGet();
-            audit(httpRequest, instanceId, command, "denied",
+            audit(httpRequest, instanceId, command, "failure",
                     e.getMessage() == null ? "rejected" : e.getMessage());
             httpResponse.status(400).finish();
         } catch (Exception e) {

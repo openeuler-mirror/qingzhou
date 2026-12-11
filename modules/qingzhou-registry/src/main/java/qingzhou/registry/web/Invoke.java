@@ -188,7 +188,7 @@ public class Invoke implements HttpHandler, MetricProvider {
             logger.warn("forbidden: app=" + forLog(request.getApp()) + ", model=" + forLog(request.getModel())
                     + ", action=" + forLog(request.getAction()) + ", user=" + forLog(httpRequest.getPrincipal())
                     + ", host=" + forLog(httpRequest.getRemoteHost()));
-            if (!isBuiltinRequest(request)) audit(request, "denied", "forbidden", httpRequest); // 内置请求不写模型审计
+            if (!isBuiltinRequest(request)) audit(request, "failure", "forbidden", httpRequest); // 内置请求不写模型审计
             httpResponse.status(403).send("Forbidden").finish();
             return true;
         }
