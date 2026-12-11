@@ -12,7 +12,7 @@ import qingzhou.json.Json;
  * 授权端点：登录授权页，签发授权码或隐式令牌，支持 PKCE 与 OIDC ID Token。
  */
 public class Authorize implements HttpHandler {
-    private static final String NO_USERS = "尚未创建资源拥有者账号，请先在“接入管理 → 资源拥有者”中新增用户，"
+    private static final String NO_USERS = "尚未创建登录账号，请先在“登录账号”中新增用户，"
             + "再用该用户的用户名和密码登录";
 
     private static final String PAGE = "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">"
@@ -30,7 +30,7 @@ public class Authorize implements HttpHandler {
             + ".error{background:#fef0f0;color:#e74c3c;padding:10px 14px;border-radius:6px;font-size:13px;margin-bottom:16px}"
             + ".hint{background:#fff8e8;color:#7a5b18;padding:10px 12px;border-radius:6px;font-size:12px;margin-bottom:18px}</style></head>"
             + "<body><div class=\"card\"><h2>OAuth / OIDC 授权</h2><p class=\"sub\">请登录并确认授权</p>"
-            + "<p class=\"hint\">请使用“资源拥有者”账号登录；接入客户端的 client_id / client_secret 不能用于此处。</p>{{error}}"
+            + "<p class=\"hint\">请使用“登录账号”中的用户登录；接入客户端的 client_id / client_secret 不能用于此处。</p>{{error}}"
             + "<div class=\"info\"><p><span class=\"label\">客户端：</span><span class=\"value\">{{client_name}}</span></p>"
             + "<p><span class=\"label\">客户端 ID：</span><span class=\"value\">{{client_id}}</span></p>"
             + "<p><span class=\"label\">授权类型：</span><span class=\"value\">{{grant_type}}</span></p>"
@@ -45,8 +45,8 @@ public class Authorize implements HttpHandler {
             + "<input type=\"hidden\" name=\"nonce\" value=\"{{nonce}}\">"
             + "<input type=\"hidden\" name=\"code_challenge\" value=\"{{code_challenge}}\">"
             + "<input type=\"hidden\" name=\"code_challenge_method\" value=\"{{code_challenge_method}}\">"
-            + "<div class=\"form-group\"><label>资源拥有者用户名</label><input type=\"text\" name=\"userName\" placeholder=\"请输入资源拥有者用户名\" required autofocus></div>"
-            + "<div class=\"form-group\"><label>密码</label><input type=\"password\" name=\"password\" placeholder=\"请输入资源拥有者密码\" required></div>"
+            + "<div class=\"form-group\"><label>用户名</label><input type=\"text\" name=\"userName\" placeholder=\"请输入用户名\" required autofocus></div>"
+            + "<div class=\"form-group\"><label>密码</label><input type=\"password\" name=\"password\" placeholder=\"请输入密码\" required></div>"
             + "<div class=\"actions\"><button type=\"submit\" name=\"action\" value=\"approve\" class=\"approve\">授权</button>"
             + "<button type=\"submit\" name=\"action\" value=\"deny\" class=\"deny\">拒绝</button></div></form></div></body></html>";
 
@@ -129,7 +129,7 @@ public class Authorize implements HttpHandler {
         if (!store.verifyPassword(userName, request.getParameter("password"))) {
             throttle.recordFailure(key);
             renderPage(response, client, responseType, redirectUri, scope, state, nonce,
-                    challenge, challengeMethod, "用户名或密码错误；请使用资源拥有者账号，而不是接入客户端的 client_id / client_secret");
+                    challenge, challengeMethod, "用户名或密码错误；请使用登录账号，而不是接入客户端的 client_id / client_secret");
             return;
         }
         throttle.clear(key);

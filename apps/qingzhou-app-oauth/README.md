@@ -2,7 +2,7 @@
 
 轻舟平台的 OAuth 2.0 / OpenID Connect 1.0 授权服务器应用。支持授权码（含 PKCE）、密码、客户端凭证、
 刷新令牌、隐式模式，OIDC ID Token、OIDC Discovery、JWKS、用户信息、令牌内省、令牌撤销和 RFC 8414 元数据；
-同时提供接入客户端与资源拥有者管理界面。
+同时提供接入客户端与登录账号管理界面。
 
 - 应用 code：`qingzhou-app-oauth`
 - 端点前缀：`/oauth-server`
@@ -136,13 +136,13 @@ OIDC 隐式示例（需 `implicit_enabled=true` 且客户端登记 `implicit`）
 
 - **接入客户端**（`client`）：`client_id`、`client_secret`、`client_name`、多个 `redirect_uri`、
   `grant_types`、`scope`、`token_endpoint_auth_method`、`require_pkce`、令牌 TTL、`enabled`。
-- **资源拥有者**（`user`）：`userName`、`password`、`nickname`、`email`、`roleName`、`enabled`。
+- **登录账号**（`user`）：`userName`、`password`、`nickname`、`email`、`roleName`、`enabled`。
 
-**接入客户端与资源拥有者是两套账号，不能混用：**
+**接入客户端与登录账号是两套账号，不能混用：**
 
-- 授权页登录、密码模式使用“资源拥有者”的 `userName` / `password`；
+- 授权页登录、密码模式使用“登录账号”的 `userName` / `password`；
 - `client_id` / `client_secret` 只用于 OAuth 客户端认证，不是登录账号；
-- 默认 `seed_demo=false`，新建应用后必须在“资源拥有者”中先创建用户，否则授权页会提示尚未创建资源拥有者账号；
+- 默认 `seed_demo=false`，新建应用后必须在“登录账号”中先创建用户，否则授权页会提示尚未创建登录账号；
 - 新增用户时密码必填；编辑用户时密码留空表示保留原密码，填写新值即重置密码；
 - 演示模式创建的用户为 `admin/admin123` 与 `test/test123`。
 
@@ -189,7 +189,7 @@ mvn -pl apps/qingzhou-app-oauth -am clean package -DskipTests
 - 授权页表单是同源 POST；反向代理必须保留浏览器 `Host`，否则平台跨站写保护会返回 403。
 - 在 sandboxed iframe/WebView 等不透明来源中，浏览器会发送字面量 `Origin: null`；本应用仅对授权端点
   `/oauth-server/authorize` 显式允许该来源，其他端点仍返回 403。该例外不适用于携带 Cookie 会话的接口。
-- 授权页登录使用“资源拥有者”账号；`client_id`/`client_secret` 不是用户账号。
+- 授权页登录使用“登录账号”；`client_id`/`client_secret` 不是用户账号。
 - 注销端点默认允许 token-only 调用（不携带客户端凭据）；严格 RFC 7009 部署可设
   `app~qingzhou-app-oauth.revoke_allow_anonymous=false`，此时客户端必须使用 Basic 或
   `client_id`+`client_secret`。注销只销毁令牌，不签发令牌；token 建议放 POST body。

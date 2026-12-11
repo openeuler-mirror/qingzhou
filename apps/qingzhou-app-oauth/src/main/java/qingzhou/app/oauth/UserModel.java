@@ -9,7 +9,7 @@ import qingzhou.api.annotations.*;
 import qingzhou.logger.Logger;
 
 @Model(code = "user", order = 2,
-        name = {"资源拥有者", "en:User"},
+        name = {"登录账号", "en:User"},
         info = {"授权页和密码模式使用的资源拥有者账号，与接入客户端相互独立；也是 OIDC 用户信息来源",
                 "en:Resource owner accounts for consent-page/password login, independent of OAuth clients"},
         icon = "User")
