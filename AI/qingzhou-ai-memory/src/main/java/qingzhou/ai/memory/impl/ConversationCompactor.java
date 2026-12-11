@@ -26,7 +26,7 @@ final class ConversationCompactor {
     private static final String SUMMARY_PROMPT =
             "你是对话记忆压缩器。请把【已有摘要】与【新增对话】合并成一份简洁的对话摘要，保留后续继续对话所必需的信息，"
                     + "按以下小标题组织要点，无内容的标题可省略：\n"
-                    + "- 用户偏好与习惯\n- 关键事实与结论\n- 未完成的待办\n- 涉及的资源（应用/模块/实例/数据标识）\n"
+                    + "- 用户偏好与习惯\n- 关键事实与结论\n- 未完成的待办\n- 涉及的资源（应用/模型/实例/数据标识）\n"
                     + "只输出摘要正文，不要寒暄、不要复述原文、不要输出任何解释。";
 
     private final ConversationRepository repository;

@@ -66,7 +66,7 @@ public class DefaultAction {
     @ModelAction(
             code = Constants.ACTION_CODE_UPDATE, icon = "Check", order = 1,
             name = {"更新", "en:Update"}, update = true,
-            info = {"更新这个模块的配置信息。", "en:Update the configuration information for this module."})
+            info = {"更新这个模型的配置信息。", "en:Update the configuration information for this model."})
     public static void defaultUpdate(Update update, Request request) throws Exception {
         Map<String, String> saveData = toSaveData(request, modelField -> modelField.update);
 
@@ -87,7 +87,7 @@ public class DefaultAction {
     @ModelAction(
             code = Constants.ACTION_CODE_MONITOR, icon = "TrendCharts",
             name = {"监视", "en:Monitor"},
-            info = {"查看该模块的实时监视数据。", "en:View the real-time monitoring data of this model."})
+            info = {"查看该模型的实时监视数据。", "en:View the real-time monitoring data of this model."})
     public static void defaultMonitor(Monitor monitor, Request request) throws Exception {
         writeFilteredResponse(request, monitor.monitor(request.getId()), FieldType.monitor, field -> true);
     }
@@ -133,7 +133,7 @@ public class DefaultAction {
             code = Constants.ACTION_CODE_DELETE, icon = "Delete", order = 99,
             name = {"删除", "en:Delete"}, list = true, batch = true,
             confirm = {"确认删除该记录？此操作不可恢复。", "en:Confirm delete this record? This action cannot be undone."},
-            info = {"删除该模块。", "en:Delete this module."})
+            info = {"删除该模型。", "en:Delete this model."})
     public static void defaultDelete(Delete delete, Request request) throws Exception {
         String id = request.getId();
         String ids = request.getParameter(Constants.REQUEST_PARAMETER_IDS);

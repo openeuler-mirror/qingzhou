@@ -14,7 +14,7 @@ import qingzhou.registry.PermissionChecker;
 import qingzhou.registry.web.BuiltinAppHandler;
 
 /**
- * 应用/模块/操作的角色判定：REST、AI 工具与监控端点共用同一 fail-closed 闸门。
+ * 应用/模型/动作的角色判定：REST、AI 工具与监控端点共用同一 fail-closed 闸门。
  */
 @Component
 public class PermissionCheckerImpl implements PermissionChecker {
@@ -33,19 +33,19 @@ public class PermissionCheckerImpl implements PermissionChecker {
         for (Model model : targetApp.models) {
             if (!model.code.equals(targetModel)) continue;
 
-            // 检查模块级权限：未声明则继承应用级
+            // 检查模型级权限：未声明则继承应用级
             if (!PermissionChecker.matchesRoles(userRoles, firstDeclared(model.roles, targetApp.roles))) return false;
 
             for (ModelAction action : model.actions) {
                 if (!action.code.equals(targetAction)) continue;
 
-                // 检查操作级权限：未声明则逐级继承（action → model → app）
+                // 检查动作级权限：未声明则逐级继承（action → model → app）
                 return PermissionChecker.matchesRoles(userRoles, firstDeclared(action.roles, model.roles, targetApp.roles));
             }
             return false;
         }
 
-        // 系统内置请求不对应任何应用模块，走不到模型/动作级校验，因此这里在应用级角色通过后放行；
+        // 系统内置请求不对应任何应用模型，走不到模型/动作级校验，因此这里在应用级角色通过后放行；
         // 是否属于内置请求只看是否有处理器注册，不要放宽为任意模型/动作
         return BuiltinAppHandler.find(builtinHandlers, targetModel, targetAction) != null;
     }

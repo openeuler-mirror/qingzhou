@@ -10,7 +10,7 @@ import qingzhou.api.FieldType;
 import qingzhou.api.InputType;
 
 /**
- * 声明一个模块字段。同一份声明被复用于表单控件、列表列、搜索条件、后端校验与接口参数。
+ * 声明一个模型字段。同一份声明被复用于表单控件、列表列、搜索条件、后端校验与接口参数。
  * <p>
  * 只扫描 {@code public} 字段，且字段初值会作为表单默认值下发。校验只在 {@code add}/{@code update} 动作上执行，
  * 且只校验请求中出现的字段。本注解只描述结构，不具备源数据查询能力：
@@ -38,7 +38,7 @@ public @interface ModelField {
     String display() default "";
 
     /**
-     * 候选取值来自指定模块的全部 id，用于需要引用其他模块数据的字段。
+     * 候选取值来自指定模型的全部 id，用于需要引用其他模型数据的字段。
      */
     String ref_model() default "";
 

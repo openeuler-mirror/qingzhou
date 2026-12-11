@@ -15,7 +15,7 @@ public interface Request {
     Response getResponse();
 
     /**
-     * 请求路径中的模块标识，即 {@code @Model.code}。
+     * 请求路径中的模型标识，即 {@code @Model.code}。
      */
     String getModel();
 

@@ -25,8 +25,8 @@ import qingzhou.logger.Logger;
         property = {HttpHandler.HANDLE_PATH + "=/doc", HttpHandler.HANDLE_METHODS + "=GET"},
         service = HttpHandler.class)
 public class DocHandler implements HttpHandler {
-    // 「扩展接口」页签展示的文档；name 参数缺省时读取它
-    public static final String EXTENSION_DOC = "扩展接口.md";
+    // 「集成接口」页签展示的文档；name 参数缺省时读取它
+    public static final String INTEGRATION_DOC = "集成接口.md";
 
     @Reference
     private Json json;
@@ -49,7 +49,7 @@ public class DocHandler implements HttpHandler {
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
         String name = httpRequest.getParameter("name");
-        String content = read(name == null || name.isEmpty() ? EXTENSION_DOC : name);
+        String content = read(name == null || name.isEmpty() ? INTEGRATION_DOC : name);
         if (content == null) {
             httpResponse.status(404).finish();
             return;

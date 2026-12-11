@@ -63,7 +63,7 @@ public class AppContextImpl implements AppContext {
             appRegistration.unregister();
         }
 
-        if (isPlaceholder) return; // 占位实例未启动应用与模块，无需停止
+        if (isPlaceholder) return; // 占位实例未启动应用与模型，无需停止
 
         actionFilters.clear();
         modelInstances.values().forEach(ModelBase::stop);
