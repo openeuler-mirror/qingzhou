@@ -12,6 +12,7 @@ import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 
 @App(icon = "Key", roles = "admin",
+        labels = "OAuth,授权服务器",
         name = {"OAuth 授权服务", "en:OAuth Server"},
         info = {"提供 OAuth 2.0 / OpenID Connect 1.0 授权码、PKCE、ID Token、发现、JWKS、内省与撤销能力。",
                 "en:OAuth 2.0 / OpenID Connect 1.0 server with authorization code, PKCE, ID Token, discovery, JWKS, introspection and revocation."})
