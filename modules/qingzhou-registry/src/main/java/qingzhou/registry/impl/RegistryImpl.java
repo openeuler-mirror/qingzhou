@@ -19,8 +19,6 @@ import qingzhou.registry.web.Invoke;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class RegistryImpl implements Registry {
-    private static final String LOCAL_INSTANCE_ID = Constants.LOCAL_INSTANCE_ID;
-
     @Reference
     private ConfigurationAdmin configAdmin;
     @Reference
@@ -95,7 +93,7 @@ public class RegistryImpl implements Registry {
         if (instanceId == null) {
             return null;
         }
-        if (instanceId.equals(LOCAL_INSTANCE_ID)) {
+        if (instanceId.equals(Constants.LOCAL_INSTANCE_ID)) {
             return getLocalApp(appCode);
         } else {
             return getRemoteApp(instanceId, appCode);
@@ -114,7 +112,7 @@ public class RegistryImpl implements Registry {
                     }
                 }
             };
-            localInstanceInfo.setId(LOCAL_INSTANCE_ID);
+            localInstanceInfo.setId(Constants.LOCAL_INSTANCE_ID);
             localInstanceInfo.setPlatformVersion(qzVersion);
             localInstanceInfo.fillSystemInfo();
             localInstanceInfo.setHost("localhost");
