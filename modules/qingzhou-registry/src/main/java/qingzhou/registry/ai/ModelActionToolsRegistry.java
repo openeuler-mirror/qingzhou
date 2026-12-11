@@ -127,7 +127,7 @@ public class ModelActionToolsRegistry {
                         return null;
                     } else {
                         audit(c.getPrincipal(), actionCode, modelCode, (String) toolArgs.get(WebParameters.DATA_ID),
-                                "denied", c.getClientIp(), c.getTraceId(), "forbidden");
+                                "failure", c.getClientIp(), c.getTraceId(), "forbidden");
                         return "操作执行失败：当前身份缺少对应工具执行权限，请检查权限配置后重试。";
                     }
                 }

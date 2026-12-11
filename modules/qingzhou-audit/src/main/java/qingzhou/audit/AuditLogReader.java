@@ -188,6 +188,8 @@ final class AuditLogReader {
         } catch (DateTimeParseException e) {
             return null;
         }
+        // 结果只有 success/failure 两种；历史日志把权限拒绝记成 denied，读取时归一化为 failure（拒绝原因在 detail）
+        if ("denied".equals(fields.get("result"))) fields.put("result", "failure");
         return fields;
     }
 

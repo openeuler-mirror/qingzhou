@@ -130,6 +130,21 @@ public class AuditLogHandlerLogReaderTest {
     }
 
     @Test
+    public void query_normalizesLegacyDeniedToFailure() throws IOException {
+        // 历史日志把权限拒绝记成 denied，读取时归一化为 failure，按 failure 筛选也能命中
+        write("audit_2026-12-10_0.log",
+                line("2026-12-10 08:00:00.000", "alice", "execute", "denied", "forbidden"));
+
+        long from = millis(2026, 12, 10, 0, 0, 0);
+        long to = millis(2026, 12, 10, 23, 0, 0);
+        AuditLogReader.Result result = reader().query(from, to, null, null, "failure", null, 0, 20, deadline());
+
+        Assert.assertEquals(result.total, 1);
+        Assert.assertEquals(result.items.get(0).get("result"), "failure");
+        Assert.assertEquals(result.items.get(0).get("detail"), "forbidden");
+    }
+
+    @Test
     public void query_marksTruncatedAndHandlesOffsetBeyondRange() throws IOException {
         write("audit_2026-12-10_0.log", line("2026-12-10 09:00:00.000", "alice", "login", "success", ""));
         long from = millis(2026, 12, 10, 0, 0, 0);
