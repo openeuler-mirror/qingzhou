@@ -1,8 +1,7 @@
 package qingzhou.agent;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.osgi.service.component.annotations.Component;
@@ -12,14 +11,17 @@ import qingzhou.http.server.HttpRequest;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.registry.AgentDomainService;
+import qingzhou.registry.BuiltinShellCatalog;
 import qingzhou.registry.Constants;
-import qingzhou.registry.ShellCatalog;
 import qingzhou.registry.ShellCommand;
+import qingzhou.registry.ShellCommandValidator;
 import qingzhou.registry.ShellExecutor;
 import qingzhou.registry.ShellResult;
 
 /**
- * WebShell 端点：只应答白名单内的零参数只读命令，命令名→固定 argv 的裁决在执行点完成。
+ * WebShell 端点：只应答内建目录命令或中心授权的自定义只读命令。
+ * 内建命令用本地固定 argv；自定义命令的 argv / 超时由中心下发，执行前统一过
+ * {@link ShellCommandValidator} 危险校验（与中心同口径，双保险），裁决仍在执行点完成。
  * 信封加密、AAD 绑定与防重放由基座承担，与 invoke/metrics 同一攻击面。
  */
 @Component(property = {
@@ -68,25 +70,40 @@ public class Shell extends AbstractAgentHandler {
             throw new IllegalArgumentException("invalid shell payload: " + e.getClass().getSimpleName());
         }
 
-        Object op = request.get("op");
-        if ("catalog".equals(op)) {
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("os", ShellCatalog.osName());
-            result.put("commands", new ArrayList<>(ShellCatalog.forCurrentOs().keySet()));
-            return json.toJson(result);
+        if (!"execute".equals(request.get("op"))) {
+            throw new IllegalArgumentException("invalid op");
         }
-        if ("execute".equals(op)) {
-            Object command = request.get("command");
-            if (!(command instanceof String)) {
-                throw new IllegalArgumentException("missing command");
-            }
-            ShellCommand shellCommand = ShellCatalog.forCurrentOs().get(command);
-            if (shellCommand == null) { // 不回显输入：消息经基座入日志
-                throw new IllegalArgumentException("unknown command");
-            }
-            ShellResult result = shellExecutor.execute(shellCommand);
-            return json.toJson(result.toMap());
+
+        Object nameObj = request.get("command");
+        if (!(nameObj instanceof String)) {
+            throw new IllegalArgumentException("missing command");
         }
-        throw new IllegalArgumentException("invalid op");
+        String name = (String) nameObj;
+
+        ShellCommand shellCommand = BuiltinShellCatalog.forCurrentOs().get(name);
+        if (shellCommand == null) { // 内建外一律视为中心授权的自定义命令，argv/超时由中心下发
+            shellCommand = customCommand(request, name);
+        }
+        ShellCommandValidator.validate(shellCommand);
+        ShellResult result = shellExecutor.execute(shellCommand);
+        return json.toJson(result.toMap());
+    }
+
+    private ShellCommand customCommand(Map<?, ?> request, String name) {
+        Object argvObj = request.get("argv");
+        Object timeoutObj = request.get("timeoutMillis");
+        if (!(argvObj instanceof List) || !(timeoutObj instanceof Number)) {
+            throw new IllegalArgumentException("missing argv");
+        }
+        List<?> argvList = (List<?>) argvObj;
+        String[] argv = new String[argvList.size()];
+        for (int i = 0; i < argv.length; i++) {
+            if (!(argvList.get(i) instanceof String)) {
+                throw new IllegalArgumentException("invalid argv");
+            }
+            argv[i] = (String) argvList.get(i);
+        }
+        long timeout = ((Number) timeoutObj).longValue();
+        return ShellCommand.of(name, timeout, argv);
     }
 }

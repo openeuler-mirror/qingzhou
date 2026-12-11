@@ -6,12 +6,12 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * WebShell 命令白名单（单一真源）：agent 端点与中心本地执行共用此表，默认拒绝。
+ * WebShell 内建命令目录（fail-closed 基线）：agent 端点与中心共用。
  * 只收录零参数只读命令或固化只读 flag 的形态；敏感命令（env/printenv/history）、
  * shell 解释器（sh/bash/cmd/powershell）与交互命令（top/vi，Windows 的 date/time/wmic）一律不入表。
- * 增删命令只改这里，中心与前端不持有副本。
+ * 自定义命令由中心 ShellCatalogStore 从配置文件加载，与本内建目录合并后使用；内建条目不可被自定义覆盖。
  */
-public final class ShellCatalog {
+public final class BuiltinShellCatalog {
     // 只读诊断命令都应秒级返回；慢命令（systeminfo）在条目上单独放宽
     private static final long DEFAULT_TIMEOUT_MILLIS = 10_000;
     private static final long SLOW_TIMEOUT_MILLIS = 30_000;
@@ -43,21 +43,30 @@ public final class ShellCatalog {
             new ShellCommand("ipconfig", DEFAULT_TIMEOUT_MILLIS, "ipconfig"),
             new ShellCommand("tasklist", DEFAULT_TIMEOUT_MILLIS, "tasklist"),
             new ShellCommand("netstat", DEFAULT_TIMEOUT_MILLIS, "netstat", "-an"),
-            new ShellCommand("systeminfo", SLOW_TIMEOUT_MILLIS, "systeminfo"));
+            new ShellCommand("systeminfo", SLOW_TIMEOUT_MILLIS, "systeminfo"),
+            new ShellCommand("jps", DEFAULT_TIMEOUT_MILLIS, "jps"));
 
-    private ShellCatalog() {
+    private BuiltinShellCatalog() {
     }
 
     public static String osName() {
-        return isWindows() ? "windows" : "linux";
+        return isWindowsOs(System.getProperty("os.name", "")) ? "windows" : "linux";
     }
 
     public static Map<String, ShellCommand> forCurrentOs() {
-        return isWindows() ? WINDOWS : LINUX;
+        return forOs(System.getProperty("os.name", ""));
     }
 
-    private static boolean isWindows() {
-        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+    /**
+     * 按实例上报的 os 字符串（os.name + os.version + os.arch）取目录：含 win 视为 Windows，否则 Linux。
+     * 同时兼容本机 osName() 的归一化值 "windows"/"linux"。
+     */
+    public static Map<String, ShellCommand> forOs(String os) {
+        return isWindowsOs(os) ? WINDOWS : LINUX;
+    }
+
+    public static boolean isWindowsOs(String os) {
+        return os != null && os.toLowerCase(Locale.ROOT).contains("win");
     }
 
     private static Map<String, ShellCommand> catalog(ShellCommand... commands) {

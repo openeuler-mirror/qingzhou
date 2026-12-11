@@ -75,6 +75,7 @@ qingzhou-registry.health_check_interval_seconds=注册中心检测远端实例�
 qingzhou-registry.expire_timeout_seconds=远端实例失联判定阈值，单位秒，默认 12，应明显大于 agent 的心跳周期
 qingzhou-registry.trust_advertised_host=是否采信 agent 自报的对外地址，默认 false；仅反代/NAT 部署开启，开启后持域密钥者可把注册中心流量导向任意内网 host:port（SSRF），谨慎启用
 qingzhou-registry.shell_roles=允许使用实例中心 WebShell（只读命令终端）的角色，逗号分隔；默认空表示功能关闭（全员 403），* 表示任意已认证用户；建议仅对 admin 开放
+# 实例中心 WebShell 自定义只读命令：在 instances/<实例>/conf/shell-commands.conf 每行一条「命令 参数...」，'#' 注释；保存后重新打开终端即生效，危险命令执行前会被统一拒绝
 
 # agent
 qingzhou-agent.url=注册中心访问地址列表，逗号分隔；每轮心跳向所有中心各发一次注册/续期，任一中心失败只告警并继续其余中心；尾部拼上 /registry/register 作为注册接口，启用 agent 时必填；中心配置非 / 的 context_path 时须自带该前缀（如 https://中心:7900/qingzhou）

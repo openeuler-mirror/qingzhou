@@ -18,4 +18,9 @@ public final class ShellCommand {
         this.timeoutMillis = timeoutMillis;
         this.argv = Collections.unmodifiableList(Arrays.asList(argv));
     }
+
+    // 自定义命令的统一构造入口：argv 为完整形态（首元素必须是 name），安全裁决在 ShellCommandValidator
+    public static ShellCommand of(String name, long timeoutMillis, String... argv) {
+        return new ShellCommand(name, timeoutMillis, argv);
+    }
 }

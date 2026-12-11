@@ -14,6 +14,7 @@ import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Reference;
+import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.http.server.HttpRequest;
 import qingzhou.http.server.HttpResponse;
@@ -24,23 +25,28 @@ import qingzhou.logger.audit.AuditLogger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
 import qingzhou.registry.AgentShellService;
+import qingzhou.registry.BuiltinShellCatalog;
 import qingzhou.registry.Constants;
 import qingzhou.registry.PermissionChecker;
-import qingzhou.registry.ShellCatalog;
+import qingzhou.registry.Registry;
 import qingzhou.registry.ShellCommand;
+import qingzhou.registry.ShellCommandValidator;
 import qingzhou.registry.ShellExecutor;
 import qingzhou.registry.ShellResult;
+import qingzhou.registry.impl.ShellCatalogStore;
 
 /**
  * 实例中心 WebShell 入口：shell_roles 角色闸门（未配置即全关）+ 命令名格式校验 + 逐次审计。
+ * 命令目录 = 内建基线 + 中心配置文件自定义命令（见 {@link ShellCatalogStore}），
+ * 执行前经 {@link ShellCommandValidator} 统一危险校验（中心与 agent 两侧一致，双保险）。
  * 本实例（-）在中心进程内直接执行，远端实例经 AgentShellService 加密通道委派 agent；
- * 白名单裁决最终在执行点完成，本层校验只挡脏输入，不是安全边界。
+ * 本层校验只挡脏输入与明显危险命令，最终裁决仍在执行点完成。
  */
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=/shell", HttpHandler.HANDLE_METHODS + "=POST",
                 MetricProvider.PROVIDER_ID + "=registry"},
         service = {HttpHandler.class, MetricProvider.class})
-public class Shell implements HttpHandler, MetricProvider {
+public class ShellHandler implements HttpHandler, MetricProvider {
     private static final String PATH_PREFIX = "/registry/shell/"; // HANDLE_PATH=/shell 加上 qingzhou-registry 的 bundle 前缀
     // 请求体只承载 op 与命令名：超限直接拒绝，不让畸形报文进入解析
     private static final int MAX_BODY_BYTES = 4096;
@@ -56,6 +62,10 @@ public class Shell implements HttpHandler, MetricProvider {
     private AgentShellService agentShellService;
     @Reference
     private ShellExecutor shellExecutor;
+    @Reference
+    private Registry registry;
+    @Reference
+    private ShellCatalogStore shellCatalogStore;
 
     // 默认空 = 功能关闭（fail-closed）：与 PermissionChecker 的「未声明即拒绝」同一口径
     private String shellRoles;
@@ -108,16 +118,11 @@ public class Shell implements HttpHandler, MetricProvider {
 
     private void handleCatalog(String instanceId, HttpResponse httpResponse) {
         try {
-            String resultJson;
-            if (Constants.LOCAL_INSTANCE_ID.equals(instanceId)) {
-                Map<String, Object> result = new LinkedHashMap<>();
-                result.put("os", ShellCatalog.osName());
-                result.put("commands", new ArrayList<>(ShellCatalog.forCurrentOs().keySet()));
-                resultJson = json.toJson(result);
-            } else {
-                resultJson = agentShellService.call(instanceId, "{\"op\":\"catalog\"}");
-            }
-            httpResponse.contentTypeJsonUtf8().send(resultJson);
+            String os = osOf(instanceId);
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("os", os);
+            result.put("commands", new ArrayList<>(shellCatalogStore.merged(os).keySet()));
+            httpResponse.contentTypeJsonUtf8().send(json.toJson(result));
         } catch (IllegalArgumentException e) {
             httpResponse.status(400).finish();
         } catch (Exception e) {
@@ -136,30 +141,35 @@ public class Shell implements HttpHandler, MetricProvider {
         }
 
         try {
+            String os = osOf(instanceId);
+            ShellCommand shellCommand = shellCatalogStore.merged(os).get(command);
+            if (shellCommand == null) {
+                throw new IllegalArgumentException("unknown command");
+            }
+            ShellCommandValidator.validate(shellCommand);
+
             String resultJson;
             int exitCode;
             if (Constants.LOCAL_INSTANCE_ID.equals(instanceId)) {
-                ShellCommand shellCommand = ShellCatalog.forCurrentOs().get(command);
-                if (shellCommand == null) {
-                    rejected.incrementAndGet();
-                    audit(httpRequest, instanceId, command, "denied", "unknown command");
-                    httpResponse.status(400).finish();
-                    return;
-                }
                 ShellResult result = shellExecutor.execute(shellCommand);
                 resultJson = json.toJson(result.toMap());
                 exitCode = result.exitCode;
             } else {
-                Map<String, String> payload = new LinkedHashMap<>();
+                Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("op", "execute");
-                payload.put("command", command);
+                payload.put("command", shellCommand.name);
+                payload.put("argv", shellCommand.argv);
+                payload.put("timeoutMillis", shellCommand.timeoutMillis);
                 resultJson = agentShellService.call(instanceId, json.toJson(payload));
                 exitCode = exitCodeOf(resultJson);
             }
             ok.incrementAndGet();
             audit(httpRequest, instanceId, command, "success", "exitCode=" + exitCode);
             httpResponse.contentTypeJsonUtf8().send(resultJson);
-        } catch (IllegalArgumentException e) { // 未知/离线实例：调用方问题
+        } catch (IllegalArgumentException e) { // 未知/离线实例，或未知/危险命令
+            rejected.incrementAndGet();
+            audit(httpRequest, instanceId, command, "denied",
+                    e.getMessage() == null ? "rejected" : e.getMessage());
             httpResponse.status(400).finish();
         } catch (Exception e) {
             errors.incrementAndGet();
@@ -167,6 +177,21 @@ public class Shell implements HttpHandler, MetricProvider {
             audit(httpRequest, instanceId, command, "failure", "error=" + e.getClass().getSimpleName());
             httpResponse.status(502).send("shell request failed").finish();
         }
+    }
+
+    // 归一化为 windows/linux：本机用 osName()，远端用实例上报的完整 os 字符串（含 os.name）
+    private String osOf(String instanceId) {
+        String os;
+        if (Constants.LOCAL_INSTANCE_ID.equals(instanceId)) {
+            os = BuiltinShellCatalog.osName();
+        } else {
+            InstanceInfo info = registry.getRemoteInstance(instanceId);
+            if (info == null) {
+                throw new IllegalArgumentException("unknown instance");
+            }
+            os = info.getOs();
+        }
+        return BuiltinShellCatalog.isWindowsOs(os) ? "windows" : "linux";
     }
 
     private int exitCodeOf(String resultJson) {

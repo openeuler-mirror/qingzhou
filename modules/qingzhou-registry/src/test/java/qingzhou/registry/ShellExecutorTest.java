@@ -27,7 +27,7 @@ public class ShellExecutorTest {
 
     @Test
     public void catalogRejectsSensitiveAndWriteCommandsByDefault() {
-        Map<String, ShellCommand> catalog = ShellCatalog.forCurrentOs();
+        Map<String, ShellCommand> catalog = BuiltinShellCatalog.forCurrentOs();
         Assert.assertFalse(catalog.isEmpty());
         for (String forbidden : new String[]{"env", "printenv", "set", "history",
                 "sh", "bash", "cmd", "powershell", "rm", "kill", "reboot", "sudo", "top", "vi"}) {
@@ -38,7 +38,7 @@ public class ShellExecutorTest {
     @Test
     public void everyEntryArgvStartsWithItsName() {
         // 固定 argv 不变式：命令名即 argv 首元素，用户输入没有进入命令线的通道
-        for (ShellCommand command : ShellCatalog.forCurrentOs().values()) {
+        for (ShellCommand command : BuiltinShellCatalog.forCurrentOs().values()) {
             Assert.assertEquals(command.argv.get(0), command.name);
             Assert.assertTrue(command.timeoutMillis > 0);
         }
@@ -46,7 +46,7 @@ public class ShellExecutorTest {
 
     @Test
     public void executeHostnameReturnsOutput() throws Exception {
-        ShellCommand hostname = ShellCatalog.forCurrentOs().get("hostname");
+        ShellCommand hostname = BuiltinShellCatalog.forCurrentOs().get("hostname");
         Assert.assertNotNull(hostname);
         ShellResult result = executor.execute(hostname);
         Assert.assertEquals(result.exitCode, 0);
@@ -57,7 +57,7 @@ public class ShellExecutorTest {
 
     @Test
     public void executeWhoamiReturnsIdentity() throws Exception {
-        ShellCommand whoami = ShellCatalog.forCurrentOs().get("whoami");
+        ShellCommand whoami = BuiltinShellCatalog.forCurrentOs().get("whoami");
         Assert.assertNotNull(whoami);
         ShellResult result = executor.execute(whoami);
         Assert.assertEquals(result.exitCode, 0);
