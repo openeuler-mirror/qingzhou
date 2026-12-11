@@ -1,5 +1,7 @@
 package qingzhou.dto.meta;
 
+import java.io.BufferedReader;
+import java.io.FileReader;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,25 +35,54 @@ public class InstanceInfo {
     private final List<AppMeta> appMetas = new ArrayList<>();
 
     /**
-     * 读取本进程所在机器的系统信息：操作系统、CPU 核数、物理内存总量（读不到时退回 JVM 可用的最大内存）
+     * 读取本进程所在机器的系统信息：操作系统、CPU 核数、物理内存总量。
+     * 物理内存优先经 HotSpot 扩展接口读取，非 HotSpot 的 Linux 环境退读 /proc/meminfo，均拿不到时为 0。
      */
     public void fillSystemInfo() {
         os = System.getProperty("os.name") + " " + System.getProperty("os.version") + " " + System.getProperty("os.arch");
         cpuCores = Runtime.getRuntime().availableProcessors();
-        totalMemoryBytes = Runtime.getRuntime().maxMemory();
+        totalMemoryBytes = readPhysicalMemoryBytes();
+    }
+
+    private long readPhysicalMemoryBytes() {
         // 物理内存总量不在 Java 标准接口里，只能经 HotSpot 扩展接口读取；
-        // 方法名随 JDK 变更（JDK 14 起为 getTotalMemorySize，旧名为 getTotalPhysicalMemorySize），按运行时择优
-        for (String methodName : new String[]{"getTotalMemorySize", "getTotalPhysicalMemorySize"}) {
-            try {
-                Object size = Class.forName("com.sun.management.OperatingSystemMXBean")
-                        .getMethod(methodName).invoke(ManagementFactory.getOperatingSystemMXBean());
-                totalMemoryBytes = ((Number) size).longValue();
-                return;
-            } catch (Exception e) {
-                // 当前虚拟机不含该接口或该名称：尝试下一个
+        // 必须用类字面量引用（而非 Class.forName），OSGi 打包时才能自动 Import com.sun.management 包，
+        // 否则 bundle 运行时 loadClass 不到该包，方法在 Windows/OSGi 下会全部落空而显示"未知"
+        try {
+            java.lang.management.OperatingSystemMXBean osBean = ManagementFactory.getOperatingSystemMXBean();
+            if (osBean instanceof com.sun.management.OperatingSystemMXBean) {
+                com.sun.management.OperatingSystemMXBean sunBean =
+                        (com.sun.management.OperatingSystemMXBean) osBean;
+                // 方法名随 JDK 变更（JDK 14 起为 getTotalMemorySize，旧名为 getTotalPhysicalMemorySize），按运行时择优
+                for (String methodName : new String[]{"getTotalMemorySize", "getTotalPhysicalMemorySize"}) {
+                    try {
+                        Object size = com.sun.management.OperatingSystemMXBean.class
+                                .getMethod(methodName).invoke(sunBean);
+                        return ((Number) size).longValue();
+                    } catch (NoSuchMethodException e) {
+                        // 当前 JDK 无此方法名：尝试下一个
+                    }
+                }
             }
+        } catch (Throwable t) {
+            // 非 HotSpot 或扩展接口不可用：继续走平台兜底
         }
-        // 非 HotSpot 虚拟机：保留 JVM 可用的最大内存
+        // 平台兜底：Linux 下退读 /proc/meminfo 的 MemTotal
+        try (BufferedReader reader = new BufferedReader(new FileReader("/proc/meminfo"))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("MemTotal:")) {
+                    String[] parts = line.trim().split("\\s+");
+                    if (parts.length >= 2) {
+                        return Long.parseLong(parts[1]) * 1024L; // /proc/meminfo 单位为 kB，转成字节
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // 非 Linux 或读取失败
+        }
+        // 均拿不到：返回 0，由前端按未知处理
+        return 0;
     }
 
     public String getId() {
