@@ -3,9 +3,11 @@ package qingzhou.monitor;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import qingzhou.common.HansHant;
+
 /**
  * 指标展示文案的集中维护：第一层按 provider id 分组，第二层以指标 name 为键，与 Metric#name 一一对应；
- * 每个指标的显示名称与描述由 MetricText 承载，简体为默认，en 覆盖缺省时回退简体；
+ * 每个指标的显示名称与描述由 MetricText 承载，简体为默认，en 覆盖缺省时回退简体，zh_Hant 由简体逐字转换；
  * 动态指标（monitor_value、remote_*、tool_*）不在此表，由前端按 field_name/field/名称回退。
  */
 final class MetricTextRegistry {
@@ -16,21 +18,28 @@ final class MetricTextRegistry {
     }
 
     /**
-     * 取显示名称；未维护或未提供对应语言时返回空串/回退简体。
+     * 取显示名称；未维护时返回空串，未提供对应语言时回退简体。
      */
     static String findTitle(String providerId, String name, String lang) {
         MetricText text = findMetricText(providerId, name);
         if (text == null) return "";
-        return "en".equals(lang) ? text.enTitle : text.title;
+        return select(text.title, text.enTitle, lang);
     }
 
     /**
-     * 取描述；未维护或未提供对应语言时返回空串/回退简体。
+     * 取描述；未维护时返回空串，未提供对应语言时回退简体。
      */
     static String findHelp(String providerId, String name, String lang) {
         MetricText text = findMetricText(providerId, name);
         if (text == null) return "";
-        return "en".equals(lang) ? text.enHelp : text.help;
+        return select(text.help, text.enHelp, lang);
+    }
+
+    // 语言选择只在此处判定：en 缺文案时回退简体，zh_Hant 由简体逐字转换
+    private static String select(String hans, String en, String lang) {
+        if ("en".equals(lang)) return en.isEmpty() ? hans : en;
+        if ("zh_Hant".equals(lang)) return HansHant.toHant(hans);
+        return hans;
     }
 
     private static MetricText findMetricText(String providerId, String name) {
@@ -39,13 +48,13 @@ final class MetricTextRegistry {
     }
 
     /**
-     * 全部 provider 的显示名称，供历史接口一次下发；未提供英文时回退简体。
+     * 全部 provider 的显示名称，供历史接口一次下发。
      */
     static Map<String, String> providerTitles(String lang) {
         Map<String, String> titles = new LinkedHashMap<>();
         for (Map.Entry<String, ProviderText> entry : TEXTS.entrySet()) {
             ProviderText provider = entry.getValue();
-            titles.put(entry.getKey(), "en".equals(lang) && !provider.enTitle.isEmpty() ? provider.enTitle : provider.title);
+            titles.put(entry.getKey(), select(provider.title, provider.enTitle, lang));
         }
         return titles;
     }
