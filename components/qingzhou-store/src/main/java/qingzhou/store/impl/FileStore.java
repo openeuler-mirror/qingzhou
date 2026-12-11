@@ -78,11 +78,6 @@ public class FileStore implements Store {
     }
 
     @Override
-    public boolean contains(String key) {
-        return Files.exists(path(key));
-    }
-
-    @Override
     public Set<String> keys() {
         try (Stream<Path> files = Files.list(dir)) {
             // 跳过 put 的写中临时文件（崩溃时可能残留），不属于存储的 key

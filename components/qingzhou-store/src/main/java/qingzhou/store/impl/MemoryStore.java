@@ -27,11 +27,6 @@ public class MemoryStore implements Store {
     }
 
     @Override
-    public boolean contains(String key) {
-        return data.containsKey(key);
-    }
-
-    @Override
     public Set<String> keys() {
         return new HashSet<>(data.keySet());
     }

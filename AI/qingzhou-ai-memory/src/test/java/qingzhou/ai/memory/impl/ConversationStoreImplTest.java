@@ -125,11 +125,6 @@ public class ConversationStoreImplTest {
         }
 
         @Override
-        public boolean contains(String key) {
-            return false;
-        }
-
-        @Override
         public Set<String> keys() {
             return Collections.emptySet();
         }

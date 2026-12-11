@@ -29,12 +29,6 @@ final class RedisStore extends RedisSupport implements Store {
         exec("DEL", prefix + key);
     }
 
-    @Override
-    public boolean contains(String key) {
-        Object result = exec("EXISTS", prefix + key);
-        return result instanceof Long && (Long) result > 0;
-    }
-
     @SuppressWarnings("unchecked")
     @Override
     public Set<String> keys() {
