@@ -7,6 +7,7 @@ import java.util.Map;
 import org.osgi.service.component.annotations.*;
 import qingzhou.common.Configs;
 import qingzhou.common.ContextPath;
+import qingzhou.common.Logs;
 import qingzhou.crypto.EpochKeyRotatingCipher;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
@@ -29,6 +30,8 @@ public class Register implements HttpHandler {
     private static final int MAX_TOKEN_CHARS = 128;
     // 注册表容量兜底：持有域密钥即可注册任意多伪实例，而单实例元数据最大 1MB
     private static final int MAX_REMOTE_INSTANCES = 1000;
+    // 入日志字段上限：自报的实例 id/域名/应用编码已受报文长度约束，再截断一道防单条日志被撑大
+    private static final int MAX_LOGGED_FIELD_CHARS = 64;
 
     @Reference
     private Logger logger;
@@ -72,7 +75,8 @@ public class Register implements HttpHandler {
         // 无 instanceId 时为新实例，有则为续期。该值同时用作注册表键与 AAD 上下文，须在边界层校验
         String renewInstanceId = httpRequest.getParameter(Constants.REMOTE_PARAMETER_INSTANCE_ID);
         if (renewInstanceId != null && isInvalidToken(renewInstanceId)) {
-            throw new RegistrationException(400, "illegal_instance_id", "illegal instance id: " + forLog(renewInstanceId));
+            throw new RegistrationException(400, "illegal_instance_id",
+                    "illegal instance id: " + Logs.sanitize(renewInstanceId, MAX_LOGGED_FIELD_CHARS));
         }
         InstanceInfo exists = renewInstanceId == null ? null : registry.getRemoteInstance(renewInstanceId);
 
@@ -112,7 +116,8 @@ public class Register implements HttpHandler {
     private String requireDomain(HttpRequest httpRequest) {
         String domainId = httpRequest.getParameter(Constants.REMOTE_PARAMETER_DOMAIN_ID);
         if (domainId == null || !agentDomainService.getAllAgentDomains().contains(domainId)) {
-            throw new RegistrationException(400, "illegal_domain", "illegal agent-domain: " + forLog(domainId));
+            throw new RegistrationException(400, "illegal_domain",
+                    "illegal agent-domain: " + Logs.sanitize(domainId, MAX_LOGGED_FIELD_CHARS));
         }
         return domainId;
     }
@@ -175,7 +180,8 @@ public class Register implements HttpHandler {
                 && host.equals(existingById.getHost())
                 && instanceInfo.getPort() == existingById.getPort();
         if (existingById != null && !sameInstance) {
-            throw new RegistrationException(400, "id_conflict", "instance id conflict: " + forLog(instanceId));
+            throw new RegistrationException(400, "id_conflict",
+                    "instance id conflict: " + Logs.sanitize(instanceId, MAX_LOGGED_FIELD_CHARS));
         }
         if (existingById == null && registry.getAllRemoteInstances().size() >= MAX_REMOTE_INSTANCES) {
             throw new RegistrationException(503, "quota_exceeded", "remote instance quota exceeded: " + MAX_REMOTE_INSTANCES);
@@ -196,7 +202,8 @@ public class Register implements HttpHandler {
         instanceInfo.setHost(host);
         registry.addRemoteInstance(instanceInfo);
         for (AppMeta appMeta : instanceInfo.getAppMetas()) {
-            logger.info(String.format("registration, instance: %s, app: %s", instanceInfo.getId(), forLog(appMeta.getApp().code)));
+            logger.info(String.format("registration, instance: %s, app: %s", instanceInfo.getId(),
+                    Logs.sanitize(appMeta.getApp().code, MAX_LOGGED_FIELD_CHARS)));
         }
     }
 
@@ -206,7 +213,7 @@ public class Register implements HttpHandler {
         String iconBase64 = appMeta.getApp().iconBase64;
         if (iconBase64 == null || iconBase64.isEmpty()) return;
 
-        String appCode = forLog(appMeta.getApp().code);
+        String appCode = Logs.sanitize(appMeta.getApp().code, MAX_LOGGED_FIELD_CHARS);
         byte[] icon;
         try {
             icon = Base64.getDecoder().decode(iconBase64);
@@ -229,7 +236,7 @@ public class Register implements HttpHandler {
         String host = advertisedHost.trim();
         if (isSafeHost(host)) return host;
 
-        logger.warn("illegal advertised host ignored: " + forLog(advertisedHost));
+        logger.warn("illegal advertised host ignored: " + Logs.sanitize(advertisedHost, MAX_LOGGED_FIELD_CHARS));
         return remoteHost;
     }
 
@@ -254,13 +261,6 @@ public class Register implements HttpHandler {
             if (!safe) return true;
         }
         return false;
-    }
-
-    // 参数来自不可信请求：截断并剔除控制字符，避免日志注入
-    private static String forLog(String value) {
-        if (value == null) return "null";
-        String text = value.length() > 64 ? value.substring(0, 64) : value;
-        return text.replaceAll("\\p{Cntrl}", "?");
     }
 
     // 注册请求被拒绝是正常结果分支：携带 HTTP 状态、指标 reason 与日志文本，由 handle 统一收口
