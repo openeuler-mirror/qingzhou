@@ -19,7 +19,7 @@ import qingzhou.registry.web.Invoke;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class RegistryImpl implements Registry {
-    private static final String LOCAL_INSTANCE_ID = "-";
+    private static final String LOCAL_INSTANCE_ID = Constants.LOCAL_INSTANCE_ID;
 
     @Reference
     private ConfigurationAdmin configAdmin;

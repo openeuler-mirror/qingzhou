@@ -8,6 +8,7 @@ import org.osgi.service.component.annotations.Reference;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.json.Json;
+import qingzhou.registry.Constants;
 import qingzhou.registry.Registry;
 
 @Component(property = HttpHandler.HANDLE_PATH + "=/instance",
@@ -54,9 +55,9 @@ public class Instance extends AbstractMetaHandler {
         return result;
     };
 
-    // 本实例的编号固定为 "-"（见 RegistryImpl.LOCAL_INSTANCE_ID），它不上报心跳，视为始终在线
+    // 本实例的编号固定为 "-"（见 Constants.LOCAL_INSTANCE_ID），它不上报心跳，视为始终在线
     private Map<String, String> instanceDetail(InstanceInfo info, boolean online) {
-        boolean local = "-".equals(info.getId());
+        boolean local = Constants.LOCAL_INSTANCE_ID.equals(info.getId());
         Map<String, String> item = new HashMap<>();
         item.put(WebParameters.INSTANCE_ID, info.getId());
         item.put("host", info.getHost());
