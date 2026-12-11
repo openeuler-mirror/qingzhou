@@ -9,6 +9,7 @@ import qingzhou.api.Request;
  * 由应用过滤器在请求线程上绑定，供默认动作写回成功/失败消息。
  */
 final class FormSupport {
+    private static final String SAVE_FAILED_PREFIX = "保存失败：";
     private static final ThreadLocal<Request> CURRENT_REQUEST = new ThreadLocal<>();
 
     private FormSupport() {
@@ -29,7 +30,10 @@ final class FormSupport {
             operation.run();
             request.getResponse().success(true).message("保存成功");
         } catch (IllegalArgumentException e) {
-            request.getResponse().error(e.getMessage() == null ? e.toString() : e.getMessage());
+            // error() 未显式设置状态码时默认 400，而控制台表单只展示 2xx 响应的 msg（400 仅识别字段级错误格式），
+            // 原因会被页面丢弃；此处显式回到 200，让失败原因随 msg 展示
+            String reason = e.getMessage() == null ? e.toString() : e.getMessage();
+            request.getResponse().status(200).error(SAVE_FAILED_PREFIX + reason);
         }
     }
 
