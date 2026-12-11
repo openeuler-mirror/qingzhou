@@ -14,8 +14,12 @@ import java.util.zip.GZIPInputStream;
  * 审计日志查询：按时间范围只打开对应日期的日志文件，逐行解析、筛选，按时间从新到旧分页。
  * 日志由日志组件按天滚动写入（文件名形如 audit_2026-12-08_0.log，轮转后压缩为 .gz），这里只读不改。
  *
- * <p>审计日志只记录登录和修改操作，数据量小，所以把符合条件的记录全部读出后再分页，总条数是准确的；
+ * <p>审计日志只记录登录和修改操作，数据量小，所以整段扫一遍以保证总条数是准确的；
+ * 内存里只保留当前页及其之前的 offset 条（上限仍是 {@link #MAX_MATCHES}），不把全部命中驻留，也不再整份读入文件。
  * 收集到 {@link #MAX_MATCHES} 条或用时超过截止时间时停止，并标记为不完整。</p>
+ *
+ * <p>驻留量随 <code>offset+limit</code> 增长，深页（翻到几百页之后）仍可能接近上限，与改动前同为该量级；
+ * 若要深页也恒定，可加一次预扫描先取总条数、再重扫只取本页，代价是深页查询 CPU 翻倍。</p>
  *
  * <p>行格式与 {@code qingzhou.logger.audit.AuditEvent#toLogLine} 的序列化是一份契约：
  * 本类解析时须与其保持字段名、转义规则一致，改动任一侧都需同步核对。</p>
@@ -55,37 +59,49 @@ final class AuditLogReader {
                  long offset, int limit,
                  long deadlineMillis) throws IOException {
         String kw = keyword == null ? null : keyword.toLowerCase(Locale.ROOT);
-        List<Map<String, Object>> matched = new ArrayList<>();
+        // 只留要返回的那一段：页首之前的命中仅计数，不驻留；深页最坏仍受 MAX_MATCHES 约束
+        int windowSize = (int) Math.min(offset + limit, MAX_MATCHES);
+        ArrayDeque<Map<String, Object>> window = new ArrayDeque<>(Math.min(windowSize, 1024));
+        int total = 0;
         boolean truncated = false;
+
         for (File file : listFiles(from, to)) {
-            List<String> lines = readLines(file);
-            // 日志按时间先后追加，从最后一行往前读，得到的即从新到旧
-            for (int i = lines.size() - 1; i >= 0; i--) {
-                if (System.currentTimeMillis() > deadlineMillis || matched.size() >= MAX_MATCHES) {
-                    truncated = true;
-                    break;
+            // 日志按时间先后追加，顺序读到尾即"从旧到新"，最后整体反转得到展示所需的新在前
+            try (BufferedReader reader = open(file)) {
+                for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                    if (System.currentTimeMillis() > deadlineMillis || total >= MAX_MATCHES) {
+                        truncated = true;
+                        break;
+                    }
+                    // 关键字先于解析：判定集合不变，省掉不匹配行的建表开销
+                    if (kw != null && !line.toLowerCase(Locale.ROOT).contains(kw)) continue;
+
+                    Map<String, Object> entry = parseLine(line);
+                    if (entry == null) continue;
+
+                    long time = (Long) entry.get("time");
+                    if (time < from || time > to) continue;
+
+                    if (!matches(entry.get("actor"), actor)
+                            || !matches(entry.get("action"), action)
+                            || !matches(entry.get("result"), result)) continue;
+
+                    total++;
+                    if (windowSize > 0) {
+                        if (window.size() == windowSize) window.removeFirst(); // 队首已不可能落进本页
+                        window.addLast(entry);
+                    }
                 }
-
-                String line = lines.get(i);
-                Map<String, Object> entry = parseLine(line);
-                if (entry == null) continue;
-
-                long time = (Long) entry.get("time");
-                if (time < from || time > to) continue;
-
-                if (kw != null && !line.toLowerCase(Locale.ROOT).contains(kw)) continue;
-
-                if (!matches(entry.get("actor"), actor)
-                        || !matches(entry.get("action"), action)
-                        || !matches(entry.get("result"), result)) continue;
-                matched.add(entry);
             }
             if (truncated) break;
         }
 
         // 总条数与当前页无关；offset 超出范围时当前页为空
-        int end = (int) Math.min(offset + limit, matched.size());
-        return new Result(new ArrayList<>(matched.subList((int) Math.min(offset, end), end)), matched.size(), truncated);
+        List<Map<String, Object>> newestFirst = new ArrayList<>(window);
+        Collections.reverse(newestFirst);
+        int end = (int) Math.min(offset + limit, newestFirst.size());
+        int begin = (int) Math.min(offset, end);
+        return new Result(new ArrayList<>(newestFirst.subList(begin, end)), total, truncated);
     }
 
     private static boolean matches(Object actual, String expected) {
@@ -93,7 +109,7 @@ final class AuditLogReader {
     }
 
     /**
-     * 时间范围涉及的日志文件，从新到旧排列。
+     * 时间范围涉及的日志文件，从旧到新排列（顺序扫描，窗口只留最新的一页）。
      * 文件名里的日期是这个文件开始写入的日期，文件内容可能延续到次日，所以范围要往前多包含一天。
      * 正在写入的文件和它的固定名称链接（如 audit.log）内容相同，固定名称的链接不含日期，不会被读到。
      */
@@ -121,19 +137,15 @@ final class AuditLogReader {
             files.add(child);
         }
 
-        // 文件名里日期和序号都补零，倒序就是"从新到旧"
-        files.sort(Comparator.comparing(File::getName).reversed());
+        // 文件名里日期和序号都补零，正序就是"从旧到新"
+        files.sort(Comparator.comparing(File::getName));
         return files;
     }
 
-    private static List<String> readLines(File file) throws IOException {
-        try (InputStream fileIn = Files.newInputStream(file.toPath());
-             InputStream in = file.getName().endsWith(".gz") ? new GZIPInputStream(fileIn) : fileIn;
-             BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            List<String> lines = new ArrayList<>();
-            for (String line = reader.readLine(); line != null; line = reader.readLine()) lines.add(line);
-            return lines;
-        }
+    private static BufferedReader open(File file) throws IOException {
+        InputStream fileIn = Files.newInputStream(file.toPath());
+        InputStream in = file.getName().endsWith(".gz") ? new GZIPInputStream(fileIn) : fileIn;
+        return new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
     }
 
     /**

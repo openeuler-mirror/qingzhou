@@ -25,7 +25,7 @@ import qingzhou.registry.Constants;
                 HttpHandler.HANDLE_PATH + "=" + Constants.REMOTE_UPLOAD_URI,
                 HttpHandler.HANDLE_NO_AUTH + "=true",
                 HttpHandler.HANDLE_METHODS + "=POST",
-                MetricProvider.PROVIDER_ID + "=agent"},
+                MetricProvider.PROVIDER_ID + "=" + AgentMetrics.METRIC_PROVIDER_ID},
         service = {Upload.class, HttpHandler.class, MetricProvider.class})
 public class Upload extends AbstractAgentHandler implements MetricProvider {
     private File uploadBase;

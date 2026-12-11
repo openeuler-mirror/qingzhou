@@ -20,7 +20,7 @@ import qingzhou.registry.AgentDomainService;
 import qingzhou.registry.Constants;
 
 @Component(configurationPid = "qingzhou-agent", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = MetricProvider.PROVIDER_ID + "=agent")
+        property = MetricProvider.PROVIDER_ID + "=" + AgentMetrics.METRIC_PROVIDER_ID)
 public class Heartbeat implements MetricProvider {
     // 心跳周期默认 6s：单次请求上限 2s，配合固定速率保证中心侧健康检查的存活窗口不被拖慢
     private static final int REQUEST_TIMEOUT_MILLIS = 2000;
