@@ -6,6 +6,9 @@ import java.util.HashSet;
 import java.util.Set;
 
 public interface Constants {
+    // 本 bundle 全部 MetricProvider 共用的出口标识：三处组件声明须一致，分叉即同名序列在渲染边界被拦
+    String METRIC_PROVIDER_ID = "registry";
+
     // 平台内部动作码
     String ACTION_CODE_ADD = "add";
     String ACTION_CODE_UPDATE = "update";

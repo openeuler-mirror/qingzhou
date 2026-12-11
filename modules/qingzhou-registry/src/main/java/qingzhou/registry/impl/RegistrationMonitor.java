@@ -9,6 +9,7 @@ import qingzhou.common.Configs;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
+import qingzhou.registry.Constants;
 import qingzhou.registry.Registry;
 
 /**
@@ -16,7 +17,7 @@ import qingzhou.registry.Registry;
  * 计数器唯一真源，Register 只调用 recordNew/recordRenewed/reject 写入。
  */
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = MetricProvider.PROVIDER_ID + "=registry",
+        property = MetricProvider.PROVIDER_ID + "=" + Constants.METRIC_PROVIDER_ID,
         service = {RegistrationMonitor.class, MetricProvider.class})
 public class RegistrationMonitor implements MetricProvider {
     @Reference

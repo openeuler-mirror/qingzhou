@@ -11,6 +11,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * 各端点与后台线程分散写入，故收敛到 bundle 级单例。
  */
 final class AgentMetrics {
+    // 本 bundle 全部 MetricProvider 共用的出口标识：三处组件声明须一致，分叉即同名序列在渲染边界被拦
+    static final String METRIC_PROVIDER_ID = "agent";
+
     private static final Map<String, AtomicLong> ENVELOPE_ERRORS = new ConcurrentHashMap<>();
     private static final AtomicLong REREGISTRATIONS = new AtomicLong();
     private static final AtomicLong CIPHER_REBUILDS = new AtomicLong();

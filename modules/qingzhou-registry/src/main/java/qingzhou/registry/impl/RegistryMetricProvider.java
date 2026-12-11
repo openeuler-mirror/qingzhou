@@ -7,12 +7,13 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
+import qingzhou.registry.Constants;
 import qingzhou.registry.Registry;
 
 /**
  * 注册表规模：集群在线节点与应用数量的直接表征，取值为既有只读查询，不触碰注册表锁。
  */
-@Component(property = MetricProvider.PROVIDER_ID + "=registry")
+@Component(property = MetricProvider.PROVIDER_ID + "=" + Constants.METRIC_PROVIDER_ID)
 public class RegistryMetricProvider implements MetricProvider {
     @Reference
     private Registry registry;

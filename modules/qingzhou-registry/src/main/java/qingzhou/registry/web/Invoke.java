@@ -25,7 +25,7 @@ import qingzhou.registry.*;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST",
-                MetricProvider.PROVIDER_ID + "=registry"},
+                MetricProvider.PROVIDER_ID + "=" + Constants.METRIC_PROVIDER_ID},
         service = {HttpHandler.class, Invoke.class, MetricProvider.class})
 public class Invoke implements HttpHandler, MetricProvider {
     public static final String UPLOAD_TEMP_NAME = "qingzhou-upload";
