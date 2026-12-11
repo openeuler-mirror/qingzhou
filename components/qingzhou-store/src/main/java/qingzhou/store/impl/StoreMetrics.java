@@ -11,12 +11,14 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
 /**
- * 存储规模口径的唯一写入口：MemoryStore 无容量上限、FileStore 的临时文件在进程崩溃后无人回收，
- * 二者都只随时间单向前进，条目数因此是唯一可用于告警的表征。
+ * 存储规模口径的唯一写入口：MemoryStore/MemoryCache 无容量上限、FileStore 的临时文件在进程崩溃后无人回收，
+ * 二者都只随时间单向前进，条目数因此是唯一可用于告警的表征。sweep 失败单独计数：
+ * 周期任务一旦抛出会被调度器取消，必须有指标能暴露"TTL 清理已停摆"。
  */
 final class StoreMetrics {
     private static final AtomicLong MEMORY_ENTRIES = new AtomicLong();
     private static final AtomicLong SCAN_FAILURES = new AtomicLong();
+    private static final AtomicLong SWEEP_FAILURES = new AtomicLong();
     // 弱引用注册：实例由调用方创建与丢弃，指标不得延长其生命周期
     private static final Set<FileStore> FILE_STORES = Collections.synchronizedSet(
             Collections.newSetFromMap(new WeakHashMap<FileStore, Boolean>()));
@@ -42,6 +44,14 @@ final class StoreMetrics {
 
     static long scanFailures() {
         return SCAN_FAILURES.get();
+    }
+
+    static void sweepFailed() {
+        SWEEP_FAILURES.incrementAndGet();
+    }
+
+    static long sweepFailures() {
+        return SWEEP_FAILURES.get();
     }
 
     static int fileStores() {

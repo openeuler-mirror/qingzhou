@@ -11,10 +11,7 @@ import org.osgi.service.component.annotations.*;
 import qingzhou.common.Configs;
 import qingzhou.crypto.EpochKeyRotatingCipher;
 import qingzhou.dto.meta.InstanceInfo;
-import qingzhou.http.client.HttpClient;
-import qingzhou.http.client.HttpMethod;
-import qingzhou.http.client.Request;
-import qingzhou.http.client.Response;
+import qingzhou.http.client.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
@@ -23,8 +20,7 @@ import qingzhou.registry.AgentDomainService;
 import qingzhou.registry.Constants;
 
 @Component(configurationPid = "qingzhou-agent", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = MetricProvider.PROVIDER_ID + "=agent",
-        service = {MetricProvider.class, Heartbeat.class}) // 中心数量只属本类，指标出口须按实现类引用
+        property = MetricProvider.PROVIDER_ID + "=agent")
 public class Heartbeat implements MetricProvider {
     // 心跳周期默认 6s：单次请求上限 2s，配合固定速率保证中心侧健康检查的存活窗口不被拖慢
     private static final int REQUEST_TIMEOUT_MILLIS = 2000;
@@ -100,12 +96,14 @@ public class Heartbeat implements MetricProvider {
     }
 
     /**
-     * 注册状态是实例是否被中心纳管的一手信号：registered 为 0 表示没有任何中心已登记，配合失败计数定位通道中断。
+     * 注册状态与中心数是实例是否被中心纳管的一手信号：registered 为 0 表示没有任何中心已登记，
+     * 中心数与失败计数配合可定位通道中断。
      */
     @Override
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
         metrics.add(Metric.of("registered", registered ? 1 : 0, Metric.Type.GAUGE));
+        metrics.add(Metric.of("centers", registerUrls == null ? 0 : registerUrls.size(), Metric.Type.GAUGE));
         metrics.add(Metric.of("heartbeat_total", renewed.get(), Metric.Type.COUNTER,
                 Collections.singletonMap("result", "renew")));
         metrics.add(Metric.of("heartbeat_total", registeredCount.get(), Metric.Type.COUNTER,
@@ -211,11 +209,6 @@ public class Heartbeat implements MetricProvider {
                 json.toJsonNonDefault(cachedInstance),
                 agentDomainService.aadForRegistry(agentCipherManager.getAgentDomain(), null),
                 "");
-    }
-
-    // 指标入口：配置的中心数决定注册冗余度，须与实际生效配置一致
-    int centers() {
-        return registerUrls == null ? 0 : registerUrls.size();
     }
 
     private static class Payload {

@@ -1,8 +1,6 @@
 package qingzhou.agent;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.OutputStream;
+import java.io.*;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.*;
@@ -11,10 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.*;
 import qingzhou.common.ExpiredFileCleaner;
 import qingzhou.common.FileUtil;
 import qingzhou.http.server.HttpHandler;
@@ -90,6 +85,7 @@ public class Upload extends AbstractAgentHandler implements MetricProvider {
 
     /**
      * 上传额度与拒绝原因：临时目录占用是磁盘风险的直接表征，拒绝原因反映配额水位与非法请求。
+     * 释放与过期清理的累计量属进程级口径，由 {@link AgentStatusMetricProvider} 统一出口。
      */
     @Override
     public Set<Metric> collectMetrics() {
@@ -98,8 +94,6 @@ public class Upload extends AbstractAgentHandler implements MetricProvider {
         metrics.add(Metric.of("upload_pending_bytes", pendingBytes.get(), Metric.Type.GAUGE));
         // 键级预留表与聚合值分开暴露：聚合值正常而键数只增，即个别上传目录的配额未被归还
         metrics.add(Metric.of("upload_reserved_keys", reservedBytes.size(), Metric.Type.GAUGE));
-        metrics.add(Metric.of("upload_released_total", AgentMetrics.uploadReleases(), Metric.Type.COUNTER));
-        metrics.add(Metric.of("upload_expired_cleaned_total", AgentMetrics.expiredUploads(), Metric.Type.COUNTER));
         for (Map.Entry<String, AtomicLong> rejection : rejections.entrySet()) {
             metrics.add(Metric.of("upload_rejected_total", rejection.getValue().get(), Metric.Type.COUNTER,
                     Collections.singletonMap("reason", rejection.getKey())));

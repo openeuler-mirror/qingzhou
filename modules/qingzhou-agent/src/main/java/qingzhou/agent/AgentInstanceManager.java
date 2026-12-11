@@ -5,6 +5,7 @@ import java.util.*;
 
 import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.annotations.*;
+import qingzhou.api.AppContext;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpServer;
@@ -95,7 +96,8 @@ public class AgentInstanceManager {
         for (String appCode : registry.getAllLocalApps()) {
             AppStubLocal stub = registry.getLocalApp(appCode);
             // 刷新探测型应用的状态：状态变化会改变下方计算的指纹，从而触发重新注册，中心随之拿到新状态
-            stub.getAppMeta().getApp().detectedPid = stub.getAppContext().getDetectedPid();
+            AppContext appContext = stub.getAppContext();
+            stub.getAppMeta().getApp().detectedPid = appContext.getDetectedPid();
             appMetas.add(stub.getAppMeta());
         }
         appMetas.sort(Comparator.comparing(appMeta -> appMeta.getApp().code));
