@@ -59,7 +59,9 @@ public class AppMonitorMetrics implements MetricProvider {
                 // 只有实现了 Monitor 且声明了监视字段的模型才有监视数据
                 boolean isMonitorable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_MONITOR.equals(action.code))
                         && model.fields.stream().anyMatch(field -> field.field_type == FieldType.monitor);
-                if (isMonitorable) {
+                // TODO 分页模式（记录型）的模型暂不采集，直接跳过：记录型需按 id 逐条取数，分页实现评估后再开启
+                boolean isPageable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_PAGE.equals(action.code));
+                if (isMonitorable && !isPageable) {
                     targets.add(new Target(app, model, stub));
                 }
             }
