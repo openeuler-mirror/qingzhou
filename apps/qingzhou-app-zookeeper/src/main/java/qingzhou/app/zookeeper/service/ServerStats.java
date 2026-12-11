@@ -8,7 +8,7 @@ import qingzhou.api.action.Monitor;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 
-@Model(code = "serverstats", order = 2, icon = "icon-server",
+@Model(code = "serverstats", order = 2, icon = "Monitor",
         name = {"服务状态", "en:Server Stats"},
         info = {"展示服务运行情况。", "en:Show how the service is running."})
 public class ServerStats extends AbstractZkCommandService implements Monitor {

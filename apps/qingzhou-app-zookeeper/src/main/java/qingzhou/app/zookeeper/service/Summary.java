@@ -9,7 +9,7 @@ import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 import qingzhou.app.zookeeper.ZookeeperApp;
 
-@Model(code = "summary", order = 1, icon = "House",
+@Model(code = "summary", order = 1, icon = "HomeFilled",
         name = {"概要", "en:Summary"},
         info = {"展示基础信息。", "en:Display summary information."})
 public class Summary extends AbstractZkCommandService implements Monitor {
