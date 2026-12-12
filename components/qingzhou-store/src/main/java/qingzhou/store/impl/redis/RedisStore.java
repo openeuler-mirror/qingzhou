@@ -1,4 +1,4 @@
-package qingzhou.store.impl;
+package qingzhou.store.impl.redis;
 
 import java.util.HashSet;
 import java.util.List;
@@ -9,8 +9,8 @@ import qingzhou.store.Store;
 /**
  * Store 的 Redis 后端：持久 KV 的跨节点共享实现，按 qingzhou:store:&lt;name&gt;: 前缀隔离。
  */
-final class RedisStore extends RedisSupport implements Store {
-    RedisStore(RespClient client, String storeName) {
+public final class RedisStore extends RedisSupport implements Store {
+    public RedisStore(RespClient client, String storeName) {
         super(client, "store", storeName);
     }
 

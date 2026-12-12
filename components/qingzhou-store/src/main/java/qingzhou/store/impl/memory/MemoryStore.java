@@ -1,4 +1,4 @@
-package qingzhou.store.impl;
+package qingzhou.store.impl.memory;
 
 import java.util.HashSet;
 import java.util.Map;
@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import qingzhou.store.Store;
+import qingzhou.store.impl.StoreMetrics;
 
 public class MemoryStore implements Store {
     private final Map<String, String> data = new ConcurrentHashMap<>();

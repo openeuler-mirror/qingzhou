@@ -1,4 +1,4 @@
-package qingzhou.store.impl;
+package qingzhou.store.impl.file;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -9,10 +9,10 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import qingzhou.store.Store;
+import qingzhou.store.impl.StoreMetrics;
 
 public class FileStore implements Store {
-    static final String TMP_FILE_PREFIX = ".tmp-";
-    // 包内可见：StoreMetrics 只读目录本身，不产出/改写内容
+    public static final String TMP_FILE_PREFIX = ".tmp-";
     final Path dir;
 
     public FileStore(File baseDir) {
@@ -24,6 +24,11 @@ public class FileStore implements Store {
             throw new RuntimeException(e);
         }
         StoreMetrics.fileStoreOpened(this);
+    }
+
+    // 只读暴露存储目录：StoreMetrics 扫描键数与残留临时文件，不产出/改写内容
+    public Path dir() {
+        return dir;
     }
 
     private Path path(String key) {

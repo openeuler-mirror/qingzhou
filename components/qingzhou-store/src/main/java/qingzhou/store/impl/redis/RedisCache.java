@@ -1,4 +1,4 @@
-package qingzhou.store.impl;
+package qingzhou.store.impl.redis;
 
 import qingzhou.store.CacheStore;
 
@@ -6,12 +6,12 @@ import qingzhou.store.CacheStore;
  * CacheStore 的 Redis 后端：TTL 与原子语义由 Redis 命令承载，跨节点共享。
  * 时间单位统一毫秒（SET ... PX / PEXPIRE），与进程内实现保持同一精度。
  */
-final class RedisCache extends RedisSupport implements CacheStore {
+public final class RedisCache extends RedisSupport implements CacheStore {
     // INCR 与设置过期合成一次脚本：只在首次写入时设置存活期，避免"自增成功、过期丢失"的中间态
     private static final String INCR_EXPIRE =
             "local c=redis.call('INCR',KEYS[1]); if c==1 then redis.call('PEXPIRE',KEYS[1],ARGV[1]) end; return c";
 
-    RedisCache(RespClient client, String cacheName) {
+    public RedisCache(RespClient client, String cacheName) {
         super(client, "cache", cacheName);
     }
 

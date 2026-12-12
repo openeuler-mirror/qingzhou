@@ -1,10 +1,15 @@
 package qingzhou.monitor;
 
-import java.util.*;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.*;
 
 import org.osgi.service.component.annotations.*;
-import qingzhou.http.server.*;
+import qingzhou.http.server.HttpHandler;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.http.server.HttpResponse;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
@@ -15,6 +20,9 @@ import qingzhou.monitor.api.MetricProvider;
  */
 @Component(property = {HttpHandler.HANDLE_PATH + "=/metrics"})
 public class MonitorHandler implements HttpHandler {
+    // 单个来源的采集时限：应用或远程实例无响应时，不能让一次采集停住；实时出口与历史采集同口径
+    static final long PROVIDER_TIMEOUT_MILLIS = 10_000;
+
     private final Map<MetricProvider, String> providers = new ConcurrentHashMap<>();
 
     @Reference
@@ -59,7 +67,7 @@ public class MonitorHandler implements HttpHandler {
         }
 
         Map<String, Set<Metric>> byProvider = new LinkedHashMap<>();
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MetricsCollector.PROVIDER_TIMEOUT_MILLIS);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PROVIDER_TIMEOUT_MILLIS);
         for (Map.Entry<Future<Set<Metric>>, String> entry : pending.entrySet()) {
             // 已完成的任务不受剩余预算影响，预算只剔除仍在执行的来源
             long remaining = Math.max(0L, deadline - System.nanoTime());
@@ -71,7 +79,7 @@ public class MonitorHandler implements HttpHandler {
             } catch (TimeoutException e) {
                 entry.getKey().cancel(true);
                 logger.warn("metrics provider [" + entry.getValue() + "] did not finish within "
-                        + MetricsCollector.PROVIDER_TIMEOUT_MILLIS + "ms, skipped");
+                        + PROVIDER_TIMEOUT_MILLIS + "ms, skipped");
             } catch (ExecutionException e) {
                 logger.warn("failed to collect metrics of provider " + entry.getValue() + ": " + e.getCause());
             } catch (InterruptedException e) {

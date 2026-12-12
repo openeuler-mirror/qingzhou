@@ -1,4 +1,4 @@
-package qingzhou.store.impl;
+package qingzhou.store.impl.redis;
 
 import java.io.IOException;
 

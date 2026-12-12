@@ -1,17 +1,19 @@
-package qingzhou.store.impl;
+package qingzhou.store.impl.memory;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import qingzhou.store.CacheStore;
+import qingzhou.store.impl.StoreMetrics;
+import qingzhou.store.impl.Sweepable;
 
 /**
  * 进程内的 CacheStore：值与其到期时刻封装在同一条记录里，避免"数据 + TTL"两张表分离导致的丢更新
  * （自增写入新值后，清扫按旧 TTL 把新值删掉）。过期在读取时惰性判定，后台清扫只负责回收内存，
  * 因此可见性不依赖清扫周期。
  */
-final class MemoryCache implements CacheStore, Sweepable {
+public final class MemoryCache implements CacheStore, Sweepable {
     private static final class Entry {
         private final String value;
         private final long expiresAt;

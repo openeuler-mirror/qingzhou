@@ -15,18 +15,16 @@ import qingzhou.monitor.api.MetricProvider;
  */
 // service 不能省：这个类没有实现接口，不显式声明就不会登记为服务，/history 的组件会因找不到依赖而无法启动
 @Component(configurationPid = "qingzhou-monitor", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        service = MetricsCollector.class)
-public class MetricsCollector {
-    // 单个来源的采集时限：应用或远程实例无响应时，不能让一次采集停住；实时出口与历史采集同口径
-    static final long PROVIDER_TIMEOUT_MILLIS = 10_000;
+        service = HistoryMetricsCollector.class)
+public class HistoryMetricsCollector {
+    @Reference
+    private Logger logger;
 
     private final Map<MetricProvider, String> providers = new ConcurrentHashMap<>();
     private final SeriesStore store = new SeriesStore();
+
     // 仍在采集中的来源：上一轮未返回的来源本轮跳过，不在工作线程里越积越多
     private final Set<String> running = ConcurrentHashMap.newKeySet();
-
-    @Reference
-    private Logger logger;
 
     // 最近一次采集的结果，采集线程写、接口线程读
     private volatile long collectedAt;
@@ -48,11 +46,13 @@ public class MetricsCollector {
     @Activate
     public void start(Map<String, String> config) {
         Configs configs = new Configs(config);
+
         long intervalMillis = TimeUnit.SECONDS.toMillis(configs.between("collect_interval_seconds", 5, 300, 30));
         long retentionMillis = TimeUnit.HOURS.toMillis(configs.between("retention_hours", 1, 72, 6));
         store.reset(retentionMillis, intervalMillis);
-        scheduler = Executors.newSingleThreadScheduledExecutor(r -> daemonThread(r, "qz-metrics-collector"));
+
         workers = Executors.newCachedThreadPool(r -> daemonThread(r, "qz-metrics-provider"));
+        scheduler = Executors.newSingleThreadScheduledExecutor(r -> daemonThread(r, "qz-metrics-collector"));
         // 固定延迟：上一轮采集未结束时不会叠加下一轮
         scheduler.scheduleWithFixedDelay(() -> {
             try {
@@ -78,7 +78,7 @@ public class MetricsCollector {
     /**
      * 监视中心页面一次取回的数据：最近一次采集的当前值与采集状态，以及时间范围内的历史。
      */
-    public Map<String, Object> history(long from, long to, String lang) {
+    Map<String, Object> history(long from, long to, String lang) {
         long latest = collectedAt;
         SeriesStore.Report report = store.report(latest, from, to, lang);
         Map<String, Object> body = new LinkedHashMap<>();
@@ -124,6 +124,7 @@ public class MetricsCollector {
             failed.put(id, "busy");
             return null;
         }
+
         Future<Set<Metric>> task;
         try {
             task = workers.submit(() -> {
@@ -137,8 +138,9 @@ public class MetricsCollector {
             running.remove(key);
             throw e;
         }
+
         try {
-            return task.get(PROVIDER_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+            return task.get(MonitorHandler.PROVIDER_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             // 不强行中断：等它自行返回；running 标记保证同一来源不会叠加采集
             failed.put(id, "timeout");
@@ -146,6 +148,7 @@ public class MetricsCollector {
             failed.put(id, String.valueOf(e.getCause()));
             logger.warn("failed to collect metrics of provider " + id + ": " + e.getCause());
         }
+
         return null;
     }
 

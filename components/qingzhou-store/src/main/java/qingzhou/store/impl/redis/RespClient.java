@@ -1,4 +1,4 @@
-package qingzhou.store.impl;
+package qingzhou.store.impl.redis;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -18,7 +18,7 @@ import java.util.List;
  * 已写出后失败直接上报，避免 INCR 这类非幂等命令被执行两次。
  * 长度头按 UTF-8 字节数计算：按字符数会与中文等多字节内容不符，导致协议错位。
  */
-final class RespClient {
+public final class RespClient {
     private static final byte[] CRLF = {'\r', '\n'};
     private static final int MAX_LINE_BYTES = 64 * 1024;
     private static final int MAX_BULK_BYTES = 64 * 1024 * 1024;
@@ -33,7 +33,7 @@ final class RespClient {
     private DataInputStream in;
     private OutputStream out;
 
-    RespClient(String host, int port, int timeoutMillis, String password, int db) {
+    public RespClient(String host, int port, int timeoutMillis, String password, int db) {
         this.host = host;
         this.port = port;
         this.timeoutMillis = timeoutMillis;
@@ -56,7 +56,7 @@ final class RespClient {
         }
     }
 
-    synchronized void close() {
+    public synchronized void close() {
         closeQuietly(socket);
         socket = null;
         in = null;

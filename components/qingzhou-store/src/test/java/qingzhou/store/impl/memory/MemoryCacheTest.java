@@ -1,4 +1,4 @@
-package qingzhou.store.impl;
+package qingzhou.store.impl.memory;
 
 import org.testng.Assert;
 import org.testng.annotations.Test;

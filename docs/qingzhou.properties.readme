@@ -153,7 +153,13 @@ qingzhou-ai-mcp-server.worker_queue=MCP 工具执行等待队列容量，范围 
 qingzhou-ai-mcp-server.queue_timeout_seconds=MCP 任务在队列中的最长等待时间，单位秒，范围 1~600，默认 60，超时不再执行
 
 # store
-qingzhou-store.store=KV 存储后端，仅支持 file（文件存储）与 memory（内存存储），其他值在激活期报错，默认 memory
+qingzhou-store.store=KV 存储后端，支持 memory（内存存储）、file（文件存储）与 redis（Redis 存储），其他值在激活期报错，默认 memory
+qingzhou-store.redis_host=Redis 主机地址，仅 store=redis 时生效，默认 127.0.0.1
+qingzhou-store.redis_port=Redis 端口，范围 1~65535，仅 store=redis 时生效，默认 6379
+qingzhou-store.redis_timeout_seconds=Redis 连接与读取超时，单位秒，范围 1~300，仅 store=redis 时生效，默认 2
+qingzhou-store.redis_password=Redis 认证密码，仅 store=redis 时生效，默认空（不认证）
+qingzhou-store.redis_db=Redis 库编号，范围 0~15，仅 store=redis 时生效，默认 0
+qingzhou-store.sweep_interval_seconds=进程内缓存过期清扫间隔，单位秒，最小 1，默认 30；仅 memory/file 后端生效，redis 由 PEXPIRE 自行过期
 
 # ai-memory
 qingzhou-ai-memory.max_bytes=会话数据总量上限，单位字节，超出时先淘汰归档会话，默认 200MB

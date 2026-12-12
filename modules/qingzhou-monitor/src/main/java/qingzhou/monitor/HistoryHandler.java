@@ -13,7 +13,7 @@ import qingzhou.json.Json;
 @Component(property = {HttpHandler.HANDLE_PATH + "=/history"})
 public class HistoryHandler implements HttpHandler {
     @Reference
-    private MetricsCollector collector;
+    private HistoryMetricsCollector collector;
     @Reference
     private Json json;
 
