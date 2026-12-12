@@ -19,21 +19,26 @@ final class SeriesStore {
     private final Map<String, Series> series = new LinkedHashMap<>();
     private long retentionMillis;
     private int capacity;
+    // 最近一次 append 的时间点：report 的"当前值"以它为准，调用方无需外传时间戳
+    private long lastAppendAt;
 
     /**
      * 按采集间隔与保留时长重置缓冲；序列在首次出现时按此容量分配。
      */
     synchronized void reset(long retentionMillis, long intervalMillis) {
         series.clear();
+        lastAppendAt = 0;
         this.retentionMillis = retentionMillis;
         this.capacity = (int) (retentionMillis / intervalMillis) + EXTRA_CAPACITY;
     }
 
     synchronized void clear() {
         series.clear();
+        lastAppendAt = 0;
     }
 
     synchronized void append(long at, Map<String, Set<Metric>> byProvider) {
+        lastAppendAt = at;
         for (Map.Entry<String, Set<Metric>> entry : byProvider.entrySet()) {
             for (Metric metric : entry.getValue()) {
                 appendPoint(entry.getKey(), metric, at);
@@ -45,12 +50,13 @@ final class SeriesStore {
     }
 
     /**
-     * 最近一次采集（时间点 latest）的当前值，以及各序列在 [from, to] 内抽稀后的历史。
+     * 最近一次 append 时间点的当前值，以及各序列在 [from, to] 内抽稀后的历史。
+     * 时间点以本 store 自身为准：与调用方的状态快照同锁读取时不会错轮。
      */
-    synchronized Report report(long latest, long from, long to, String lang) {
+    synchronized Report report(long from, long to, String lang) {
         Report report = new Report();
         for (Series item : series.values()) {
-            if (item.lastAt == latest) {
+            if (item.lastAt == lastAppendAt) {
                 report.current.add(describe(item, "value", item.valueAt(item.size - 1), lang));
             }
             Map<String, Object> range = range(item, from, to, lang);

@@ -23,13 +23,13 @@ public class HistoryMetricsCollector {
     private final Map<MetricProvider, String> providers = new ConcurrentHashMap<>();
     private final SeriesStore store = new SeriesStore();
 
-    // 仍在采集中的来源：上一轮未返回的来源本轮跳过，不在工作线程里越积越多
-    private final Set<String> running = ConcurrentHashMap.newKeySet();
+    // 仍在采集中的来源：按实例身份标记（identity，不受 equals/hashCode 覆写影响），
+    // 上一轮未返回的来源本轮跳过，不在工作线程里越积越多
+    private final Set<MetricProvider> running =
+            Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
 
-    // 最近一次采集的结果，采集线程写、接口线程读
-    private volatile long collectedAt;
-    private volatile long durationMillis;
-    private volatile Map<String, String> failedProviders = Collections.emptyMap();
+    // 最近一次采集的状态快照：与 store 留存同锁发布/读取（见 collect/history/stop），读侧不会看到跨轮混搭
+    private Snapshot snapshot = Snapshot.EMPTY;
 
     private ScheduledExecutorService scheduler;
     private ExecutorService workers;
@@ -69,22 +69,27 @@ public class HistoryMetricsCollector {
         if (workers != null) workers.shutdownNow();
         scheduler = null;
         workers = null;
-        store.clear();
-        collectedAt = 0;
-        durationMillis = 0;
-        failedProviders = Collections.emptyMap();
+        synchronized (store) {
+            store.clear();
+            snapshot = Snapshot.EMPTY;
+        }
     }
 
     /**
      * 监视中心页面一次取回的数据：最近一次采集的当前值与采集状态，以及时间范围内的历史。
      */
     Map<String, Object> history(long from, long to, String lang) {
-        long latest = collectedAt;
-        SeriesStore.Report report = store.report(latest, from, to, lang);
+        Snapshot latest;
+        SeriesStore.Report report;
+        // 与采集侧的同锁发布配对：状态与留存要么整轮旧、要么整轮新
+        synchronized (store) {
+            latest = snapshot;
+            report = store.report(from, to, lang);
+        }
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("collectedAt", latest);
-        body.put("durationMillis", durationMillis);
-        body.put("failedProviders", failedProviders);
+        body.put("collectedAt", latest.collectedAt);
+        body.put("durationMillis", latest.durationMillis);
+        body.put("failedProviders", latest.failedProviders);
         body.put("providers", MetricTextRegistry.providerTitles(lang));
         body.put("current", report.current);
         body.put("series", report.history);
@@ -97,7 +102,7 @@ public class HistoryMetricsCollector {
         Map<String, String> failed = new LinkedHashMap<>();
         try {
             for (Map.Entry<MetricProvider, String> entry : new ArrayList<>(providers.entrySet())) {
-                Set<Metric> collected = collectFrom(entry.getKey(), entry.getValue(), failed);
+                Set<Metric> collected = collectMetricsWithTimeout(entry.getKey(), entry.getValue(), failed);
                 if (collected != null) {
                     byProvider.computeIfAbsent(entry.getValue(), k -> new LinkedHashSet<>()).addAll(collected);
                 }
@@ -108,19 +113,20 @@ public class HistoryMetricsCollector {
         } catch (RejectedExecutionException e) {
             return; // 工作线程池已关闭：组件正在停用
         }
-        durationMillis = System.currentTimeMillis() - startedAt;
-        collectedAt = startedAt;
-        failedProviders = failed;
-        store.append(startedAt, byProvider);
+        long duration = System.currentTimeMillis() - startedAt;
+        // 留存与状态快照同锁发布：消除"collectedAt 已更新、append 未完成"导致 current 短暂为空的窗口
+        synchronized (store) {
+            store.append(startedAt, byProvider);
+            snapshot = new Snapshot(startedAt, duration, Collections.unmodifiableMap(failed));
+        }
     }
 
     /**
      * 单个来源在独立线程中采集并限时等待；失败或超时记入 failed 并返回 null。
      */
-    private Set<Metric> collectFrom(MetricProvider provider, String id, Map<String, String> failed)
+    private Set<Metric> collectMetricsWithTimeout(MetricProvider provider, String id, Map<String, String> failed)
             throws InterruptedException {
-        String key = id + "@" + System.identityHashCode(provider);
-        if (!running.add(key)) {
+        if (!running.add(provider)) {
             failed.put(id, "busy");
             return null;
         }
@@ -131,11 +137,11 @@ public class HistoryMetricsCollector {
                 try {
                     return provider.collectMetrics();
                 } finally {
-                    running.remove(key);
+                    running.remove(provider);
                 }
             });
         } catch (RejectedExecutionException e) {
-            running.remove(key);
+            running.remove(provider);
             throw e;
         }
 
@@ -156,5 +162,20 @@ public class HistoryMetricsCollector {
         Thread thread = new Thread(runnable, name);
         thread.setDaemon(true);
         return thread;
+    }
+
+    // 不可变状态快照：整体替换，避免多字段先后写被读侧看到混搭
+    private static final class Snapshot {
+        static final Snapshot EMPTY = new Snapshot(0, 0, Collections.emptyMap());
+
+        final long collectedAt;
+        final long durationMillis;
+        final Map<String, String> failedProviders;
+
+        Snapshot(long collectedAt, long durationMillis, Map<String, String> failedProviders) {
+            this.collectedAt = collectedAt;
+            this.durationMillis = durationMillis;
+            this.failedProviders = failedProviders;
+        }
     }
 }
