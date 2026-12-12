@@ -14,8 +14,7 @@ import qingzhou.json.Json;
  * 平台文档的 HTTP 出口：按 name 返回单篇文档，供管控台页面展示，前端不再各自保存一份。
  * 文档读不到（开发目录、精简部署）返回 404，不属于服务异常。
  */
-@Component(property = {HttpHandler.HANDLE_PATH + "=/", HttpHandler.HANDLE_METHODS + "=GET"},
-        service = HttpHandler.class)
+@Component(property = {HttpHandler.HANDLE_PATH + "=/", HttpHandler.HANDLE_METHODS + "=GET"})
 public class DocHandler implements HttpHandler {
     @Reference
     private Json json;

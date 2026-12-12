@@ -9,6 +9,7 @@ import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Reference;
+import qingzhou.ai.PagedTextReader;
 import qingzhou.ai.SkillService;
 import qingzhou.ai.ToolService;
 import qingzhou.common.Configs;
@@ -33,6 +34,9 @@ public class PlatformDocsSkill implements SkillService {
 
     private int summaryChars;
 
+    // 文档加载后内容不变，指令按需计算一次并缓存；配置变更触发 @Activate 重入时清空重算
+    private volatile String instruction;
+
     @Activate
     public void init(Map<String, String> config) {
         summaryChars = (int) new Configs(config).between("summary_chars", 50, 2000, 300);
@@ -40,6 +44,17 @@ public class PlatformDocsSkill implements SkillService {
 
     @Override
     public String instruction() {
+        if (instruction == null) {
+            synchronized (this) {
+                if (instruction == null) {
+                    instruction = buildInstruction();
+                }
+            }
+        }
+        return instruction;
+    }
+
+    private String buildInstruction() {
         Set<String> names = docs.names();
         if (names.isEmpty()) return null; // 没有可用文档时只保留技能描述，不编造内容
 
@@ -81,16 +96,6 @@ public class PlatformDocsSkill implements SkillService {
         Object docName = args.get(PARAMETER_DOC);
         String content = docs.text(docName == null ? null : docName.toString().trim());
         if (content == null) throw new IllegalArgumentException("unknown doc: " + docName);
-
-        int offset = args.get(PARAMETER_OFFSET) == null ? 0 : Integer.parseInt(args.get(PARAMETER_OFFSET).toString().trim());
-        if (offset < 0 || offset >= content.length()) {
-            throw new IllegalArgumentException("offset must be in [0, " + content.length() + "): " + offset);
-        }
-
-        int end = Math.min(content.length(), offset + READ_PAGE_CHARS);
-        return end < content.length()
-                ? content.substring(offset, end) + "\n\n[已返回字符 " + offset + "~" + end + "，共 " + content.length()
-                + "，续读请传 " + PARAMETER_OFFSET + "=" + end + "]"
-                : content.substring(offset, end);
+        return PagedTextReader.readPage(content, args.get(PARAMETER_OFFSET), READ_PAGE_CHARS, PARAMETER_OFFSET);
     }
 }

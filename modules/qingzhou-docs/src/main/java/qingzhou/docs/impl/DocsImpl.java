@@ -6,9 +6,9 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -52,7 +52,7 @@ public class DocsImpl {
     // 整目录只读一次：文档量小（数篇、单篇百 KB 内），一次读入比每篇各自计时省事
     private synchronized Map<String, String> loaded() {
         if (docs == null) {
-            docs = new HashMap<>();
+            docs = new TreeMap<>(); // 按文件名排序，保证文档清单与提示词顺序稳定可复现
             try (DirectoryStream<Path> stream = Files.newDirectoryStream(docsDir)) {
                 for (Path file : stream) {
                     if (!Files.isRegularFile(file)) continue;
