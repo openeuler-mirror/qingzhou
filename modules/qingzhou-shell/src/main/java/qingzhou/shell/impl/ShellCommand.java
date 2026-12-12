@@ -23,19 +23,15 @@ final class ShellCommand {
             "crontab", "at",
             "git"));
 
-    // 灰命令只放行只读子命令，其余一律拒绝
-    private static final Set<String> READONLY_SUBCOMMANDS = new HashSet<>(Arrays.asList(
-            // systemctl
-            "systemctl status", "systemctl list-units", "systemctl list-unit-files",
-            "systemctl show", "systemctl is-active", "systemctl is-enabled",
+    // 灰命令只放行只读子命令，其余一律拒绝；新增灰命令只需在此加一行
+    private static final Map<String, Set<String>> READONLY_SUBCOMMANDS = new HashMap<>();
 
-            // docker
-            "docker ps", "docker images", "docker logs", "docker inspect", "docker stats",
-            "docker version", "docker info", "docker network ls", "docker volume ls",
-
-            // kubectl
-            "kubectl get", "kubectl describe", "kubectl logs",
-            "kubectl top", "kubectl explain", "kubectl version"));
+    static {
+        READONLY_SUBCOMMANDS.put("systemctl", readonly("status", "list-units", "list-unit-files", "show", "is-active", "is-enabled"));
+        READONLY_SUBCOMMANDS.put("docker", readonly("ps", "images", "logs", "inspect", "stats", "version", "info",
+                "network ls", "volume ls"));
+        READONLY_SUBCOMMANDS.put("kubectl", readonly("get", "describe", "logs", "top", "explain", "version"));
+    }
 
     // 危险形态：虽不走 shell，仍从严拒绝，避免管理员误写依赖 shell 语义的命令
     private static final String[] DANGEROUS_TOKENS =
@@ -121,11 +117,9 @@ final class ShellCommand {
             throw new IllegalArgumentException("dangerous command");
         }
 
-        if ("systemctl".equals(base) || "docker".equals(base) || "kubectl".equals(base)) {
-            String sub = command.argv.size() < 2 ? "" : command.argv.get(1).toLowerCase(Locale.ROOT);
-            if (!READONLY_SUBCOMMANDS.contains(base + " " + sub)) {
-                throw new IllegalArgumentException("non-readonly subcommand");
-            }
+        Set<String> readonly = READONLY_SUBCOMMANDS.get(base);
+        if (readonly != null && !isReadonly(readonly, command.argv)) {
+            throw new IllegalArgumentException("non-readonly subcommand");
         }
 
         for (String arg : command.argv) {
@@ -141,6 +135,23 @@ final class ShellCommand {
                 }
             }
         }
+    }
+
+    // 子命令须与白名单完全一致，或以“白名单项 + 空格”开头（其后为参数）；支持 network ls 这类多词子命令
+    private static boolean isReadonly(Set<String> readonly, List<String> argv) {
+        StringBuilder joined = new StringBuilder();
+        for (int i = 1; i < argv.size(); i++) {
+            joined.append(i > 1 ? " " : "").append(argv.get(i).toLowerCase(Locale.ROOT));
+        }
+        String sub = joined.toString();
+        for (String allowed : readonly) {
+            if (sub.equals(allowed) || sub.startsWith(allowed + " ")) return true;
+        }
+        return false;
+    }
+
+    private static Set<String> readonly(String... subcommands) {
+        return Collections.unmodifiableSet(new HashSet<>(Arrays.asList(subcommands)));
     }
 
     private static Map<String, ShellCommand> catalog(String... commandLines) {

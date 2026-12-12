@@ -63,6 +63,7 @@ public class ShellCommandTest {
         assertAllowed(ShellCommand.of("docker", "ps"));
         assertAllowed(ShellCommand.of("systemctl", "status", "nginx"));
         assertAllowed(ShellCommand.of("kubectl", "get", "pods"));
+        assertAllowed(ShellCommand.of("docker", "network", "ls")); // 多词子命令
     }
 
     private static void assertAllowed(ShellCommand command) {
