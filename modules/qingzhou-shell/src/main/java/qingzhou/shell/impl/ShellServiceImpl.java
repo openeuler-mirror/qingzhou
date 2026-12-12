@@ -1,17 +1,11 @@
-package qingzhou.shell;
+package qingzhou.shell.impl;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
+import java.util.*;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -20,18 +14,21 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
+import qingzhou.shell.ShellResult;
+import qingzhou.shell.ShellService;
 
 /**
- * 只读命令执行器：固定 argv 直启（永不经过 shell，元字符没有解释路径）、关闭 stdin、
- * 超时 kill、输出截断、并发闸。中心本地实例与 agent 端点共用本实现，安全口径只此一处。
+ * {@link ShellService} 的实现：固定 argv 直启、关闭 stdin、超时 kill、输出截断、并发闸与
+ * 执行指标采集。中心本地实例与 agent 端点经同一 OSGi 服务使用本实现，安全口径只此一处。
  */
-@Component(property = MetricProvider.PROVIDER_ID + "=" + ShellConstants.METRIC_PROVIDER_ID,
-        service = {ShellExecutor.class, MetricProvider.class})
-public class ShellExecutor implements MetricProvider {
+@Component(property = MetricProvider.PROVIDER_ID + "=" + ShellService.METRIC_PROVIDER_ID)
+public class ShellServiceImpl implements ShellService, MetricProvider {
     // 只读诊断无需并行，上限防止并发请求把宿主机资源打满
     private static final int MAX_CONCURRENT = 2;
     // netstat/ps 等输出可能很大：截断防止单次响应撑爆内存与加密信封
     private static final int MAX_OUTPUT_BYTES = 64 * 1024;
+    // 所有命令统一执行超时上限
+    private static final long MAX_TIMEOUT_MILLIS = 30_000;
 
     private final Semaphore permits = new Semaphore(MAX_CONCURRENT);
     private final AtomicLong executions = new AtomicLong();
@@ -55,7 +52,7 @@ public class ShellExecutor implements MetricProvider {
         watchdog.shutdownNow();
     }
 
-    public ShellResult execute(ShellCommand command) throws Exception {
+    ShellResult execute(ShellCommand command) throws Exception {
         if (!permits.tryAcquire()) {
             busy.incrementAndGet();
             throw new IllegalStateException("shell executor busy");
@@ -70,6 +67,36 @@ public class ShellExecutor implements MetricProvider {
         }
     }
 
+    @Override
+    public ShellResult execute(Map<?, ?> request) throws Exception {
+        Object name = request.get("command");
+        if (!(name instanceof String)) {
+            throw new IllegalArgumentException("missing command");
+        }
+        ShellCommand command = ShellCommand.forCurrentOs().get(name);
+        if (command == null) { // 内建外一律视为中心授权的自定义命令，argv 由中心下发
+            command = customCommand(request);
+        }
+        ShellCommand.validate(command);
+        return execute(command);
+    }
+
+    private ShellCommand customCommand(Map<?, ?> request) {
+        Object argvObj = request.get("argv");
+        if (!(argvObj instanceof List) || ((List<?>) argvObj).isEmpty()) {
+            throw new IllegalArgumentException("missing argv");
+        }
+        List<?> argvList = (List<?>) argvObj;
+        String[] argv = new String[argvList.size()];
+        for (int i = 0; i < argv.length; i++) {
+            if (!(argvList.get(i) instanceof String)) {
+                throw new IllegalArgumentException("invalid argv");
+            }
+            argv[i] = (String) argvList.get(i);
+        }
+        return ShellCommand.of(argv);
+    }
+
     private ShellResult run(ShellCommand command, long begin) throws Exception {
         Process process;
         try {
@@ -77,7 +104,7 @@ public class ShellExecutor implements MetricProvider {
         } catch (IOException e) {
             // 命令不存在是环境事实而非通道故障：按 shell 约定回 127，让终端直接呈现
             notFound.incrementAndGet();
-            return new ShellResult(127, "command not found: " + command.name, false,
+            return new ShellResult(127, "command not found: " + command.argv.get(0), false,
                     System.currentTimeMillis() - begin, String.join(" ", command.argv));
         }
 
@@ -86,7 +113,7 @@ public class ShellExecutor implements MetricProvider {
         ScheduledFuture<?> kill = watchdog.schedule(() -> {
             timedOut.set(true);
             process.destroyForcibly();
-        }, command.timeoutMillis, TimeUnit.MILLISECONDS);
+        }, MAX_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
 
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         boolean truncated = false;
@@ -109,7 +136,7 @@ public class ShellExecutor implements MetricProvider {
             long duration = System.currentTimeMillis() - begin;
             if (timedOut.get()) {
                 timeouts.incrementAndGet();
-                String output = decode(buffer) + "\n[execution timeout (" + command.timeoutMillis / 1000 + "s), process killed]";
+                String output = decode(buffer) + "\n[execution timeout (" + MAX_TIMEOUT_MILLIS / 1000 + "s), process killed]";
                 return new ShellResult(124, output, truncated, duration, executed);
             }
             executions.incrementAndGet();

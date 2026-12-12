@@ -1,0 +1,140 @@
+package qingzhou.shell.impl;
+
+import java.util.*;
+import java.util.regex.Pattern;
+
+/**
+ * WebShell 命令域：白名单条目数据 + 内建目录（fail-closed 基线）+ 危险校验（中心与 agent 同口径）。
+ * argv 是命令行的唯一来源，用户输入只用于查表；只读 flag 固化在内建目录，不接受外部参数。
+ */
+public final class ShellCommand {
+    private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_-]{0,31}");
+
+    // —— 危险校验 ——
+    // shell/解释器、破坏、越权、下载、定时、版本控制（可触发钩子）一律拒绝
+    private static final Set<String> DANGEROUS_COMMANDS = new HashSet<>(Arrays.asList(
+            "sh", "bash", "dash", "zsh", "ksh", "cmd", "powershell", "python", "perl", "ruby", "node",
+            "rm", "mv", "dd", "mkfs", "fdisk", "parted", "truncate",
+            "sudo", "su", "chmod", "chown", "chgrp", "useradd", "userdel", "passwd",
+            "reboot", "shutdown", "halt", "poweroff",
+            "kill", "killall", "pkill",
+            "mount", "umount",
+            "curl", "wget", "nc", "scp", "rsync", "ssh", "telnet", "ftp",
+            "crontab", "at",
+            "git"));
+
+    // 灰命令只放行只读子命令，其余一律拒绝
+    private static final Set<String> READONLY_SUBCOMMANDS = new HashSet<>(Arrays.asList(
+            "systemctl status", "systemctl list-units", "systemctl list-unit-files", "systemctl show",
+            "systemctl is-active", "systemctl is-enabled",
+            "docker ps", "docker images", "docker logs", "docker inspect", "docker stats", "docker version",
+            "docker info", "docker network ls", "docker volume ls",
+            "kubectl get", "kubectl describe", "kubectl logs", "kubectl top", "kubectl explain", "kubectl version"));
+
+    // 危险形态：虽不走 shell，仍从严拒绝，避免管理员误写依赖 shell 语义的命令
+    private static final String[] DANGEROUS_TOKENS =
+            {"|", ";", "&", ">", "<", "$(", "`", "*", "?", "-delete", "-exec", "-ok", "--force"};
+
+    // 高敏感路径子串（凭据/密钥），命中即拒
+    private static final String[] SENSITIVE_PATHS =
+            {"/etc/shadow", "/etc/gshadow", "id_rsa", "id_dsa", ".pem", ".key",
+                    ".aws/credentials", "kubeconfig", ".kube/config", "token"};
+
+    // —— 内建目录（只收零参数只读或固化只读 flag 的形态） ——
+    private static final Map<String, ShellCommand> LINUX = catalog(
+            "uptime",
+            "date",
+            "hostname",
+            "vmstat",
+            "uname -a",
+            "lscpu",
+            "nproc",
+            "free -m",
+            "df -h",
+            "whoami",
+            "id",
+            "pwd",
+            "w",
+            "last",
+            "ifconfig",
+            "netstat -tuln",
+            "ss -tuln",
+            "ps aux",
+            "jps");
+
+    private static final Map<String, ShellCommand> WINDOWS = catalog(
+            "hostname",
+            "whoami",
+            "ipconfig",
+            "tasklist",
+            "netstat -an",
+            "systeminfo",
+            "jps");
+
+    public final List<String> argv;
+
+    private ShellCommand(String... argv) {
+        this.argv = Collections.unmodifiableList(Arrays.asList(argv));
+    }
+
+    // 自定义命令统一构造入口：argv 为完整形态（首元素即命令名），安全裁决在 validate
+    public static ShellCommand of(String... argv) {
+        return new ShellCommand(argv);
+    }
+
+    public static Map<String, ShellCommand> forCurrentOs() {
+        return forOs(System.getProperty("os.name", ""));
+    }
+
+    // 按实例上报的 os 字符串取目录：含 win 视为 Windows，否则 Linux
+    public static Map<String, ShellCommand> forOs(String os) {
+        return isWindowsOs(os) ? WINDOWS : LINUX;
+    }
+
+    public static boolean isWindowsOs(String os) {
+        return os != null && os.toLowerCase(Locale.ROOT).contains("win");
+    }
+
+    public static void validate(ShellCommand command) {
+        if (command == null || command.argv == null || command.argv.isEmpty()
+                || !NAME.matcher(command.argv.get(0)).matches()) {
+            throw new IllegalArgumentException("invalid command name");
+        }
+
+        // NAME 只允许小写字母/数字/下划线/连字符，argv[0] 已无路径分隔符与大小写差异
+        String base = command.argv.get(0).toLowerCase(Locale.ROOT);
+        if (DANGEROUS_COMMANDS.contains(base)) {
+            throw new IllegalArgumentException("dangerous command");
+        }
+
+        if ("systemctl".equals(base) || "docker".equals(base) || "kubectl".equals(base)) {
+            String sub = command.argv.size() < 2 ? "" : command.argv.get(1).toLowerCase(Locale.ROOT);
+            if (!READONLY_SUBCOMMANDS.contains(base + " " + sub)) {
+                throw new IllegalArgumentException("non-readonly subcommand");
+            }
+        }
+
+        for (String arg : command.argv) {
+            for (String token : DANGEROUS_TOKENS) {
+                if (arg.contains(token)) {
+                    throw new IllegalArgumentException("dangerous argument");
+                }
+            }
+            String lower = arg.toLowerCase(Locale.ROOT);
+            for (String sensitive : SENSITIVE_PATHS) {
+                if (lower.contains(sensitive)) {
+                    throw new IllegalArgumentException("sensitive path");
+                }
+            }
+        }
+    }
+
+    private static Map<String, ShellCommand> catalog(String... commandLines) {
+        Map<String, ShellCommand> map = new LinkedHashMap<>();
+        for (String line : commandLines) {
+            ShellCommand command = new ShellCommand(line.split("\\s+"));
+            map.put(command.argv.get(0), command);
+        }
+        return Collections.unmodifiableMap(map);
+    }
+}

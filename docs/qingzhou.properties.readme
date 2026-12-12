@@ -75,6 +75,10 @@ qingzhou-registry.health_check_interval_seconds=注册中心检测远端实例�
 qingzhou-registry.expire_timeout_seconds=远端实例失联判定阈值，单位秒，默认 12，应明显大于 agent 的心跳周期
 qingzhou-registry.trust_advertised_host=是否采信 agent 自报的对外地址，默认 false；仅反代/NAT 部署开启，开启后持域密钥者可把注册中心流量导向任意内网 host:port（SSRF），谨慎启用
 
+# docs
+qingzhou-docs.doc_max_bytes=单篇平台文档的字节上限，超出则跳过该文档，默认 1048576（1MB），范围 1~10485760
+qingzhou-docs.summary_chars=AI 文档清单中每篇文档注入的摘要字符数，默认 300，范围 50~2000；超出部分由 AI 按需调用读取工具获取
+
 # shell
 qingzhou-shell.shell_roles=允许使用实例中心 WebShell（只读命令终端）的角色，逗号分隔；留空表示功能关闭（全员 403），* 表示任意已认证用户
 
@@ -169,9 +173,6 @@ qingzhou-ai-memory.history_max_messages=注入模型的历史消息条数上限�
 
 # ai-skill-registry
 qingzhou-ai-skill-registry.doc_max_bytes=技能包 SKILL.md 的字节上限，超出则跳过该技能包，默认 98304（96KB），范围 1024~1048576
-
-# ai-skill-platform-knowledge
-qingzhou-ai-skill-platform-knowledge.doc_max_bytes=知识库单实例文档总字节上限，默认 1048576（1MB），范围 1~10485760
 
 # ai-skill-mcp-connector
 qingzhou-ai-skill-mcp-connector.read_timeout_seconds=单次 MCP 请求的读取超时，单位秒，范围 1~600，默认 60，超时按工具调用失败处理

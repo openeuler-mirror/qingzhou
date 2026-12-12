@@ -207,6 +207,11 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <artifactId>qingzhou-docs</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <artifactId>qingzhou-agent</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
@@ -243,11 +248,6 @@
         </dependency>
         <dependency>
             <artifactId>qingzhou-ai-skill-health-check</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <artifactId>qingzhou-ai-skill-platform-knowledge</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
