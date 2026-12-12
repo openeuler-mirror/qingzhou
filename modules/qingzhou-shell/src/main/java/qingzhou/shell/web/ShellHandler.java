@@ -1,4 +1,4 @@
-package qingzhou.registry.web;
+package qingzhou.shell.web;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -25,16 +25,17 @@ import qingzhou.logger.audit.AuditEvent;
 import qingzhou.logger.audit.AuditLogger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
-import qingzhou.registry.AgentShellService;
-import qingzhou.registry.BuiltinShellCatalog;
 import qingzhou.registry.Constants;
 import qingzhou.registry.PermissionChecker;
 import qingzhou.registry.Registry;
-import qingzhou.registry.ShellCommand;
-import qingzhou.registry.ShellCommandValidator;
-import qingzhou.registry.ShellExecutor;
-import qingzhou.registry.ShellResult;
-import qingzhou.registry.impl.ShellCatalogStore;
+import qingzhou.shell.BuiltinShellCatalog;
+import qingzhou.shell.ShellCommand;
+import qingzhou.shell.ShellCommandValidator;
+import qingzhou.shell.ShellConstants;
+import qingzhou.shell.ShellExecutor;
+import qingzhou.shell.ShellResult;
+import qingzhou.shell.impl.AgentShellService;
+import qingzhou.shell.impl.ShellCatalogStore;
 
 /**
  * 实例中心 WebShell 入口：shell_roles 角色闸门（未配置即全关）+ 命令名格式校验 + 逐次审计。
@@ -43,12 +44,13 @@ import qingzhou.registry.impl.ShellCatalogStore;
  * 本实例（-）在中心进程内直接执行，远端实例经 AgentShellService 加密通道委派 agent；
  * 本层校验只挡脏输入与明显危险命令，最终裁决仍在执行点完成。
  */
-@Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = {HttpHandler.HANDLE_PATH + "=/shell", HttpHandler.HANDLE_METHODS + "=POST",
-                MetricProvider.PROVIDER_ID + "=registry"},
+@Component(configurationPid = "qingzhou-shell", configurationPolicy = ConfigurationPolicy.REQUIRE,
+        property = {HttpHandler.HANDLE_PATH + "=/registry/shell", HttpHandler.HANDLE_PATH_ABSOLUTE + "=true",
+                HttpHandler.HANDLE_METHODS + "=POST",
+                MetricProvider.PROVIDER_ID + "=" + ShellConstants.METRIC_PROVIDER_ID},
         service = {HttpHandler.class, MetricProvider.class})
 public class ShellHandler implements HttpHandler, MetricProvider {
-    private static final String PATH_PREFIX = "/registry/shell/"; // HANDLE_PATH=/shell 加上 qingzhou-registry 的 bundle 前缀
+    private static final String PATH_PREFIX = "/registry/shell/"; // 绝对路径注册：路径沿用已发布前端的 URL，不随 bundle 前缀变化
     // 请求体只承载 op 与命令名：超限直接拒绝，不让畸形报文进入解析
     private static final int MAX_BODY_BYTES = 4096;
     private static final Pattern COMMAND_PATTERN = Pattern.compile("[a-z][a-z0-9_-]{0,31}");

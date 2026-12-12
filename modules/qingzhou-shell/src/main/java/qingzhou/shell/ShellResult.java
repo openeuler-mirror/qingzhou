@@ -1,4 +1,4 @@
-package qingzhou.registry;
+package qingzhou.shell;
 
 import java.util.LinkedHashMap;
 import java.util.Map;

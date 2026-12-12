@@ -1,4 +1,4 @@
-package qingzhou.registry.impl;
+package qingzhou.shell.impl;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -10,7 +10,7 @@ import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-import qingzhou.registry.ShellCommand;
+import qingzhou.shell.ShellCommand;
 
 /**
  * 配置文件加载：合法命令进入目录、危险/重复命令被忽略、修改文件后热加载。

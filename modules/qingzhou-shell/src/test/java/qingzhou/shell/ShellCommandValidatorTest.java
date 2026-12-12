@@ -1,4 +1,4 @@
-package qingzhou.registry;
+package qingzhou.shell;
 
 import org.testng.Assert;
 import org.testng.annotations.Test;

@@ -1,4 +1,4 @@
-package qingzhou.registry.impl;
+package qingzhou.shell.impl;
 
 import java.nio.charset.StandardCharsets;
 
@@ -10,9 +10,8 @@ import qingzhou.http.client.HttpClient;
 import qingzhou.http.client.HttpMethod;
 import qingzhou.http.client.Response;
 import qingzhou.registry.AgentDomainService;
-import qingzhou.registry.AgentShellService;
-import qingzhou.registry.Constants;
 import qingzhou.registry.Registry;
+import qingzhou.shell.ShellConstants;
 
 @Component(service = AgentShellService.class)
 public class AgentShellServiceImpl implements AgentShellService {
@@ -35,11 +34,11 @@ public class AgentShellServiceImpl implements AgentShellService {
 
         String protocol = instance.isSslEnabled() ? "https" : "http";
         String url = protocol + "://" + instance.getHost() + ":" + instance.getPort()
-                + instance.getContextPath() + "/agent" + Constants.REMOTE_SHELL_URI;
+                + instance.getContextPath() + "/agent" + ShellConstants.REMOTE_SHELL_URI;
 
         EpochKeyRotatingCipher cipher = agentDomainService.getInstanceCipher(
                 instance.getDomain(), instance.getInstanceSecret());
-        byte[] aad = agentDomainService.aadForAgent(instance.getId(), Constants.REMOTE_SHELL_URI);
+        byte[] aad = agentDomainService.aadForAgent(instance.getId(), ShellConstants.REMOTE_SHELL_URI);
         byte[] encrypted = cipher.encrypt(requestJson.getBytes(StandardCharsets.UTF_8), aad);
         Response response = httpClient.send(httpClient.buildRequest(url)
                 .trustAllCertificates() // 受控内网降级：跳过注册中心自签证书校验，需 allow_ssl_trust_all=true

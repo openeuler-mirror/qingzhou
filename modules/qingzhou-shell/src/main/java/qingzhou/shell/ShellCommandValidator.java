@@ -1,4 +1,4 @@
-package qingzhou.registry;
+package qingzhou.shell;
 
 import java.util.Arrays;
 import java.util.HashSet;

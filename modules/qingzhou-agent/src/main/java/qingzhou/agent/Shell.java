@@ -11,12 +11,7 @@ import qingzhou.http.server.HttpRequest;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.registry.AgentDomainService;
-import qingzhou.registry.BuiltinShellCatalog;
-import qingzhou.registry.Constants;
-import qingzhou.registry.ShellCommand;
-import qingzhou.registry.ShellCommandValidator;
-import qingzhou.registry.ShellExecutor;
-import qingzhou.registry.ShellResult;
+import qingzhou.shell.*;
 
 /**
  * WebShell 端点：只应答内建目录命令或中心授权的自定义只读命令。
@@ -25,7 +20,7 @@ import qingzhou.registry.ShellResult;
  * 信封加密、AAD 绑定与防重放由基座承担，与 invoke/metrics 同一攻击面。
  */
 @Component(property = {
-        HttpHandler.HANDLE_PATH + "=" + Constants.REMOTE_SHELL_URI,
+        HttpHandler.HANDLE_PATH + "=" + ShellConstants.REMOTE_SHELL_URI,
         HttpHandler.HANDLE_NO_AUTH + "=true",
         HttpHandler.HANDLE_METHODS + "=POST"},
         service = HttpHandler.class)
@@ -57,7 +52,7 @@ public class Shell extends AbstractAgentHandler {
 
     @Override
     protected String uriName() {
-        return Constants.REMOTE_SHELL_URI;
+        return ShellConstants.REMOTE_SHELL_URI;
     }
 
     @Override

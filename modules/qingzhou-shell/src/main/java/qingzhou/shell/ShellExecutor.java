@@ -1,4 +1,4 @@
-package qingzhou.registry;
+package qingzhou.shell;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -25,7 +25,7 @@ import qingzhou.monitor.api.MetricProvider;
  * 只读命令执行器：固定 argv 直启（永不经过 shell，元字符没有解释路径）、关闭 stdin、
  * 超时 kill、输出截断、并发闸。中心本地实例与 agent 端点共用本实现，安全口径只此一处。
  */
-@Component(property = MetricProvider.PROVIDER_ID + "=shell",
+@Component(property = MetricProvider.PROVIDER_ID + "=" + ShellConstants.METRIC_PROVIDER_ID,
         service = {ShellExecutor.class, MetricProvider.class})
 public class ShellExecutor implements MetricProvider {
     // 只读诊断无需并行，上限防止并发请求把宿主机资源打满

@@ -1,4 +1,4 @@
-package qingzhou.registry.impl;
+package qingzhou.shell.impl;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,9 +14,9 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.logger.Logger;
-import qingzhou.registry.BuiltinShellCatalog;
-import qingzhou.registry.ShellCommand;
-import qingzhou.registry.ShellCommandValidator;
+import qingzhou.shell.BuiltinShellCatalog;
+import qingzhou.shell.ShellCommand;
+import qingzhou.shell.ShellCommandValidator;
 
 /**
  * WebShell 命令目录聚合（中心侧唯一入口）：内建目录（fail-closed 基线）+ 配置文件自定义命令。
@@ -24,7 +24,7 @@ import qingzhou.registry.ShellCommandValidator;
  * '#' 注释、无 OS 前缀；命令在目标系统不存在时自然返回 127，故无需按 OS 分节。
  * 文件 mtime 变化即热加载，无需重启；非法 / 危险 / 与内建重名的行被忽略，内建目录不受影响。
  */
-@Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
+@Component(configurationPid = "qingzhou-shell", configurationPolicy = ConfigurationPolicy.REQUIRE,
         service = ShellCatalogStore.class)
 public class ShellCatalogStore {
     private static final String FILE_NAME = "shell-commands.conf";
