@@ -1,7 +1,9 @@
 package qingzhou.ai.memory.impl;
 
-import java.io.File;
-import java.util.*;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.testng.Assert;
@@ -70,17 +72,7 @@ public class ConversationStoreImplTest {
             }
 
             @Override
-            public Store buildMemoryStore() {
-                return new FailingStore();
-            }
-
-            @Override
-            public Store buildFileStore(File baseDir) {
-                return new FailingStore();
-            }
-
-            @Override
-            public CacheStore cache(String storeName) {
+            public CacheStore getCacheStore(String storeName) {
                 throw new UnsupportedOperationException("cache is not used by this test");
             }
         };

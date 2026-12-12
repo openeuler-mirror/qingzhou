@@ -36,14 +36,14 @@ final class RedisCache extends RedisSupport implements CacheStore {
     }
 
     @Override
-    public long increment(String key, long ttlMillis) {
+    public long incrementAndGet(String key, long ttlMillis) {
         checkKey(key);
         checkTtl(ttlMillis);
         return (Long) exec("EVAL", INCR_EXPIRE, "1", prefix + key, String.valueOf(ttlMillis));
     }
 
     @Override
-    public boolean putIfAbsent(String key, long ttlMillis) {
+    public boolean setIfAbsent(String key, long ttlMillis) {
         checkKey(key);
         checkTtl(ttlMillis);
         return "OK".equals(exec("SET", prefix + key, "1", "PX", String.valueOf(ttlMillis), "NX"));

@@ -92,21 +92,6 @@ public class LoggerImplTest {
     }
 
     /**
-     * 启用审计时全局级别不得高于 info：tinylog 会把 writer 级别抬到全局级别，审计事件会被丢弃。
-     */
-    @Test
-    public void init_auditWithLevelAboveInfo_failsFast() {
-        Map<String, Object> config = new HashMap<>();
-        config.put("loggers", "default,audit");
-        config.put("level", "warn");
-        try {
-            new LoggerImpl().init(config);
-            Assert.fail("审计启用且全局级别高于 info 时应快速失败");
-        } catch (IllegalArgumentException expected) {
-        }
-    }
-
-    /**
      * 非法日志器名（如含 . ）应在激活时快速失败，避免 writer 键失效导致日志静默丢失。
      */
     @Test

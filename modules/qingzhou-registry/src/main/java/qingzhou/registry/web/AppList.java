@@ -1,6 +1,9 @@
 package qingzhou.registry.web;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 import org.osgi.service.component.annotations.Component;
@@ -9,7 +12,9 @@ import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.json.Json;
-import qingzhou.registry.*;
+import qingzhou.registry.AppStubLocal;
+import qingzhou.registry.I18nService;
+import qingzhou.registry.Registry;
 
 @Component(property = HttpHandler.HANDLE_PATH + "=/app/list",
         service = {AppList.class, HttpHandler.class})
@@ -67,8 +72,10 @@ public class AppList extends AbstractMetaHandler {
         // 探测型应用才有值，用于前端区分同名的多实例
         appInfo.put("detectedPath", app.detectedPath);
         // 设置应用状态
-        appInfo.put("state", getState(app, app.detectionEnabled && appStubLocal != null
-                ? appStubLocal.getAppContext().getDetectedPid() : app.detectedPid));
+        appInfo.put("state", getState(app,
+                app.detectionEnabled && appStubLocal != null
+                        ? appStubLocal.getAppContext().getDetectedPid()
+                        : app.detectedPid));
 
         return appInfo;
     }

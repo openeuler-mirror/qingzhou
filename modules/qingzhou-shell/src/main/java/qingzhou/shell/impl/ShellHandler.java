@@ -30,7 +30,7 @@ import qingzhou.shell.impl.ShellCommand.Os;
  * 执行前经 {@link ShellCommand#validate} 统一危险校验（中心与 agent 两侧一致，双保险），裁决仍在执行点完成。
  */
 @Component(configurationPid = "qingzhou-shell", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = {HttpHandler.HANDLE_PATH + "=/registry/shell",
+        property = {HttpHandler.HANDLE_PATH + "=/", HttpHandler.HANDLE_METHODS + "=POST",
                 MetricProvider.PROVIDER_ID + "=" + ShellService.METRIC_PROVIDER_ID})
 public class ShellHandler implements HttpHandler, MetricProvider {
     private static final int MAX_BODY_BYTES = 4096;
@@ -78,7 +78,7 @@ public class ShellHandler implements HttpHandler, MetricProvider {
             denied.incrementAndGet();
             logger.warn("shell forbidden: instance=" + Logs.sanitize(instanceId) + ", user=" + Logs.sanitize(httpRequest.getPrincipal()));
             if ("execute".equals(op)) {
-                audit(httpRequest, instanceId, commandOf(body), "failure", "forbidden");
+                audit(httpRequest, instanceId, commandOf(body), false, "forbidden");
             }
             httpResponse.status(403).send("Forbidden").finish();
             return;
@@ -112,7 +112,7 @@ public class ShellHandler implements HttpHandler, MetricProvider {
         String command = commandOf(body);
         if (command == null || ShellCommand.isInvalidName(command)) {
             rejected.incrementAndGet();
-            audit(httpRequest, instanceId, "-", "failure", "invalid command");
+            audit(httpRequest, instanceId, "-", false, "invalid command");
             httpResponse.status(400).finish();
             return;
         }
@@ -133,17 +133,17 @@ public class ShellHandler implements HttpHandler, MetricProvider {
                     ? json.toJson(shellService.execute(payload))
                     : shellRemote.execute(instanceId, json.toJson(payload));
             ok.incrementAndGet();
-            audit(httpRequest, instanceId, command, "success", "exitCode=" + exitCodeOf(resultJson));
+            audit(httpRequest, instanceId, command, true, "exitCode=" + exitCodeOf(resultJson));
             httpResponse.contentTypeJsonUtf8().send(resultJson);
         } catch (IllegalArgumentException e) { // 未知/离线实例，或未知/危险命令
             rejected.incrementAndGet();
-            audit(httpRequest, instanceId, command, "failure",
+            audit(httpRequest, instanceId, command, false,
                     e.getMessage() == null ? "rejected" : e.getMessage());
             httpResponse.status(400).finish();
         } catch (Exception e) {
             errors.incrementAndGet();
             logger.error("shell execute failed: instance=" + Logs.sanitize(instanceId), e);
-            audit(httpRequest, instanceId, command, "failure", "error=" + e.getClass().getSimpleName());
+            audit(httpRequest, instanceId, command, false, "error=" + e.getClass().getSimpleName());
             httpResponse.status(502).send("shell request failed").finish();
         }
     }
@@ -158,11 +158,11 @@ public class ShellHandler implements HttpHandler, MetricProvider {
     }
 
     // 主机级命令通道虽只读，仍按 Invoke 对「无法判定读写的动作按写保守处理」的同一口径逐次审计；catalog 不审计。
-    private void audit(HttpRequest httpRequest, String instanceId, String command, String result, String detail) {
+    private void audit(HttpRequest httpRequest, String instanceId, String command, boolean success, String detail) {
         String commandText = command == null || command.isEmpty() ? "-" : command;
         String detailText = "command=" + commandText + (detail == null || detail.isEmpty() ? "" : " " + detail);
         auditLogger.record(AuditEvent.of(httpRequest.getPrincipal(), "shell", "instance",
-                instanceId, result, httpRequest.getRemoteHost(), httpRequest.getTraceId(), detailText));
+                instanceId, success, httpRequest.getRemoteHost(), httpRequest.getTraceId(), detailText));
     }
 
     private Map<?, ?> parseBody(HttpRequest httpRequest) {

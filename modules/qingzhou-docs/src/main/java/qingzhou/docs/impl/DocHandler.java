@@ -14,7 +14,7 @@ import qingzhou.json.Json;
  * 平台文档的 HTTP 出口：按 name 返回单篇文档，供管控台页面展示，前端不再各自保存一份。
  * 文档读不到（开发目录、精简部署）返回 404，不属于服务异常。
  */
-@Component(property = {HttpHandler.HANDLE_PATH + "=/", HttpHandler.HANDLE_METHODS + "=GET"})
+@Component(property = {HttpHandler.HANDLE_PATH + "=/integration", HttpHandler.HANDLE_METHODS + "=GET"})
 public class DocHandler implements HttpHandler {
     @Reference
     private Json json;
@@ -23,12 +23,6 @@ public class DocHandler implements HttpHandler {
 
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
-        String path = httpRequest.getPath();
-        if (!"/integration".equals(path)) {
-            httpResponse.status(404);
-            return;
-        }
-
         String name = "集成接口.md";
         String content = docs.text(name); // 表里没有即文档不存在，非法文件名自然落到 404
         Map<String, Object> result = new HashMap<>();

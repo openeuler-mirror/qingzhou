@@ -70,7 +70,7 @@ public class AuthManager {
     }
 
     private void audit(String detail, HttpRequest httpRequest) {
-        auditLogger.record(AuditEvent.of("", "authenticate", "auth", "", "failure",
+        auditLogger.record(AuditEvent.of("", "authenticate", "auth", "", false,
                 httpRequest.getRemoteHost(), httpRequest.getTraceId(), detail));
     }
 

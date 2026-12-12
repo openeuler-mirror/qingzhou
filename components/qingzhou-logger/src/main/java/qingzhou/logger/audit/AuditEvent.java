@@ -1,6 +1,8 @@
 package qingzhou.logger.audit;
 
-import java.time.*;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
 /**
@@ -62,7 +64,7 @@ public interface AuditEvent {
     }
 
     static AuditEvent of(String actor, String action, String targetType, String targetId,
-                         String result, String clientIp, String traceId, String detail) {
+                         boolean success, String clientIp, String traceId, String detail) {
         return new AuditEvent() {
             @Override
             public String actor() {
@@ -86,7 +88,7 @@ public interface AuditEvent {
 
             @Override
             public String result() {
-                return result;
+                return success ? "success" : "failure";
             }
 
             @Override
@@ -104,9 +106,5 @@ public interface AuditEvent {
                 return detail;
             }
         };
-    }
-
-    static AuditEvent of(String actor, String action, String result, String detail) {
-        return of(actor, action, "", "", result, "", "", detail);
     }
 }

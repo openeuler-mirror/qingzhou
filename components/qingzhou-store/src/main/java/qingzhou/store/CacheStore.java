@@ -30,10 +30,10 @@ public interface CacheStore {
      * 仅在 key 不存在或已过期时设置存活期，即固定的计数窗口不随每次自增滑动；
      * 已有值不可解析为整数时抛出 {@link IllegalStateException}，且不改变原值。
      */
-    long increment(String key, long ttlMillis);
+    long incrementAndGet(String key, long ttlMillis);
 
     /**
      * 原子占位：仅当 key 不存在或已过期时登记成功并返回 true，否则返回 false 且不改变原值与原存活期。
      */
-    boolean putIfAbsent(String key, long ttlMillis);
+    boolean setIfAbsent(String key, long ttlMillis);
 }

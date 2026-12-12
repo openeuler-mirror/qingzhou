@@ -1,10 +1,6 @@
 package qingzhou.registry.web;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -25,8 +21,7 @@ import qingzhou.registry.Registry;
  * 数据全部来自注册中心内存，不对实例发起调用，所以离线实例及其上的应用也能列出。
  * 在线状态和心跳时间实时变化，所以不走 cache_key 缓存，每次都返回完整数据。
  */
-@Component(property = HttpHandler.HANDLE_PATH + "=/ledger",
-        service = {LedgerHandler.class, HttpHandler.class})
+@Component(property = HttpHandler.HANDLE_PATH + "=/ledger")
 public class LedgerHandler implements HttpHandler {
     @Reference
     private Registry registry;
@@ -47,13 +42,17 @@ public class LedgerHandler implements HttpHandler {
         List<Map<String, Object>> apps = new ArrayList<>();
 
         InstanceInfo local = registry.getLocalInstance();
-        instances.add(instance(local, true));
+        Map<String, Object> localItem = instance(local, true);
+        instances.add(localItem);
         for (String appCode : registry.getAllLocalApps()) {
             AppStubLocal stub = registry.getLocalApp(appCode);
             if (stub == null || stub.getAppMeta() == null) continue;
             App app = stub.getAppMeta().getApp();
-            if (app != null) apps.add(app(local, app, detectedPid(stub), true, lang));
+            if (app != null) {
+                apps.add(app(local, app, stub.getAppContext() == null ? null : stub.getAppContext().getDetectedPid(), true, lang));
+            }
         }
+        localItem.put("appCount", apps.size());
 
         List<InstanceInfo> remotes = new ArrayList<>();
         for (String id : registry.getAllRemoteInstances()) {
@@ -61,24 +60,8 @@ public class LedgerHandler implements HttpHandler {
             if (remote != null) remotes.add(remote); // 实例可能被健康检查并发移除
         }
         remotes.sort(Comparator.comparing(InstanceInfo::getHost));
-        for (InstanceInfo remote : remotes) {
-            instances.add(instance(remote, true));
-            for (AppMeta appMeta : remote.getAppMetas()) addRemoteApp(apps, remote, appMeta, true, lang);
-        }
-        for (InstanceInfo offline : registry.getOfflineInstances()) {
-            instances.add(instance(offline, false));
-            for (AppMeta appMeta : offline.getAppMetas()) addRemoteApp(apps, offline, appMeta, false, lang);
-        }
-
-        // 应用数按台账中实际列出的应用统计，与下方应用列表保持一致
-        Map<String, Integer> appCounts = new HashMap<>();
-        for (Map<String, Object> item : apps) {
-            String instanceId = (String) item.get("instanceId");
-            appCounts.put(instanceId, appCounts.getOrDefault(instanceId, 0) + 1);
-        }
-        for (Map<String, Object> item : instances) {
-            item.put("appCount", appCounts.getOrDefault((String) item.get("instanceId"), 0));
-        }
+        for (InstanceInfo remote : remotes) addInstance(instances, apps, remote, true, lang);
+        for (InstanceInfo offline : registry.getOfflineInstances()) addInstance(instances, apps, offline, false, lang);
 
         Map<String, Object> data = new HashMap<>();
         data.put("instances", instances);
@@ -86,16 +69,20 @@ public class LedgerHandler implements HttpHandler {
         return data;
     }
 
-    private Long detectedPid(AppStubLocal stub) {
-        return stub.getAppContext() == null ? null : stub.getAppContext().getDetectedPid();
-    }
-
+    // 写入一个远端实例（在线或离线）及其应用；应用数按实际列出的应用统计。
     // 远程实例的应用元数据随注册报文上报，直接从实例信息里取，不发起远程调用。
     // 探测型应用的进程号由实例随注册报文更新（状态变化会触发重新注册），与应用列表接口的判定依据相同
-    private void addRemoteApp(List<Map<String, Object>> apps, InstanceInfo instance, AppMeta appMeta, boolean online, String lang) {
-        if (appMeta == null || appMeta.getApp() == null) return;
-        App app = appMeta.getApp();
-        apps.add(app(instance, app, app.detectedPid, online, lang));
+    private void addInstance(List<Map<String, Object>> instances, List<Map<String, Object>> apps,
+                             InstanceInfo info, boolean online, String lang) {
+        Map<String, Object> item = instance(info, online);
+        instances.add(item);
+        int before = apps.size();
+        for (AppMeta appMeta : info.getAppMetas()) {
+            if (appMeta != null && appMeta.getApp() != null) {
+                apps.add(app(info, appMeta.getApp(), appMeta.getApp().detectedPid, online, lang));
+            }
+        }
+        item.put("appCount", apps.size() - before);
     }
 
     private Map<String, Object> instance(InstanceInfo info, boolean online) {

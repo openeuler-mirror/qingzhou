@@ -6,7 +6,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.ComponentContext;
-import org.osgi.service.component.annotations.*;
+import org.osgi.service.component.annotations.Activate;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.Reference;
 import qingzhou.ai.ToolInterceptor;
 import qingzhou.ai.ToolService;
 import qingzhou.dto.RequestImpl;
@@ -16,7 +19,10 @@ import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.logger.audit.AuditEvent;
 import qingzhou.logger.audit.AuditLogger;
-import qingzhou.registry.*;
+import qingzhou.registry.AppStub;
+import qingzhou.registry.Constants;
+import qingzhou.registry.PermissionChecker;
+import qingzhou.registry.Registry;
 import qingzhou.registry.web.WebParameters;
 
 @Component(immediate = true)
@@ -127,7 +133,7 @@ public class ModelActionToolsRegistry {
                         return null;
                     } else {
                         audit(c.getPrincipal(), actionCode, modelCode, (String) toolArgs.get(WebParameters.DATA_ID),
-                                "failure", c.getClientIp(), c.getTraceId(), "forbidden");
+                                false, c.getClientIp(), c.getTraceId(), "forbidden");
                         return "操作执行失败：当前身份缺少对应工具执行权限，请检查权限配置后重试。";
                     }
                 }
@@ -191,21 +197,21 @@ public class ModelActionToolsRegistry {
         try {
             String result = json.toJson(response);
             String postInvokeMsg = postInvoke(actionCode, response);
-            audit(principal, actionCode, modelCode, dataId, response.isSuccess() ? "success" : "failure", clientIp, traceId, detail);
+            audit(principal, actionCode, modelCode, dataId, response.isSuccess(), clientIp, traceId, detail);
             return postInvokeMsg == null ? result : postInvokeMsg + "\n" + result;
         } catch (Exception e) {
             logger.error(e.getMessage(), e);
-            audit(principal, actionCode, modelCode, dataId, "failure", clientIp, traceId, "serialize failed");
+            audit(principal, actionCode, modelCode, dataId, false, clientIp, traceId, "serialize failed");
             return null;
         }
     }
 
     // 目标描述与 web 通道保持一致：model 或 model/id
-    private void audit(String actor, String actionCode, String modelCode, String dataId, String result,
+    private void audit(String actor, String actionCode, String modelCode, String dataId, boolean success,
                        String clientIp, String traceId, String detail) {
         if (Constants.READ_ONLY_ACTIONS.contains(actionCode)) return;
         String targetId = modelCode + (dataId == null || dataId.isEmpty() ? "" : "/" + dataId);
-        auditLogger.record(AuditEvent.of(actor, actionCode, "model", targetId, result, clientIp, traceId, detail));
+        auditLogger.record(AuditEvent.of(actor, actionCode, "model", targetId, success, clientIp, traceId, detail));
     }
 
     private void applyToolParameters(String actionCode, int index, Hashtable<String, String> properties) {

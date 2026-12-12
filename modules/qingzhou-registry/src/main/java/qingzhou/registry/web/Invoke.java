@@ -117,32 +117,32 @@ public class Invoke implements HttpHandler, MetricProvider {
             }
             prepared.app.invokeApp(prepared.request);
         } catch (Throwable e) {
-            if (audited) audit(prepared.request, "failure", "error=" + e.getClass().getSimpleName(), httpRequest);
+            if (audited) audit(prepared.request, false, "error=" + e.getClass().getSimpleName(), httpRequest);
             logger.error("http invoke failed", e);
             httpResponse.status(500);
             return;
         }
 
-        if (audited) audit(prepared.request, "success",
+        if (audited) audit(prepared.request, true,
                 "instance=" + prepared.request.getInstance() + ", app=" + prepared.request.getApp(), httpRequest);
         sendResponse(prepared.request, httpResponse);
     }
 
     // 与 handleBuiltin 同一匹配规则：拒绝分支据此跳过模型审计
     private boolean isBuiltinRequest(RequestImpl request) {
-        return find(request.getModel(), request.getAction()) != null;
+        return findBuiltinAppHandler(request.getModel(), request.getAction()) != null;
     }
 
     // 聚合与流式两条入口共用：命中内置请求即由处理器直接填响应
     private boolean handleBuiltin(AppStub app, RequestImpl request) {
-        BuiltinAppHandler builtin = find(request.getModel(), request.getAction());
+        BuiltinAppHandler builtin = findBuiltinAppHandler(request.getModel(), request.getAction());
         if (builtin == null) return false;
         builtin.handle(app, request);
         return true;
     }
 
     // 匹配规则只此一处：分派与权限豁免都以此为准，避免两边判定漂移
-    private BuiltinAppHandler find(String modelCode, String actionCode) {
+    private BuiltinAppHandler findBuiltinAppHandler(String modelCode, String actionCode) {
         for (BuiltinAppHandler handler : builtinHandlers) {
             if (handler.modelCode().equals(modelCode) && handler.actionCode().equals(actionCode)) return handler;
         }
@@ -154,7 +154,7 @@ public class Invoke implements HttpHandler, MetricProvider {
         return !Constants.READ_ONLY_ACTIONS.contains(request.getAction());
     }
 
-    private void audit(RequestImpl request, String result, String detail, HttpRequest httpRequest) {
+    private void audit(RequestImpl request, boolean success, String detail, HttpRequest httpRequest) {
         String targetId = request.getModel() + (request.getId() == null ? "" : "/" + request.getId());
         if (request.getAction().equals(Constants.ACTION_CODE_DELETE)) {
             String ids = request.getParameter(Constants.REQUEST_PARAMETER_IDS);
@@ -164,7 +164,7 @@ public class Invoke implements HttpHandler, MetricProvider {
             }
         }
         auditLogger.record(AuditEvent.of(httpRequest.getPrincipal(), request.getAction(), "model", targetId,
-                result, httpRequest.getRemoteHost(), httpRequest.getTraceId(), detail));
+                success, httpRequest.getRemoteHost(), httpRequest.getTraceId(), detail));
     }
 
     // 聚合与流式共用的请求准备：校验路由/应用/权限；错误分支须提前收尾，流式链路不能等到 onComplete
@@ -205,7 +205,7 @@ public class Invoke implements HttpHandler, MetricProvider {
                     + ", action=" + Logs.sanitize(request.getAction())
                     + ", user=" + Logs.sanitize(httpRequest.getPrincipal())
                     + ", host=" + Logs.sanitize(httpRequest.getRemoteHost()));
-            if (!isBuiltinRequest(request)) audit(request, "failure", "forbidden", httpRequest); // 内置请求不写模型审计
+            if (!isBuiltinRequest(request)) audit(request, false, "forbidden", httpRequest); // 内置请求不写模型审计
             httpResponse.status(403).send("Forbidden").finish();
             return true;
         }

@@ -59,7 +59,7 @@ final class MemoryCache implements CacheStore, Sweepable {
     }
 
     @Override
-    public long increment(String key, long ttlMillis) {
+    public long incrementAndGet(String key, long ttlMillis) {
         checkKey(key);
         checkTtl(ttlMillis);
         Entry next = data.compute(key, (k, entry) -> {
@@ -78,7 +78,7 @@ final class MemoryCache implements CacheStore, Sweepable {
     }
 
     @Override
-    public boolean putIfAbsent(String key, long ttlMillis) {
+    public boolean setIfAbsent(String key, long ttlMillis) {
         checkKey(key);
         checkTtl(ttlMillis);
         AtomicBoolean created = new AtomicBoolean();

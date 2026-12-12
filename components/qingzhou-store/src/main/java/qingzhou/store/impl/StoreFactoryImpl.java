@@ -1,6 +1,5 @@
 package qingzhou.store.impl;
 
-import java.io.File;
 import java.nio.file.Paths;
 import java.util.Collection;
 import java.util.Map;
@@ -72,10 +71,10 @@ public class StoreFactoryImpl implements StoreFactory {
     }
 
     @Override
-    public CacheStore cache(String cacheName) {
-        validateName("cache", cacheName);
+    public CacheStore getCacheStore(String storeName) {
+        validateName("cache", storeName);
         // 后端不支持协调语义时退化为进程内实现，而不是运行时抛异常：调用方无需感知后端
-        return caches.computeIfAbsent(cacheName, this::buildCache);
+        return caches.computeIfAbsent(storeName, this::buildCache);
     }
 
     private Store buildStore(String storeName) {
@@ -83,9 +82,9 @@ public class StoreFactoryImpl implements StoreFactory {
             case "redis":
                 return new RedisStore(redisClient, storeName);
             case "file":
-                return buildFileStore(Paths.get(instanceDir, "data/store", storeName).toFile());
+                return new FileStore(Paths.get(instanceDir, "data/store", storeName).toFile());
             default:
-                return buildMemoryStore();
+                return new MemoryStore();
         }
     }
 
@@ -109,16 +108,6 @@ public class StoreFactoryImpl implements StoreFactory {
                 StoreMetrics.sweepFailed();
             }
         }
-    }
-
-    @Override
-    public Store buildMemoryStore() {
-        return new MemoryStore();
-    }
-
-    @Override
-    public Store buildFileStore(File baseDir) {
-        return new FileStore(baseDir);
     }
 
     /**

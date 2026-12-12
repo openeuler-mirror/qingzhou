@@ -9,32 +9,32 @@ import org.testng.annotations.Test;
  */
 public class MemoryCacheTest {
     @Test
-    public void increment_doesNotRefreshTtl() throws Exception {
+    public void incrementAndGet_doesNotRefreshTtl() throws Exception {
         MemoryCache cache = new MemoryCache();
-        Assert.assertEquals(cache.increment("k", 400), 1L);
+        Assert.assertEquals(cache.incrementAndGet("k", 400), 1L);
         Thread.sleep(100);
-        Assert.assertEquals(cache.increment("k", 400), 2L, "未到期时应继续累加");
+        Assert.assertEquals(cache.incrementAndGet("k", 400), 2L, "未到期时应继续累加");
         Thread.sleep(400); // 距首次写入 500ms，首次设定的存活期已过
         Assert.assertNull(cache.get("k"), "自增不得刷新存活期，否则固定计数窗口永不重置");
     }
 
     @Test
-    public void increment_afterExpiry_restartsFromOne() throws Exception {
+    public void incrementAndGet_afterExpiry_restartsFromOne() throws Exception {
         MemoryCache cache = new MemoryCache();
-        Assert.assertEquals(cache.increment("k", 60), 1L);
-        Assert.assertEquals(cache.increment("k", 60), 2L);
+        Assert.assertEquals(cache.incrementAndGet("k", 60), 1L);
+        Assert.assertEquals(cache.incrementAndGet("k", 60), 2L);
         Thread.sleep(150);
-        Assert.assertEquals(cache.increment("k", 60), 1L, "过期后应从 1 重新计数");
+        Assert.assertEquals(cache.incrementAndGet("k", 60), 1L, "过期后应从 1 重新计数");
     }
 
     @Test
-    public void putIfAbsent_onlyFirstWinsAndDoesNotExtendTtl() throws Exception {
+    public void setIfAbsent_onlyFirstWinsAndDoesNotExtendTtl() throws Exception {
         MemoryCache cache = new MemoryCache();
-        Assert.assertTrue(cache.putIfAbsent("nonce", 400));
+        Assert.assertTrue(cache.setIfAbsent("nonce", 400));
         Thread.sleep(100);
-        Assert.assertFalse(cache.putIfAbsent("nonce", 400), "已登记且未过期时不得再次成功");
+        Assert.assertFalse(cache.setIfAbsent("nonce", 400), "已登记且未过期时不得再次成功");
         Thread.sleep(400); // 距首次登记 500ms：失败的那次不得延长存活期
-        Assert.assertTrue(cache.putIfAbsent("nonce", 400), "过期后应允许重新登记");
+        Assert.assertTrue(cache.setIfAbsent("nonce", 400), "过期后应允许重新登记");
     }
 
     @Test
@@ -55,11 +55,11 @@ public class MemoryCacheTest {
     }
 
     @Test
-    public void increment_rejectsNonNumericValue() {
+    public void incrementAndGet_rejectsNonNumericValue() {
         MemoryCache cache = new MemoryCache();
         cache.put("k", "abc", 10_000);
         try {
-            cache.increment("k", 10_000);
+            cache.incrementAndGet("k", 10_000);
             Assert.fail("非数字值应拒绝自增");
         } catch (IllegalStateException expected) {
             Assert.assertEquals("abc", cache.get("k"), "失败的自增不得改变原值");
