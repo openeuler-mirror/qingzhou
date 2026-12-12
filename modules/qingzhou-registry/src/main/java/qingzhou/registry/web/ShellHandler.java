@@ -14,6 +14,7 @@ import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Reference;
+import qingzhou.common.Logs;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.http.server.HttpRequest;
@@ -97,7 +98,7 @@ public class ShellHandler implements HttpHandler, MetricProvider {
 
         if (!PermissionChecker.matchesRoles(httpRequest.getRoles(), shellRoles)) {
             denied.incrementAndGet();
-            logger.warn("shell forbidden: instance=" + forLog(instanceId) + ", user=" + forLog(httpRequest.getPrincipal()));
+            logger.warn("shell forbidden: instance=" + Logs.sanitize(instanceId) + ", user=" + Logs.sanitize(httpRequest.getPrincipal()));
             if ("execute".equals(op)) {
                 audit(httpRequest, instanceId, commandOf(body), "failure", "forbidden");
             }
@@ -126,7 +127,7 @@ public class ShellHandler implements HttpHandler, MetricProvider {
         } catch (IllegalArgumentException e) {
             httpResponse.status(400).finish();
         } catch (Exception e) {
-            logger.error("shell catalog failed: instance=" + forLog(instanceId), e);
+            logger.error("shell catalog failed: instance=" + Logs.sanitize(instanceId), e);
             httpResponse.status(502).send("shell request failed").finish();
         }
     }
@@ -173,7 +174,7 @@ public class ShellHandler implements HttpHandler, MetricProvider {
             httpResponse.status(400).finish();
         } catch (Exception e) {
             errors.incrementAndGet();
-            logger.error("shell execute failed: instance=" + forLog(instanceId), e);
+            logger.error("shell execute failed: instance=" + Logs.sanitize(instanceId), e);
             audit(httpRequest, instanceId, command, "failure", "error=" + e.getClass().getSimpleName());
             httpResponse.status(502).send("shell request failed").finish();
         }
@@ -232,11 +233,6 @@ public class ShellHandler implements HttpHandler, MetricProvider {
     private static String commandOf(Map<?, ?> body) {
         Object command = body.get("command");
         return command instanceof String ? (String) command : null;
-    }
-
-    // 请求来源字段不可信：入日志前剔除控制字符
-    private static String forLog(String value) {
-        return value == null ? "null" : value.replaceAll("\\p{Cntrl}", "?");
     }
 
     @Override
