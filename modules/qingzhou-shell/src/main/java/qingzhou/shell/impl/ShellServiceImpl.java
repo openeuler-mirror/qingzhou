@@ -23,14 +23,13 @@ import qingzhou.shell.ShellService;
  */
 @Component(property = MetricProvider.PROVIDER_ID + "=" + ShellService.METRIC_PROVIDER_ID)
 public class ShellServiceImpl implements ShellService, MetricProvider {
-    // 只读诊断无需并行，上限防止并发请求把宿主机资源打满
-    private static final int MAX_CONCURRENT = 2;
     // netstat/ps 等输出可能很大：截断防止单次响应撑爆内存与加密信封
     private static final int MAX_OUTPUT_BYTES = 64 * 1024;
     // 所有命令统一执行超时上限
     private static final long MAX_TIMEOUT_MILLIS = 30_000;
 
-    private final Semaphore permits = new Semaphore(MAX_CONCURRENT);
+    // 只读诊断无需并行，上限防止并发请求把宿主机资源打满
+    private final Semaphore permits = new Semaphore(10);
     private final AtomicLong executions = new AtomicLong();
     private final AtomicLong timeouts = new AtomicLong();
     private final AtomicLong notFound = new AtomicLong();
@@ -50,21 +49,6 @@ public class ShellServiceImpl implements ShellService, MetricProvider {
     @Deactivate
     public void stop() {
         watchdog.shutdownNow();
-    }
-
-    ShellResult execute(ShellCommand command) throws Exception {
-        if (!permits.tryAcquire()) {
-            busy.incrementAndGet();
-            throw new IllegalStateException("shell executor busy");
-        }
-        try {
-            return run(command, System.currentTimeMillis());
-        } catch (Exception e) {
-            errors.incrementAndGet();
-            throw e;
-        } finally {
-            permits.release();
-        }
     }
 
     @Override
@@ -97,6 +81,21 @@ public class ShellServiceImpl implements ShellService, MetricProvider {
         return ShellCommand.of(argv);
     }
 
+    private ShellResult execute(ShellCommand command) throws Exception {
+        if (!permits.tryAcquire()) {
+            busy.incrementAndGet();
+            throw new IllegalStateException("shell executor busy");
+        }
+        try {
+            return run(command, System.currentTimeMillis());
+        } catch (Exception e) {
+            errors.incrementAndGet();
+            throw e;
+        } finally {
+            permits.release();
+        }
+    }
+
     private ShellResult run(ShellCommand command, long begin) throws Exception {
         Process process;
         try {
@@ -107,17 +106,17 @@ public class ShellServiceImpl implements ShellService, MetricProvider {
             return new ShellResult(127, "command not found: " + command.argv.get(0), false,
                     System.currentTimeMillis() - begin, String.join(" ", command.argv));
         }
-
         String executed = String.join(" ", command.argv);
+
         AtomicBoolean timedOut = new AtomicBoolean();
         ScheduledFuture<?> kill = watchdog.schedule(() -> {
             timedOut.set(true);
             process.destroyForcibly();
         }, MAX_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
-
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        boolean truncated = false;
         try {
+            // 读取流输出
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            boolean truncated = false;
             process.getOutputStream().close(); // 关闭 stdin：交互命令在此直接得到 EOF，不会挂起等输入
             InputStream in = process.getInputStream();
             byte[] chunk = new byte[8192];
@@ -132,6 +131,8 @@ public class ShellServiceImpl implements ShellService, MetricProvider {
                     truncated = true;
                 }
             }
+
+            // 等待进程退出
             int exitCode = process.waitFor();
             long duration = System.currentTimeMillis() - begin;
             if (timedOut.get()) {
@@ -151,7 +152,7 @@ public class ShellServiceImpl implements ShellService, MetricProvider {
     }
 
     // 系统命令输出跟随宿主机本地编码（中文 Windows 为 GBK）：按 JVM 默认字符集解码尽力对齐
-    private static String decode(ByteArrayOutputStream buffer) {
+    private String decode(ByteArrayOutputStream buffer) {
         return new String(buffer.toByteArray(), Charset.defaultCharset());
     }
 

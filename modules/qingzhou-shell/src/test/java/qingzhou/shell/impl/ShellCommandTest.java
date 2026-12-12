@@ -1,8 +1,7 @@
-package qingzhou.shell;
+package qingzhou.shell.impl;
 
 import org.testng.Assert;
 import org.testng.annotations.Test;
-import qingzhou.shell.impl.ShellCommand;
 
 /**
  * 危险校验器口径：内建命令全部放行、危险/敏感/危险形态/非只读子命令一律拒绝。
@@ -11,7 +10,7 @@ public class ShellCommandTest {
 
     @Test
     public void allBuiltinCommandsPass() {
-        for (String os : new String[]{"linux", "windows"}) {
+        for (ShellCommand.Os os : ShellCommand.Os.values()) {
             for (ShellCommand command : ShellCommand.forOs(os).values()) {
                 ShellCommand.validate(command); // 不应抛异常
             }

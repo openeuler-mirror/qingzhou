@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
  * WebShell 命令域：白名单条目数据 + 内建目录（fail-closed 基线）+ 危险校验（中心与 agent 同口径）。
  * argv 是命令行的唯一来源，用户输入只用于查表；只读 flag 固化在内建目录，不接受外部参数。
  */
-public final class ShellCommand {
+final class ShellCommand {
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_-]{0,31}");
 
     // —— 危险校验 ——
@@ -25,11 +25,17 @@ public final class ShellCommand {
 
     // 灰命令只放行只读子命令，其余一律拒绝
     private static final Set<String> READONLY_SUBCOMMANDS = new HashSet<>(Arrays.asList(
-            "systemctl status", "systemctl list-units", "systemctl list-unit-files", "systemctl show",
-            "systemctl is-active", "systemctl is-enabled",
-            "docker ps", "docker images", "docker logs", "docker inspect", "docker stats", "docker version",
-            "docker info", "docker network ls", "docker volume ls",
-            "kubectl get", "kubectl describe", "kubectl logs", "kubectl top", "kubectl explain", "kubectl version"));
+            // systemctl
+            "systemctl status", "systemctl list-units", "systemctl list-unit-files",
+            "systemctl show", "systemctl is-active", "systemctl is-enabled",
+
+            // docker
+            "docker ps", "docker images", "docker logs", "docker inspect", "docker stats",
+            "docker version", "docker info", "docker network ls", "docker volume ls",
+
+            // kubectl
+            "kubectl get", "kubectl describe", "kubectl logs",
+            "kubectl top", "kubectl explain", "kubectl version"));
 
     // 危险形态：虽不走 shell，仍从严拒绝，避免管理员误写依赖 shell 语义的命令
     private static final String[] DANGEROUS_TOKENS =
@@ -71,33 +77,41 @@ public final class ShellCommand {
             "systeminfo",
             "jps");
 
-    public final List<String> argv;
+    final List<String> argv;
 
     private ShellCommand(String... argv) {
         this.argv = Collections.unmodifiableList(Arrays.asList(argv));
     }
 
     // 自定义命令统一构造入口：argv 为完整形态（首元素即命令名），安全裁决在 validate
-    public static ShellCommand of(String... argv) {
+    static ShellCommand of(String... argv) {
         return new ShellCommand(argv);
     }
 
-    public static Map<String, ShellCommand> forCurrentOs() {
-        return forOs(System.getProperty("os.name", ""));
+    enum Os {
+        WINDOWS, LINUX;
+
+        // 按实例上报的 os 字符串取值：含 win 视为 Windows，否则 Linux
+        static Os of(String os) {
+            return os != null && os.toLowerCase(Locale.ROOT).contains("win") ? WINDOWS : LINUX;
+        }
     }
 
-    // 按实例上报的 os 字符串取目录：含 win 视为 Windows，否则 Linux
-    public static Map<String, ShellCommand> forOs(String os) {
-        return isWindowsOs(os) ? WINDOWS : LINUX;
+    static Map<String, ShellCommand> forCurrentOs() {
+        return forOs(Os.of(System.getProperty("os.name", "")));
     }
 
-    public static boolean isWindowsOs(String os) {
-        return os != null && os.toLowerCase(Locale.ROOT).contains("win");
+    static Map<String, ShellCommand> forOs(Os os) {
+        return os == Os.WINDOWS ? WINDOWS : LINUX;
     }
 
-    public static void validate(ShellCommand command) {
+    static boolean isInvalidName(String name) {
+        return name == null || !NAME.matcher(name).matches();
+    }
+
+    static void validate(ShellCommand command) {
         if (command == null || command.argv == null || command.argv.isEmpty()
-                || !NAME.matcher(command.argv.get(0)).matches()) {
+                || isInvalidName(command.argv.get(0))) {
             throw new IllegalArgumentException("invalid command name");
         }
 

@@ -6,14 +6,12 @@ import java.util.Set;
 
 import org.testng.Assert;
 import org.testng.annotations.Test;
-
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.Model;
 import qingzhou.dto.meta.ModelAction;
 import qingzhou.registry.impl.PermissionCheckerImpl;
-import qingzhou.registry.web.BuiltinAppHandler;
-import qingzhou.registry.web.IconAppHandler;
+import qingzhou.registry.web.builtin.BuiltinAppHandler;
 
 public class PermissionCheckerImplTest {
     private static final String[] ADMIN = {"admin"};
@@ -99,17 +97,17 @@ public class PermissionCheckerImplTest {
     @Test
     public void builtinRequest_allowedOnlyWhenHandlerRegistered() throws Exception {
         App app = app("admin");
-        String model = IconAppHandler.BUILTIN_MODEL_CODE;
-        String icon = IconAppHandler.BUILTIN_ACTION_CODE_ICON;
+        String model = "-";
+        String icon = "icon";
         PermissionCheckerImpl withIcon = checker(new BuiltinAppHandler() {
             @Override
             public String modelCode() {
-                return IconAppHandler.BUILTIN_MODEL_CODE;
+                return "-";
             }
 
             @Override
             public String actionCode() {
-                return IconAppHandler.BUILTIN_ACTION_CODE_ICON;
+                return "icon";
             }
 
             @Override

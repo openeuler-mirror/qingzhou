@@ -15,14 +15,20 @@ import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
 import qingzhou.dto.meta.Model;
 import qingzhou.dto.meta.ModelField;
-import qingzhou.http.server.*;
+import qingzhou.http.server.HttpHandler;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.logger.audit.AuditEvent;
 import qingzhou.logger.audit.AuditLogger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
-import qingzhou.registry.*;
+import qingzhou.registry.AppStub;
+import qingzhou.registry.Constants;
+import qingzhou.registry.PermissionChecker;
+import qingzhou.registry.Registry;
+import qingzhou.registry.web.builtin.BuiltinAppHandler;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST",
@@ -124,15 +130,23 @@ public class Invoke implements HttpHandler, MetricProvider {
 
     // 与 handleBuiltin 同一匹配规则：拒绝分支据此跳过模型审计
     private boolean isBuiltinRequest(RequestImpl request) {
-        return BuiltinAppHandler.find(builtinHandlers, request.getModel(), request.getAction()) != null;
+        return find(request.getModel(), request.getAction()) != null;
     }
 
     // 聚合与流式两条入口共用：命中内置请求即由处理器直接填响应
     private boolean handleBuiltin(AppStub app, RequestImpl request) {
-        BuiltinAppHandler builtin = BuiltinAppHandler.find(builtinHandlers, request.getModel(), request.getAction());
+        BuiltinAppHandler builtin = find(request.getModel(), request.getAction());
         if (builtin == null) return false;
         builtin.handle(app, request);
         return true;
+    }
+
+    // 匹配规则只此一处：分派与权限豁免都以此为准，避免两边判定漂移
+    private BuiltinAppHandler find(String modelCode, String actionCode) {
+        for (BuiltinAppHandler handler : builtinHandlers) {
+            if (handler.modelCode().equals(modelCode) && handler.actionCode().equals(actionCode)) return handler;
+        }
+        return null;
     }
 
     // 只审计非只读动作：自定义动作无法判定读写，按写操作保守处理。系统内置请求在 handle 中已提前返回

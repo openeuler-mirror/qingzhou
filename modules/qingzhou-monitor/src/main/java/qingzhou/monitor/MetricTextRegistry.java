@@ -197,7 +197,7 @@ final class MetricTextRegistry {
                 new MetricText("invoke_expired_cleaned_total", "过期调用清理总数", "TTL 清理器移除的过期调用上传文件数", "Invoke Expired Cleaned Total", "Expired invoke upload files removed by the TTL cleaner"),
                 new MetricText("invoke_rejected_total", "调用拒绝总数", "进入应用前被拒绝的调用请求数", "Invoke Rejected Total", "Invoke requests rejected before the application"));
 
-        put(texts, "shell", "只读命令终端", "WebShell",
+        put(texts, "shell", "命令终端", "WebShell",
                 new MetricText("shell_requests_total", "终端请求总数", "实例中心只读命令终端的请求数，按结果（ok/denied/rejected/error）", "Shell Requests Total", "Requests to the instance-center read-only terminal, by result (ok/denied/rejected/error)"),
                 new MetricText("shell_exec_total", "命令执行总数", "只读命令的执行数，按结果（ok/timeout/not_found/error）", "Shell Exec Total", "Read-only command executions, by result (ok/timeout/not_found/error)"),
                 new MetricText("shell_busy_total", "执行器繁忙总数", "因并发许可耗尽而被拒绝的只读命令执行数", "Shell Busy Total", "Read-only command executions rejected because the concurrency permits were exhausted"));

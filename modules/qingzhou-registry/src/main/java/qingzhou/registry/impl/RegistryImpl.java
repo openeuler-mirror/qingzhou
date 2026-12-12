@@ -14,11 +14,14 @@ import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.client.HttpClient;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
+import qingzhou.monitor.api.Metric;
+import qingzhou.monitor.api.MetricProvider;
 import qingzhou.registry.*;
 import qingzhou.registry.web.Invoke;
 
-@Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE)
-public class RegistryImpl implements Registry {
+@Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
+        property = MetricProvider.PROVIDER_ID + "=" + Constants.METRIC_PROVIDER_ID)
+public class RegistryImpl implements Registry, MetricProvider {
     @Reference
     private ConfigurationAdmin configAdmin;
     @Reference
@@ -214,5 +217,13 @@ public class RegistryImpl implements Registry {
         synchronized (offlineInstances) {
             return new ArrayList<>(offlineInstances.values());
         }
+    }
+
+    @Override
+    public Set<Metric> collectMetrics() {
+        Set<Metric> metrics = new HashSet<>();
+        metrics.add(Metric.of("remote_instances", getAllRemoteInstances().size(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("local_apps", getAllLocalApps().size(), Metric.Type.GAUGE));
+        return metrics;
     }
 }

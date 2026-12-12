@@ -1,4 +1,4 @@
-package qingzhou.shell;
+package qingzhou.shell.impl;
 
 import java.util.Collections;
 import java.util.Map;
@@ -7,8 +7,7 @@ import org.testng.Assert;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
-import qingzhou.shell.impl.ShellCommand;
-import qingzhou.shell.impl.ShellServiceImpl;
+import qingzhou.shell.ShellResult;
 
 /**
  * 白名单与执行器的公开行为：默认拒绝、真实命令执行与输出回传。

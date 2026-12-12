@@ -1,9 +1,8 @@
-package qingzhou.registry.web;
-
-import java.util.Collection;
+package qingzhou.registry.web.builtin;
 
 import qingzhou.dto.RequestImpl;
 import qingzhou.registry.AppStub;
+import qingzhou.registry.web.Invoke;
 
 /**
  * 系统内置请求的处理器：这类请求不对应任何应用模型/动作，由 {@link Invoke} 在权限校验后按模型码与动作码直接分派，
@@ -17,12 +16,4 @@ public interface BuiltinAppHandler {
     String actionCode();
 
     void handle(AppStub app, RequestImpl request);
-
-    // 匹配规则只此一处：分派与权限豁免都以此为准，避免两边判定漂移
-    static BuiltinAppHandler find(Collection<BuiltinAppHandler> handlers, String modelCode, String actionCode) {
-        for (BuiltinAppHandler handler : handlers) {
-            if (handler.modelCode().equals(modelCode) && handler.actionCode().equals(actionCode)) return handler;
-        }
-        return null;
-    }
 }
