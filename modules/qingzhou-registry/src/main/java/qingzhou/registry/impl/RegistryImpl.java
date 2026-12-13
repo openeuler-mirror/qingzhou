@@ -36,6 +36,8 @@ public class RegistryImpl implements Registry, MetricProvider {
     Path uploadBase;
     private String qzVersion;
     private InstanceInfo localInstanceInfo;
+    // 本地实例懒加载锁：私有命名锁，不用 this（公开对象监视器），避免外部 synchronized 本实例干扰懒加载
+    private final Object localInstanceLock = new Object();
     // 单调递增的数据版本：用计数器而非毫秒墙钟，避免同一毫秒内的多次变更互相覆盖
     private final AtomicLong registryDataVersion = new AtomicLong(System.currentTimeMillis());
 
@@ -104,43 +106,45 @@ public class RegistryImpl implements Registry, MetricProvider {
     }
 
     @Override
-    public synchronized InstanceInfo getLocalInstance() {
-        if (localInstanceInfo == null) {
-            localInstanceInfo = new InstanceInfo() {
-                @Override
-                public List<AppMeta> getAppMetas() {
-                    // synchronizedMap 的集合视图遍历须持锁，否则应用动态上下线时会抛 ConcurrentModificationException
-                    synchronized (localApps) {
-                        return localApps.values().stream().map(AppStub::getAppMeta).collect(Collectors.toList());
-                    }
-                }
-            };
-            localInstanceInfo.setId(Constants.LOCAL_INSTANCE_ID);
-            localInstanceInfo.setPlatformVersion(qzVersion);
-            localInstanceInfo.fillSystemInfo();
-            localInstanceInfo.setHost("localhost");
-
-            // 实例端口
-            try {
-                Dictionary<String, Object> httpServerConfig = configAdmin.getConfiguration("qingzhou-http-server", null).getProperties();
-                if (httpServerConfig == null) { // 配置缺失不阻断实例列表：端口留空由调用方按未就绪处理
-                    logger.warn("missing configuration: qingzhou-http-server");
-                } else {
-                    Object port = httpServerConfig.get("port");
-                    if (port != null) {
-                        try {
-                            localInstanceInfo.setPort(Integer.parseInt(String.valueOf(port)));
-                        } catch (NumberFormatException e) {
-                            // 端口缺失/非法不阻断实例列表：端口留默认值由调用方按未就绪处理
-                            logger.warn("illegal qingzhou-http-server port: " + port);
+    public InstanceInfo getLocalInstance() {
+        synchronized (localInstanceLock) {
+            if (localInstanceInfo == null) {
+                localInstanceInfo = new InstanceInfo() {
+                    @Override
+                    public List<AppMeta> getAppMetas() {
+                        // synchronizedMap 的集合视图遍历须持锁，否则应用动态上下线时会抛 ConcurrentModificationException
+                        synchronized (localApps) {
+                            return localApps.values().stream().map(AppStub::getAppMeta).collect(Collectors.toList());
                         }
                     }
+                };
+                localInstanceInfo.setId(Constants.LOCAL_INSTANCE_ID);
+                localInstanceInfo.setPlatformVersion(qzVersion);
+                localInstanceInfo.fillSystemInfo();
+                localInstanceInfo.setHost("localhost");
+
+                // 实例端口
+                try {
+                    Dictionary<String, Object> httpServerConfig = configAdmin.getConfiguration("qingzhou-http-server", null).getProperties();
+                    if (httpServerConfig == null) { // 配置缺失不阻断实例列表：端口留空由调用方按未就绪处理
+                        logger.warn("missing configuration: qingzhou-http-server");
+                    } else {
+                        Object port = httpServerConfig.get("port");
+                        if (port != null) {
+                            try {
+                                localInstanceInfo.setPort(Integer.parseInt(String.valueOf(port)));
+                            } catch (NumberFormatException e) {
+                                // 端口缺失/非法不阻断实例列表：端口留默认值由调用方按未就绪处理
+                                logger.warn("illegal qingzhou-http-server port: " + port);
+                            }
+                        }
+                    }
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
                 }
-            } catch (IOException e) {
-                throw new RuntimeException(e);
             }
+            return localInstanceInfo;
         }
-        return localInstanceInfo;
     }
 
     @Override
