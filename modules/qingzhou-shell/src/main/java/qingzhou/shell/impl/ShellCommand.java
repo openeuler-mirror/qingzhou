@@ -6,6 +6,8 @@ import java.util.regex.Pattern;
 /**
  * WebShell 命令域：白名单条目数据 + 内建目录（fail-closed 基线）+ 危险校验（中心与 agent 同口径）。
  * argv 是命令行的唯一来源，用户输入只用于查表；只读 flag 固化在内建目录，不接受外部参数。
+ * 注意：危险校验是黑名单口径，只防误用与常见危险形态，不构成安全边界（解释器变体等可绕过）；
+ * 真正的边界是信封加密与中心的可信地位，见 agent 侧 Shell 端点的信任模型说明。
  */
 final class ShellCommand {
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_-]{0,31}");

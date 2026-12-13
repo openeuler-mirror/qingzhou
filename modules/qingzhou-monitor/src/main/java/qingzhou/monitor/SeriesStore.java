@@ -1,8 +1,8 @@
 package qingzhou.monitor;
 
-import java.util.*;
-
 import qingzhou.monitor.api.Metric;
+
+import java.util.*;
 
 /**
  * 采集结果的内存留存：每个序列一段定长环形缓冲，按保留时长与序列数上限淘汰。
@@ -67,12 +67,8 @@ final class SeriesStore {
     }
 
     private void appendPoint(String providerId, Metric metric, long at) {
-        String key;
-        try {
-            key = PrometheusFormat.seriesKey(providerId, metric);
-        } catch (IllegalArgumentException e) {
-            return; // 非法标签名在文本输出时同样会被拒绝，这里不收录
-        }
+        // 序列口径见 SeriesNaming；标签名合法性在文本渲染边界一次性校验，留存层不重复做
+        String key = SeriesNaming.seriesKey(providerId, metric);
         Series item = series.get(key);
         if (item == null) {
             // 容量已满时先腾出最久没有更新的序列；现有序列都还在更新则放弃新序列，避免同一批序列轮流被挤出
@@ -167,9 +163,9 @@ final class SeriesStore {
         Series(String providerId, Metric metric, int capacity) {
             this.providerId = providerId;
             this.metricName = metric.getName();
-            this.name = PrometheusFormat.metricName(providerId, metric);
+            this.name = SeriesNaming.metricName(providerId, metric);
             this.type = metric.getType().name().toLowerCase(Locale.ROOT);
-            this.labels = Collections.unmodifiableMap(PrometheusFormat.labelsOf(providerId, metric));
+            this.labels = Collections.unmodifiableMap(SeriesNaming.labelsOf(providerId, metric));
             this.times = new long[capacity];
             this.values = new double[capacity];
         }

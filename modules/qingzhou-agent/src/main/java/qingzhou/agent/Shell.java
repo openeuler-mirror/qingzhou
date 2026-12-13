@@ -14,9 +14,11 @@ import qingzhou.shell.ShellResult;
 import qingzhou.shell.ShellService;
 
 /**
- * WebShell 端点：只应答内建目录命令或中心授权的自定义只读命令。
- * 内建命令用本地固定 argv；自定义命令的 argv / 超时由中心下发，执行前由
- * {@link ShellService} 统一危险校验（与中心同口径，双保险），裁决仍在执行点完成。
+ * WebShell 端点：执行内建目录命令或中心下发的自定义命令。
+ * 信任模型：中心对 agent 是完全可信方（经 invoke 本就可执行应用安装/部署类动作），
+ * 因此 {@link ShellService} 的危险命令校验是尽力而为的纵深防御（防误用与常见危险形态），
+ * 不是安全边界——黑名单无法抵御刻意绕过（如解释器变体）。「只读」保证仅对内建目录
+ * 与中心管理员配置的命令目录成立，不约束被攻陷的中心。
  * 信封加密、AAD 绑定与防重放由基座承担，与 invoke/metrics 同一攻击面。
  */
 @Component(property = {
