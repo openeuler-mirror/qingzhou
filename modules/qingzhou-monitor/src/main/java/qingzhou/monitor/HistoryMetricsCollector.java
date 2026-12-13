@@ -23,8 +23,7 @@ public class HistoryMetricsCollector {
     private final Map<MetricProvider, String> providers = new ConcurrentHashMap<>();
     private final SeriesStore store = new SeriesStore();
 
-    // 仍在采集中的来源：按实例身份标记（identity，不受 equals/hashCode 覆写影响），
-    // 上一轮未返回的来源本轮跳过，不在工作线程里越积越多
+    // 上一轮未返回的来源本轮跳过，不在工作线程里越积越多。仍在采集中的来源：按实例身份标记（identity，不受 equals/hashCode 覆写影响），
     private final Set<MetricProvider> running =
             Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
 

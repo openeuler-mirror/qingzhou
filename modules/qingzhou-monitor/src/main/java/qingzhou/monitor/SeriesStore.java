@@ -16,7 +16,8 @@ final class SeriesStore {
     // 缓冲冗余量：写满后仍按保留时长淘汰，边界上的点不会被立刻覆盖
     private static final int EXTRA_CAPACITY = 16;
 
-    private final Map<String, Series> series = new LinkedHashMap<>();
+    // 访问序：appendPoint 的 get 会把序列移到表尾，表头即最久未更新的序列，evictOldest 据此 O(1) 淘汰
+    private final Map<String, Series> series = new LinkedHashMap<>(16, 0.75f, true);
     private long retentionMillis;
     private int capacity;
     // 最近一次 append 的时间点：report 的"当前值"以它为准，调用方无需外传时间戳
@@ -76,22 +77,21 @@ final class SeriesStore {
         if (item == null) {
             // 容量已满时先腾出最久没有更新的序列；现有序列都还在更新则放弃新序列，避免同一批序列轮流被挤出
             if (series.size() >= MAX_SERIES && !evictOldest(at)) return;
-            item = new Series(key, providerId, metric, capacity);
+            item = new Series(providerId, metric, capacity);
             series.put(key, item);
         }
         item.add(at, metric.getValue());
     }
 
     /**
-     * 移除最久没有更新的序列；返回 false 表示所有序列都还在更新，没有可以移除的。
+     * 移除最久没有更新的序列（访问序表头）；返回 false 表示所有序列都还在更新，没有可以移除的。
      */
     private boolean evictOldest(long at) {
-        Series oldest = null;
-        for (Series item : series.values()) {
-            if (oldest == null || item.lastAt < oldest.lastAt) oldest = item;
-        }
-        if (oldest == null || oldest.lastAt >= at) return false;
-        series.remove(oldest.key);
+        Iterator<Series> it = series.values().iterator();
+        if (!it.hasNext()) return false;
+        Series oldest = it.next();
+        if (oldest.lastAt >= at) return false;
+        it.remove();
         return true;
     }
 
@@ -149,7 +149,6 @@ final class SeriesStore {
      * (head + index) % times.length，因此逻辑顺序与物理顺序只在未写满时一致。
      */
     private static final class Series {
-        final String key;
         final String name;
         final String providerId;
         final String metricName;
@@ -165,8 +164,7 @@ final class SeriesStore {
         int head;
         long lastAt;
 
-        Series(String key, String providerId, Metric metric, int capacity) {
-            this.key = key;
+        Series(String providerId, Metric metric, int capacity) {
             this.providerId = providerId;
             this.metricName = metric.getName();
             this.name = PrometheusFormat.metricName(providerId, metric);

@@ -1,18 +1,12 @@
 package qingzhou.registry.web;
 
-import java.io.File;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Paths;
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
-
 import org.osgi.service.component.annotations.*;
 import qingzhou.api.InputType;
 import qingzhou.common.ExpiredFileCleaner;
 import qingzhou.common.Logs;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
+import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.Model;
 import qingzhou.dto.meta.ModelField;
 import qingzhou.http.server.HttpHandler;
@@ -29,6 +23,13 @@ import qingzhou.registry.Constants;
 import qingzhou.registry.PermissionChecker;
 import qingzhou.registry.Registry;
 import qingzhou.registry.web.builtin.BuiltinAppHandler;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Paths;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST",
@@ -196,7 +197,14 @@ public class Invoke implements HttpHandler, MetricProvider {
 
     private boolean permissionForbidReq(HttpRequest httpRequest, HttpResponse httpResponse, AppStub appStub, RequestImpl request) {
         String[] roles = httpRequest.getRoles();
-        if (permissionChecker.isAllowed(appStub.getAppMeta().getApp(), request.getModel(), request.getAction(), roles)) {
+        App app = appStub.getAppMeta().getApp();
+        // 内置请求仅校验应用级角色：其 model 段属系统约定（如 "-"）、不在应用元数据中，无法走模型级鉴权；
+        // 是否内置只按已注册处理器判定，与分派同一匹配规则，避免两处判定漂移
+        boolean builtinRequest = isBuiltinRequest(request);
+        boolean allowed = builtinRequest
+                ? permissionChecker.matchesRoles(roles, app == null ? null : app.roles)
+                : permissionChecker.isAllowed(app, request.getModel(), request.getAction(), roles);
+        if (allowed) {
             return false;
         } else {
             forbidden.incrementAndGet();
@@ -205,7 +213,7 @@ public class Invoke implements HttpHandler, MetricProvider {
                     + ", action=" + Logs.sanitize(request.getAction())
                     + ", user=" + Logs.sanitize(httpRequest.getPrincipal())
                     + ", host=" + Logs.sanitize(httpRequest.getRemoteHost()));
-            if (!isBuiltinRequest(request)) audit(request, false, "forbidden", httpRequest); // 内置请求不写模型审计
+            if (!builtinRequest) audit(request, false, "forbidden", httpRequest); // 内置请求不写模型审计
             httpResponse.status(403).send("Forbidden").finish();
             return true;
         }
