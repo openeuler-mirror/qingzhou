@@ -12,7 +12,7 @@ package qingzhou.store;
  *     <li>存活期不承诺跨进程重启保留：单机后端重启即清空，需要跨节点共享时部署为 redis 后端。</li>
  * </ol>
  */
-public interface CacheStore {
+public interface Cache {
     /**
      * 写入并设定存活期，覆盖已有值的同时重置存活期。
      */

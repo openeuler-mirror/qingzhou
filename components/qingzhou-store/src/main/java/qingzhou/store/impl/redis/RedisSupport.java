@@ -2,7 +2,9 @@ package qingzhou.store.impl.redis;
 
 import java.io.IOException;
 
-/** 公共基类：持有连接与 key 前缀 qingzhou:&lt;kind&gt;:&lt;name&gt;:，执行命令并包装 IO 异常。 */
+/**
+ * 公共基类：持有连接与 key 前缀 qingzhou:&lt;kind&gt;:&lt;name&gt;:，执行命令并包装 IO 异常。
+ */
 abstract class RedisSupport {
     final RespClient client;
     final String prefix;

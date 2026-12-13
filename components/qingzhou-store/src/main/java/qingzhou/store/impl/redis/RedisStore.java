@@ -1,12 +1,14 @@
 package qingzhou.store.impl.redis;
 
+import qingzhou.store.Store;
+
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import qingzhou.store.Store;
-
-/** Store 的 Redis 后端：SET/GET/DEL，keys 用 SCAN 游标增量遍历。 */
+/**
+ * Store 的 Redis 后端：SET/GET/DEL，keys 用 SCAN 游标增量遍历。
+ */
 public final class RedisStore extends RedisSupport implements Store {
     public RedisStore(RespClient client, String storeName) {
         super(client, "store", storeName);

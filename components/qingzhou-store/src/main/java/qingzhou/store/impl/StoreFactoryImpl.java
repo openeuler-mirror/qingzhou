@@ -15,7 +15,7 @@ import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
 import qingzhou.common.Configs;
-import qingzhou.store.CacheStore;
+import qingzhou.store.Cache;
 import qingzhou.store.Store;
 import qingzhou.store.StoreFactory;
 import qingzhou.store.impl.file.FileStore;
@@ -40,7 +40,7 @@ public class StoreFactoryImpl implements StoreFactory {
     private RespClient redisClient;
 
     private final Map<String, Store> stores = new ConcurrentHashMap<>();
-    private final Map<String, CacheStore> caches = new ConcurrentHashMap<>();
+    private final Map<String, Cache> caches = new ConcurrentHashMap<>();
     private ScheduledExecutorService sweeper;
 
     @Activate
@@ -102,10 +102,10 @@ public class StoreFactoryImpl implements StoreFactory {
     }
 
     @Override
-    public CacheStore getCacheStore(String storeName) {
-        validateName("cache", storeName);
+    public Cache getCache(String cacheName) {
+        validateName("cache", cacheName);
         // 后端不支持协调语义时退化为进程内实现，而不是运行时抛异常：调用方无需感知后端
-        return caches.computeIfAbsent(storeName, this::buildCache);
+        return caches.computeIfAbsent(cacheName, this::buildCache);
     }
 
     private Store buildStore(String storeName) {
@@ -122,7 +122,7 @@ public class StoreFactoryImpl implements StoreFactory {
         }
     }
 
-    private CacheStore buildCache(String cacheName) {
+    private Cache buildCache(String cacheName) {
         if (backend == Backend.REDIS) return new RedisCache(redisClient, cacheName);
         return new MemoryCache(); // Sweepable：由 sweeper 周期清扫
     }

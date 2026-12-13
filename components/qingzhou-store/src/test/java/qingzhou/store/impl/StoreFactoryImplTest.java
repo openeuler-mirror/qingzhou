@@ -11,7 +11,7 @@ import java.util.stream.Stream;
 
 import org.testng.Assert;
 import org.testng.annotations.Test;
-import qingzhou.store.CacheStore;
+import qingzhou.store.Cache;
 import qingzhou.store.Store;
 
 /**
@@ -42,8 +42,8 @@ public class StoreFactoryImplTest {
             for (String name : new String[]{"qingzhou-ai-memory", "A_b-1", repeat('a', 64)}) {
                 Store store = factory.getStore(name);
                 Assert.assertSame(factory.getStore(name), store, "同名 store 必须是同一实例");
-                CacheStore cache = factory.getCacheStore(name);
-                Assert.assertSame(factory.getCacheStore(name), cache, "同名 cache 必须是同一实例");
+                Cache cache = factory.getCache(name);
+                Assert.assertSame(factory.getCache(name), cache, "同名 cache 必须是同一实例");
             }
             Assert.assertNotSame(factory.getStore("a"), factory.getStore("b"), "异名 store 不得串用");
         } finally {
@@ -135,7 +135,7 @@ public class StoreFactoryImplTest {
             // 期望路径
         }
         try {
-            factory.getCacheStore(name);
+            factory.getCache(name);
             Assert.fail("getCacheStore 应拒绝非法名字: " + name);
         } catch (IllegalArgumentException expected) {
             // 期望路径

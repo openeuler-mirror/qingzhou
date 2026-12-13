@@ -10,7 +10,7 @@ import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
 import qingzhou.llm.ChatMemory;
-import qingzhou.store.CacheStore;
+import qingzhou.store.Cache;
 import qingzhou.store.Store;
 import qingzhou.store.StoreFactory;
 
@@ -72,7 +72,7 @@ public class ConversationStoreImplTest {
             }
 
             @Override
-            public CacheStore getCacheStore(String storeName) {
+            public Cache getCache(String cacheName) {
                 throw new UnsupportedOperationException("cache is not used by this test");
             }
         };

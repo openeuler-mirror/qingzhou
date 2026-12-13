@@ -1,9 +1,11 @@
 package qingzhou.store.impl.redis;
 
-import qingzhou.store.CacheStore;
+import qingzhou.store.Cache;
 
-/** CacheStore 的 Redis 后端：TTL 由 SET ... PX 承载，原子语义由 Lua 脚本与 SET NX 承载。 */
-public final class RedisCache extends RedisSupport implements CacheStore {
+/**
+ * CacheStore 的 Redis 后端：TTL 由 SET ... PX 承载，原子语义由 Lua 脚本与 SET NX 承载。
+ */
+public final class RedisCache extends RedisSupport implements Cache {
     // INCR 与 PEXPIRE 合成一个原子脚本：只在首次自增时设置存活期
     private static final String INCR_EXPIRE =
             "local c=redis.call('INCR',KEYS[1]); if c==1 then redis.call('PEXPIRE',KEYS[1],ARGV[1]) end; return c";

@@ -4,7 +4,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import qingzhou.store.CacheStore;
+import qingzhou.store.Cache;
 import qingzhou.store.impl.StoreMetrics;
 import qingzhou.store.impl.Sweepable;
 
@@ -13,7 +13,7 @@ import qingzhou.store.impl.Sweepable;
  * （自增写入新值后，清扫按旧 TTL 把新值删掉）。过期在读取时惰性判定，后台清扫只负责回收内存，
  * 因此可见性不依赖清扫周期。
  */
-public final class MemoryCache implements CacheStore, Sweepable {
+public final class MemoryCache implements Cache, Sweepable {
     private static final class Entry {
         private final String value;
         private final long expiresAt;
