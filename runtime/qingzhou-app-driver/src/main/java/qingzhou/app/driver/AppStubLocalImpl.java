@@ -66,12 +66,16 @@ class AppStubLocalImpl implements AppStubLocal {
                             }
                         };
                         chain.doFilter();
-                        break;
+                        return;
                     }
                 }
-                break;
+                // model 命中但 action 未声明：明确报错，与「无权限」(403) 区分，避免静默 404 且日志无痕迹
+                request.getResponse().error("Action not found: " + request.getAction());
+                return;
             }
         }
+        // model 未声明：正常已被中心权限闸门 403 拦截，此处兜底覆盖 agent 侧直连等未经闸门的入口
+        request.getResponse().error("Model not found: " + request.getModel());
     }
 
     private void invokeAction(RequestImpl request) throws Throwable {

@@ -1,8 +1,5 @@
 package qingzhou.registry.ai;
 
-import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
-
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.ComponentContext;
@@ -24,6 +21,9 @@ import qingzhou.registry.Constants;
 import qingzhou.registry.PermissionChecker;
 import qingzhou.registry.Registry;
 import qingzhou.registry.web.WebParameters;
+
+import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Component(immediate = true)
 public class ModelActionToolsRegistry {
@@ -49,6 +49,15 @@ public class ModelActionToolsRegistry {
     // 审计用的来源地址和追踪编号：拦截时有、执行时写审计，同样靠线程传递
     private static final ThreadLocal<String> CLIENT_IP = new ThreadLocal<>();
     private static final ThreadLocal<String> TRACE_ID = new ThreadLocal<>();
+
+    // 上下文按「一次调用一次消费」管理：拦截入口先清残留，防止上一次「已授权但未执行」
+    // （如被后续拦截器拦下）的上下文留在复用线程上，被之后的请求误读
+    private static void clearContext() {
+        PRINCIPAL.remove();
+        ROLES.remove();
+        CLIENT_IP.remove();
+        TRACE_ID.remove();
+    }
 
     private BundleContext bundleContext;
     private final List<ServiceRegistration> registrations = new ArrayList<>();
@@ -116,6 +125,7 @@ public class ModelActionToolsRegistry {
             if (toolName.startsWith(TOOL_NAME_PREFIX)) {
                 String actionCode = toolName.substring(TOOL_NAME_PREFIX.length());
                 if (interceptActions.contains(actionCode)) {
+                    clearContext(); // 先清上一次残留：授权后未执行的调用不得把上下文留给本次
                     String[] roles = c.getRoles();
                     AppStub appStub = retrieveAppStub(toolArgs);
                     String modelCode = (String) toolArgs.get(WebParameters.MODEL_CODE);
@@ -158,10 +168,7 @@ public class ModelActionToolsRegistry {
         String[] roles = ROLES.get();
         String clientIp = CLIENT_IP.get();
         String traceId = TRACE_ID.get();
-        PRINCIPAL.remove();
-        ROLES.remove();
-        CLIENT_IP.remove();
-        TRACE_ID.remove();
+        clearContext();
 
         AppStub appStub = retrieveAppStub(toolArgs);
         if (appStub == null) return null;
