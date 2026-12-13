@@ -352,11 +352,31 @@ public class Invoke implements HttpHandler, MetricProvider {
         return true;
     }
 
-    // 远端响应头透传前须剔除：长度类与 hop-by-hop 头会破坏中心侧 HTTP 响应分帧；content-type 由下方显式设置；
-    // set-cookie 属中心域的会话凭据，不得由远端实例写入
+    // 远端响应头透传前须剔除危险/中心专有头，其余（含应用自定义头）放行：
+    // Response.header() 契约允许应用设任意头，白名单会静默丢弃非 X- 自定义头、破坏扩展性，
+    // 故用黑名单只堵已知危险集——分帧、会话凭据、跨域策略、重定向、中心安全头与缓存策略。
+    // content-type 由下方显式设置；安全头与 no-store 缓存策略归中心所有，远端不得覆盖。
     private static final Set<String> BLOCKED_PASSTHROUGH_HEADERS = new HashSet<>(Arrays.asList(
-            "content-length", "transfer-encoding", "connection", "keep-alive", "content-type",
-            "set-cookie", "set-cookie2"));
+            // 分帧 / hop-by-hop
+            "content-length", "transfer-encoding", "connection", "keep-alive", "trailer", "upgrade",
+            // 中心显式设置
+            "content-type",
+            // 会话凭据
+            "set-cookie", "set-cookie2",
+            // 跨域策略
+            "access-control-allow-origin", "access-control-allow-credentials", "access-control-allow-methods",
+            "access-control-allow-headers", "access-control-expose-headers", "access-control-max-age",
+            // 重定向
+            "location", "refresh",
+            // 中心安全头
+            "content-security-policy", "content-security-policy-report-only",
+            "x-frame-options", "x-content-type-options", "x-xss-protection", "x-permitted-cross-domain-policies",
+            "strict-transport-security", "cross-origin-opener-policy", "cross-origin-resource-policy",
+            "cross-origin-embedder-policy", "permissions-policy", "referrer-policy", "expect-ct",
+            // 缓存策略（中心对认证数据下发 no-store）
+            "cache-control", "pragma", "expires",
+            // 认证挑战
+            "www-authenticate", "proxy-authenticate"));
 
     private static boolean isPassthroughHeader(String name) {
         return name != null && !BLOCKED_PASSTHROUGH_HEADERS.contains(name.toLowerCase(Locale.ROOT));

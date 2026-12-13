@@ -130,7 +130,7 @@ public class Dashboard extends qingzhou.api.ModelBase implements Show, Monitor {
     @ModelAction
     public void custom(Request request) {
         request.getResponse()
-                .header("X-Demo-Header", "test-header-val") // 中心按白名单透传：X- 扩展头放行，安全头与重定向头会被丢弃
+                .header("test-header-key", "test-header-val")
                 .contentType("text/html;")
                 .status(222);
     }
