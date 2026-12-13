@@ -9,7 +9,7 @@ import java.util.TreeMap;
 /**
  * 平台对外指标名与序列口径：历史接口（/history）与文本输出（/metrics）共用，保证两条通道名称一致。
  * 命名规则按 Prometheus 指标名/标签约束制定，但作为平台级对外契约由两条通道共享，独立于具体的文本渲染。
- * 留存层（SeriesStore）与渲染层（PrometheusFormat）都依赖本类，而不互相依赖。
+ * 留存层（HistorySeriesStore）与渲染层（PrometheusFormat）都依赖本类，而不互相依赖。
  */
 public final class SeriesNaming {
     // 对外指标名：历史接口与文本输出共用，保证两条通道的名称一致

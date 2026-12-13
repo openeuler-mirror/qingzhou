@@ -112,19 +112,26 @@ final class HistorySeriesStore {
         }
         if (first < 0) return null;
 
+        // 步长：区间点数 n = last - first + 1，不足 MAX_POINTS 时为 1（全量返回），超过时按 ceil(n / MAX_POINTS) 隔点取。
+        // 转 double 再除，避免整数除法截断使步长偏小、点数超上限；向上取整同理，宁大勿小；max(1,…) 防止步长为 0 导致循环不前进。
         int stride = Math.max(1, (int) Math.ceil((double) (last - first + 1) / MAX_POINTS));
+        // 数组长度 = 循环次数 + 1。(a + b - 1) / b 是整数向上取整写法，此处 a = last - first（不含末点，与下面 i < last 对应），
+        // 末尾 +1 留给循环外单独补的末点，因此数组恰好被填满，不会留空位。
         int size = (last - first + stride - 1) / stride + 1;
         long[] times = new long[size];
         double[] values = new double[size];
         int sampled = 0;
+        // 等间隔取点，不含末点
         for (int i = first; i < last; i += stride) {
             times[sampled] = item.timeAt(i);
             values[sampled++] = item.valueAt(i);
         }
+        // 末点必留，保证曲线右端不丢；步长未整除时，最后一个间隔会小于 stride
         times[sampled] = item.timeAt(last);
-        values[sampled++] = item.valueAt(last);
-        Map<String, Object> entry = describe(item, "times", Arrays.copyOf(times, sampled), lang);
-        entry.put("values", Arrays.copyOf(values, sampled));
+        values[sampled] = item.valueAt(last);
+        // 数组已按精确点数填满，无需再拷贝裁剪
+        Map<String, Object> entry = describe(item, "times", times, lang);
+        entry.put("values", values);
         return entry;
     }
 

@@ -12,7 +12,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * 后台定时采集，结果交给 SeriesStore 留存历史，供监视中心页面（/history）读取。
+ * 后台定时采集，结果交给 HistorySeriesStore 留存历史，供监视中心页面（/history）读取。
  * 实时接口（/metrics）不经过这里，仍在请求时现场采集。
  */
 // service 不能省：这个类没有实现接口，不显式声明就不会登记为服务，/history 的组件会因找不到依赖而无法启动
