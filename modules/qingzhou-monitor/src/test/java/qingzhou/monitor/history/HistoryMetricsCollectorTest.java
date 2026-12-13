@@ -1,4 +1,10 @@
-package qingzhou.monitor;
+package qingzhou.monitor.history;
+
+import org.testng.Assert;
+import org.testng.annotations.Test;
+import qingzhou.logger.Logger;
+import qingzhou.monitor.api.Metric;
+import qingzhou.monitor.api.MetricProvider;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -10,12 +16,6 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import qingzhou.logger.Logger;
-import qingzhou.monitor.api.Metric;
-import qingzhou.monitor.api.MetricProvider;
 
 /**
  * 采集器的状态发布与 busy 防叠约束：快照与留存必须同轮一致，防叠按实例身份而非名字/哈希。
@@ -103,7 +103,7 @@ public class HistoryMetricsCollectorTest {
             return thread;
         }));
         // 与 start() 同口径初始化留存容量；不起调度器，collect 由用例直接驱动
-        ((SeriesStore) getField(collector, "store")).reset(
+        ((HistorySeriesStore) getField(collector, "store")).reset(
                 TimeUnit.HOURS.toMillis(6), TimeUnit.SECONDS.toMillis(30));
         return collector;
     }

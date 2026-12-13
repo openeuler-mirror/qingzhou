@@ -1,16 +1,16 @@
 package qingzhou.monitor;
 
+import qingzhou.common.HansHant;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
-
-import qingzhou.common.HansHant;
 
 /**
  * 指标展示文案的集中维护：第一层按 provider id 分组，第二层以指标 name 为键，与 Metric#name 一一对应；
  * 每个指标的显示名称与描述由 MetricText 承载，简体为默认，en 覆盖缺省时回退简体，zh_Hant 由简体逐字转换；
  * 动态指标（monitor_value、tool_*）不在此表，由前端按 field_name/field/名称回退。
  */
-final class MetricTextRegistry {
+public final class MetricTextRegistry {
     // provider id -> 该来源的指标文案集合
     private static final Map<String, ProviderText> TEXTS = build();
 
@@ -20,7 +20,7 @@ final class MetricTextRegistry {
     /**
      * 取显示名称；未维护时返回空串，未提供对应语言时回退简体。
      */
-    static String findTitle(String providerId, String name, String lang) {
+    public static String findTitle(String providerId, String name, String lang) {
         MetricText text = findMetricText(providerId, name);
         if (text == null) return "";
         return select(text.title, text.enTitle, lang);
@@ -29,7 +29,7 @@ final class MetricTextRegistry {
     /**
      * 取描述；未维护时返回空串，未提供对应语言时回退简体。
      */
-    static String findHelp(String providerId, String name, String lang) {
+    public static String findHelp(String providerId, String name, String lang) {
         MetricText text = findMetricText(providerId, name);
         if (text == null) return "";
         return select(text.help, text.enHelp, lang);
@@ -50,7 +50,7 @@ final class MetricTextRegistry {
     /**
      * 全部 provider 的显示名称，供历史接口一次下发。
      */
-    static Map<String, String> providerTitles(String lang) {
+    public static Map<String, String> providerTitles(String lang) {
         Map<String, String> titles = new LinkedHashMap<>();
         for (Map.Entry<String, ProviderText> entry : TEXTS.entrySet()) {
             ProviderText provider = entry.getValue();

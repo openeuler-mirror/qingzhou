@@ -1,5 +1,7 @@
-package qingzhou.monitor;
+package qingzhou.monitor.history;
 
+import qingzhou.monitor.MetricTextRegistry;
+import qingzhou.monitor.SeriesNaming;
 import qingzhou.monitor.api.Metric;
 
 import java.util.*;
@@ -8,7 +10,7 @@ import java.util.*;
  * 采集结果的内存留存：每个序列一段定长环形缓冲，按保留时长与序列数上限淘汰。
  * 采集线程写入、接口线程读取，两者在实例锁上互斥。
  */
-final class SeriesStore {
+final class HistorySeriesStore {
     // 序列数上限：达到后移除最久没有更新的序列，给新序列腾出位置，避免内存被撑爆
     private static final int MAX_SERIES = 5000;
     // 单个序列一次返回的最大点数：等间隔抽稀，最后一个点总是保留
@@ -17,11 +19,14 @@ final class SeriesStore {
     private static final int EXTRA_CAPACITY = 16;
 
     // 访问序：appendPoint 的 get 会把序列移到表尾，表头即最久未更新的序列，evictOldest 据此 O(1) 淘汰
-    private final Map<String, Series> series = new LinkedHashMap<>(16, 0.75f, true);
-    private long retentionMillis;
-    private int capacity;
+    private final Map<String, Series> series = new LinkedHashMap<>(16, 0.75f,
+            true // 访问顺序（accessOrder = true）
+    );
     // 最近一次 append 的时间点：report 的"当前值"以它为准，调用方无需外传时间戳
     private long lastAppendAt;
+
+    private int capacity;
+    private long retentionMillis;
 
     /**
      * 按采集间隔与保留时长重置缓冲；序列在首次出现时按此容量分配。
@@ -29,6 +34,7 @@ final class SeriesStore {
     synchronized void reset(long retentionMillis, long intervalMillis) {
         series.clear();
         lastAppendAt = 0;
+
         this.retentionMillis = retentionMillis;
         this.capacity = (int) (retentionMillis / intervalMillis) + EXTRA_CAPACITY;
     }
@@ -69,7 +75,7 @@ final class SeriesStore {
     private void appendPoint(String providerId, Metric metric, long at) {
         // 序列口径见 SeriesNaming；标签名合法性在文本渲染边界一次性校验，留存层不重复做
         String key = SeriesNaming.seriesKey(providerId, metric);
-        Series item = series.get(key);
+        Series item = series.get(key); // get 会把序列移到表尾，表头即最久未更新的序列，evictOldest 据此 O(1) 淘汰
         if (item == null) {
             // 容量已满时先腾出最久没有更新的序列；现有序列都还在更新则放弃新序列，避免同一批序列轮流被挤出
             if (series.size() >= MAX_SERIES && !evictOldest(at)) return;
@@ -105,6 +111,7 @@ final class SeriesStore {
             last = i;
         }
         if (first < 0) return null;
+
         int stride = Math.max(1, (int) Math.ceil((double) (last - first + 1) / MAX_POINTS));
         int size = (last - first + stride - 1) / stride + 1;
         long[] times = new long[size];

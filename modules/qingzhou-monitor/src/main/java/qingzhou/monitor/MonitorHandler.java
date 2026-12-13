@@ -1,11 +1,5 @@
 package qingzhou.monitor;
 
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.*;
-
 import org.osgi.service.component.annotations.*;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.http.server.HttpRequest;
@@ -14,6 +8,12 @@ import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
 
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.*;
+
 /**
  * 实时出口：无 target 绑定全部 MetricProvider（含 remote 出口），各来源并行采集并共用一段等待预算，
  * 单家阻塞或抛错只丢该家的序列，不把整段 exposition 拖成超时或 500。
@@ -21,7 +21,7 @@ import qingzhou.monitor.api.MetricProvider;
 @Component(property = {HttpHandler.HANDLE_PATH + "=/metrics"})
 public class MonitorHandler implements HttpHandler {
     // 单个来源的采集时限：应用或远程实例无响应时，不能让一次采集停住；实时出口与历史采集同口径
-    static final long PROVIDER_TIMEOUT_MILLIS = 10_000;
+    public static final long PROVIDER_TIMEOUT_MILLIS = 10_000;
 
     private final Map<MetricProvider, String> providers = new ConcurrentHashMap<>();
 

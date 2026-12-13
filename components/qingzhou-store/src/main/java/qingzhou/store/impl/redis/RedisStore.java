@@ -6,9 +6,7 @@ import java.util.Set;
 
 import qingzhou.store.Store;
 
-/**
- * Store 的 Redis 后端：持久 KV 的跨节点共享实现，按 qingzhou:store:&lt;name&gt;: 前缀隔离。
- */
+/** Store 的 Redis 后端：SET/GET/DEL，keys 用 SCAN 游标增量遍历。 */
 public final class RedisStore extends RedisSupport implements Store {
     public RedisStore(RespClient client, String storeName) {
         super(client, "store", storeName);
@@ -34,7 +32,7 @@ public final class RedisStore extends RedisSupport implements Store {
     public Set<String> keys() {
         Set<String> keys = new HashSet<>();
         String cursor = "0";
-        do { // 用 SCAN 增量遍历：KEYS 在大库上会阻塞 Redis 服务端
+        do {
             List<Object> reply = (List<Object>) exec("SCAN", cursor, "MATCH", prefix + "*", "COUNT", "512");
             cursor = (String) reply.get(0);
             for (Object key : (List<Object>) reply.get(1)) {

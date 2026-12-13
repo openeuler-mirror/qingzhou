@@ -1,13 +1,15 @@
-package qingzhou.monitor;
-
-import java.util.*;
-import java.util.concurrent.*;
+package qingzhou.monitor.history;
 
 import org.osgi.service.component.annotations.*;
 import qingzhou.common.Configs;
 import qingzhou.logger.Logger;
+import qingzhou.monitor.MetricTextRegistry;
+import qingzhou.monitor.MonitorHandler;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
+
+import java.util.*;
+import java.util.concurrent.*;
 
 /**
  * 后台定时采集，结果交给 SeriesStore 留存历史，供监视中心页面（/history）读取。
@@ -21,7 +23,7 @@ public class HistoryMetricsCollector {
     private Logger logger;
 
     private final Map<MetricProvider, String> providers = new ConcurrentHashMap<>();
-    private final SeriesStore store = new SeriesStore();
+    private final HistorySeriesStore store = new HistorySeriesStore();
 
     // 上一轮未返回的来源本轮跳过，不在工作线程里越积越多。仍在采集中的来源：按实例身份标记（identity，不受 equals/hashCode 覆写影响），
     private final Set<MetricProvider> running =
@@ -79,7 +81,7 @@ public class HistoryMetricsCollector {
      */
     Map<String, Object> history(long from, long to, String lang) {
         Snapshot latest;
-        SeriesStore.Report report;
+        HistorySeriesStore.Report report;
         // 与采集侧的同锁发布配对：状态与留存要么整轮旧、要么整轮新
         synchronized (store) {
             latest = snapshot;
