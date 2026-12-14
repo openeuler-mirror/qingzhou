@@ -1,16 +1,15 @@
 package qingzhou.app.zookeeper.util;
 
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 文件工具类，仅保留 zookeeper 应用实际使用的方法。 */
+/**
+ * 文件工具类，仅保留 zookeeper 应用实际使用的方法。
+ */
 public class FileUtil {
 
     public static File newFile(String first, String... more) {

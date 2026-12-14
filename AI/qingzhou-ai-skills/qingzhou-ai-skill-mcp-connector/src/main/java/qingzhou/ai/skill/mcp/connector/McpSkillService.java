@@ -37,6 +37,7 @@ final class McpSkillService implements SkillService {
                     }
                 } catch (Exception e) {
                     // 失败不写缓存：服务器恢复后下次调用可重试，避免永久空技能
+                    McpSkillMetrics.failure("list_tools");
                     logger.warn("failed to load tools of mcp server [" + config.id + "]: " + e.getMessage());
                     return declared;
                 }
@@ -44,6 +45,12 @@ final class McpSkillService implements SkillService {
             }
         }
         return cached;
+    }
+
+    // 指标入口：缓存为空表示清单尚未成功拉取，与「服务器无工具」必须区分
+    int cachedToolCount() {
+        Map<ToolService, Map<String, Object>> snapshot = cached;
+        return snapshot == null ? 0 : snapshot.size();
     }
 
     // mcp__{server}__{tool} 三段式命名，避免不同 Server 的同名工具互相覆盖

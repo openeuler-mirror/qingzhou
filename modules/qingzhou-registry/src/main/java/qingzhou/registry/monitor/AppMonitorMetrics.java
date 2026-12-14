@@ -4,7 +4,9 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.api.FieldType;
 import qingzhou.dto.RequestImpl;
@@ -20,12 +22,16 @@ import qingzhou.registry.I18nService;
 import qingzhou.registry.Registry;
 
 /**
- * 本地应用监视数据（Monitor SPI）的指标出口：随 /metrics 抓取同步拉取，不维护后台轮询。
- * 仅数值型监视项出 monitor_value 样本，字段的显示名与说明随样本以 label 带出。
+ * 本地应用监视数据（Monitor SPI）的指标出口：后台按轮调用各应用 monitor 动作，出口只读快照，
+ * 采集时延不进入抓取端。仅数值型监视项出 monitor_value 样本，字段的显示名与说明随样本以 label 带出。
  */
 @Component(property = MetricProvider.PROVIDER_ID + "=app")
-public class AppMonitorMetrics implements MetricProvider {
-    private static final String VALUE_DESC = "Application monitoring values, by app, model and field";
+public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> implements MetricProvider {
+    // 可监视目标约 27 个（10 个应用的 Monitor 实现，扣除分页型）。本地调用无超时兜底，
+    // 无响应的动作会把线程占到它自己的 socket 超时为止（应用侧 HTTP 默认读超时 10 分钟），
+    // 且 cancel 打不断阻塞读；单个应用的全部模型可能同时卡死（如 zookeeper 4 个模型共用 admin server）。
+    // 故此处留出冗余：一个应用整体卡死最多占用 4 条，其余目标仍有线程可用。
+    private static final int COLLECT_THREADS = 8;
 
     @Reference
     private Registry registry;
@@ -36,23 +42,26 @@ public class AppMonitorMetrics implements MetricProvider {
 
     // 采集失败按阶段计数：抓取是只读观测面，单目标失败不得打断整次抓取，失败以 counter 暴露而非静默
     private final Map<String, AtomicLong> errors = new ConcurrentHashMap<>();
+    // 单目标连续失败次数：总失败数看不出「某个应用已长期采不到」，恢复即清零
+    private final Map<String, AtomicLong> targetFailures = new ConcurrentHashMap<>();
+
+    @Activate
+    public void activate() {
+        start(COLLECT_THREADS, "qz-app-metrics", logger);
+    }
+
+    @Deactivate
+    public void deactivate() {
+        stop();
+    }
 
     @Override
     public Set<Metric> collectMetrics() {
-        List<Target> targets = targets();
-        Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("monitor_targets", targets.size(), Metric.Type.GAUGE,
-                "Local application monitoring targets fetched in this scrape"));
-        for (Target target : targets) {
-            metrics.addAll(collect(target));
-        }
-        errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
-                Metric.Type.COUNTER, Collections.singletonMap("stage", stage),
-                "Monitoring collections that failed, by stage")));
-        return metrics;
+        return snapshotMetrics();
     }
 
-    private List<Target> targets() {
+    @Override
+    protected List<Target> targets() {
         List<Target> targets = new ArrayList<>();
         for (String app : registry.getAllLocalApps()) {
             AppStub stub = registry.getLocalApp(app);
@@ -61,7 +70,9 @@ public class AppMonitorMetrics implements MetricProvider {
                 // 只有实现了 Monitor 且声明了监视字段的模型才有监视数据
                 boolean isMonitorable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_MONITOR.equals(action.code))
                         && model.fields.stream().anyMatch(field -> field.field_type == FieldType.monitor);
-                if (isMonitorable) {
+                // TODO 分页模式（记录型）的模型暂不采集，直接跳过：记录型需按 id 逐条取数，分页实现评估后再开启
+                boolean isPageable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_PAGE.equals(action.code));
+                if (isMonitorable && !isPageable) {
                     targets.add(new Target(app, model, stub));
                 }
             }
@@ -69,7 +80,9 @@ public class AppMonitorMetrics implements MetricProvider {
         return targets;
     }
 
-    private Set<Metric> collect(Target target) {
+    @Override
+    protected Set<Metric> collect(Target target) {
+        // 后台定时任务调用，此处无法获取登录身份信息
         RequestImpl request = new RequestImpl();
         request.setApp(target.app);
         request.setModel(target.model.code);
@@ -77,16 +90,17 @@ public class AppMonitorMetrics implements MetricProvider {
         try {
             target.stub.invokeApp(request);
         } catch (Throwable e) {
-            failed("invoke");
+            failed("invoke", target);
             logger.warn("failed to collect monitoring data of " + target + ": " + e.getMessage());
             return Collections.emptySet();
         }
 
         ResponseImpl response = request.getResponse();
         if (!response.isSuccess()) {
-            failed("response");
+            failed("response", target);
             return Collections.emptySet();
         }
+        targetFailures.remove(target.toString()); // 恢复即清零：连续失败次数只在目标持续故障时增长
         Object data = response.getData();
         if (!(data instanceof Map)) return Collections.emptySet(); // 应用未提供监视数据
 
@@ -102,6 +116,27 @@ public class AppMonitorMetrics implements MetricProvider {
             }
         }
         return metrics;
+    }
+
+    @Override
+    protected Set<Metric> additionalMetrics(int targetCount) {
+        Set<Metric> metrics = new HashSet<>();
+        metrics.add(Metric.of("monitor_targets", targetCount, Metric.Type.GAUGE));
+        errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
+                Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
+        targetFailures.forEach((target, count) -> metrics.add(Metric.of("monitor_target_failures", count.get(),
+                Metric.Type.GAUGE, Collections.singletonMap("target", target))));
+        return metrics;
+    }
+
+    @Override
+    protected String ageMetricName() {
+        return "monitor_age_seconds";
+    }
+
+    @Override
+    protected String errorsMetricName() {
+        return "monitor_collect_timeouts_total";
     }
 
     // 非数值监视项（路径、版本、标志等）不导出：Prometheus 无字符串样本
@@ -121,7 +156,7 @@ public class AppMonitorMetrics implements MetricProvider {
         labels.put("field", field.code);
         // 字段显示名与说明来自应用元数据；抓取无请求语言上下文，取元数据的默认语言
         labels.put("field_name", localized(field.name));
-        return Metric.of("monitor_value", value, Metric.Type.GAUGE, labels, VALUE_DESC);
+        return Metric.of("monitor_value", value, Metric.Type.GAUGE, labels);
     }
 
     private String localized(String[] text) {
@@ -129,11 +164,12 @@ public class AppMonitorMetrics implements MetricProvider {
         return value == null ? "" : value; // 同一指标族的 label 集须固定，无文案时留空值
     }
 
-    private void failed(String stage) {
+    private void failed(String stage, Target target) {
         errors.computeIfAbsent(stage, key -> new AtomicLong()).incrementAndGet();
+        targetFailures.computeIfAbsent(target.toString(), key -> new AtomicLong()).incrementAndGet();
     }
 
-    private static final class Target {
+    static final class Target {
         private final String app;
         private final Model model;
         private final AppStub stub;

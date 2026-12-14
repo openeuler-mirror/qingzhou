@@ -8,13 +8,17 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 从 zkEnv/zkServer 脚本及启动命令中提取 -Djava.security.auth.login.config 属性值，兼容 Windows/Linux/macOS。 */
+/**
+ * 从 zkEnv/zkServer 脚本及启动命令中提取 -Djava.security.auth.login.config 属性值，兼容 Windows/Linux/macOS。
+ */
 public class ZkJaaSConfigExtractor {
 
     private static final boolean IS_WINDOWS = System.getProperty("os.name").toLowerCase().contains("windows");
     private static final String LOGIN_CONFIG_OPTION = "-Djava.security.auth.login.config=";
 
-    /** 从 .sh 脚本中提取 JAAS 配置的匹配模式 */
+    /**
+     * 从 .sh 脚本中提取 JAAS 配置的匹配模式
+     */
     private static final List<Pattern> SH_PATTERNS = Arrays.asList(
             // SERVER_JVMFLAGS="-Djava.security.auth.login.config=/path/to/jaas.conf"
             Pattern.compile("(?:export\\s+)?(?:SERVER_)?JVMFLAGS\\s*=\\s*[\"']([^\"']*?-Djava\\.security\\.auth\\.login\\.config=([^\"'\\s]+))[\"']", Pattern.CASE_INSENSITIVE),
@@ -24,7 +28,9 @@ public class ZkJaaSConfigExtractor {
             Pattern.compile("-Djava\\.security\\.auth\\.login\\.config=([^\\s\"']+)", Pattern.CASE_INSENSITIVE)
     );
 
-    /** 从 .cmd 脚本中提取 JAAS 配置的匹配模式 */
+    /**
+     * 从 .cmd 脚本中提取 JAAS 配置的匹配模式
+     */
     private static final List<Pattern> CMD_PATTERNS = Arrays.asList(
             // set SERVER_JVMFLAGS=-Djava.security.auth.login.config=C:\path\to\jaas.conf
             Pattern.compile("set\\s+(?:SERVER_)?JVMFLAGS\\s*=\\s*([^\\n]*?-Djava\\.security\\.auth\\.login\\.config=([^\\s\\n]+))", Pattern.CASE_INSENSITIVE),
@@ -34,7 +40,9 @@ public class ZkJaaSConfigExtractor {
             Pattern.compile("-Djava\\.security\\.auth\\.login\\.config=([^\\s\\n\"']+)", Pattern.CASE_INSENSITIVE)
     );
 
-    /** 从任意字符串中提取 JAAS 配置路径 */
+    /**
+     * 从任意字符串中提取 JAAS 配置路径
+     */
     private static final Pattern DIRECT_LOGIN_CONFIG_PATTERN = Pattern.compile(
             "-Djava\\.security\\.auth\\.login\\.config=([^\\s\"']+)"
     );
@@ -42,7 +50,9 @@ public class ZkJaaSConfigExtractor {
     private ZkJaaSConfigExtractor() {
     }
 
-    /** 从脚本文件提取 JAAS 配置路径；脚本不存在或读取失败返回 null（探测性逻辑，不阻塞启动）。 */
+    /**
+     * 从脚本文件提取 JAAS 配置路径；脚本不存在或读取失败返回 null（探测性逻辑，不阻塞启动）。
+     */
     public static String extractFromScript(Path scriptFilePath) {
         try {
             String content = new String(Files.readAllBytes(scriptFilePath));
@@ -58,14 +68,18 @@ public class ZkJaaSConfigExtractor {
         return null;
     }
 
-    /** 从 Shell 脚本 (.sh) 中提取，兼容 Linux / macOS / WSL */
+    /**
+     * 从 Shell 脚本 (.sh) 中提取，兼容 Linux / macOS / WSL
+     */
     private static String extractFromShScript(String content) {
         // 移除注释行
         content = content.replaceAll("(?m)^\\s*#.*$", "");
         return extractWithPatterns(content, SH_PATTERNS);
     }
 
-    /** 从 Windows 批处理脚本 (.cmd) 中提取 */
+    /**
+     * 从 Windows 批处理脚本 (.cmd) 中提取
+     */
     private static String extractFromCmdScript(String content) {
         // 移除注释行（REM / @ 开头）
         content = content.replaceAll("(?m)^\\s*REM\\s+.*$", "");
@@ -83,7 +97,9 @@ public class ZkJaaSConfigExtractor {
         return null;
     }
 
-    /** 使用正则表达式从内容中提取 JAAS 配置路径 */
+    /**
+     * 使用正则表达式从内容中提取 JAAS 配置路径
+     */
     private static String extractWithPattern(String content, Pattern pattern) {
         Matcher m = pattern.matcher(content);
         if (!m.find()) {
@@ -101,7 +117,9 @@ public class ZkJaaSConfigExtractor {
         return IS_WINDOWS ? path.replace('/', '\\') : path.replace('\\', '/');
     }
 
-    /** 从字符串中提取 -Djava.security.auth.login.config=xxx */
+    /**
+     * 从字符串中提取 -Djava.security.auth.login.config=xxx
+     */
     public static String extractJaaSPathFromString(String text) {
         Matcher matcher = DIRECT_LOGIN_CONFIG_PATTERN.matcher(text);
         if (!matcher.find()) {

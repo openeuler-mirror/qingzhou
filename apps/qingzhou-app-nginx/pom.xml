@@ -31,9 +31,11 @@
                                 user.home,/usr,/usr/local,/opt,/opt/homebrew/opt,/opt/homebrew,/usr/share,/etc,C:\nginx,C:\Program
                                 Files\nginx,C:\Program Files (x86)\nginx,C:\ProgramData\nginx
                             </Qingzhou-Detection-Scan-Roots>
-                            <Qingzhou-Detection-Process-Names>sbin/nginx,bin/nginx,nginx.exe
-                            </Qingzhou-Detection-Process-Names>
-                            <Qingzhou-Detection-Process-Home-Regex>-p\s+(\S+)</Qingzhou-Detection-Process-Home-Regex>
+                            <Qingzhou-Detection-Process-Keywords>sbin/nginx,bin/nginx,nginx.exe
+                            </Qingzhou-Detection-Process-Keywords>
+                            <!-- 带 -p 启动时取 -p 的值；否则取二进制（<目录>/sbin/nginx、<目录>/bin/nginx、<目录>/nginx.exe）所在目录的上一级，
+                                使手动启动、systemd 等不带 -p 的 nginx 也能关联到进程号 -->
+                            <Qingzhou-Detection-Process-Home-Regex>-p\s+(\S+)|(?![\s\S]*\s-p\s)(?:(\S+)[/\\]s?bin[/\\]nginx(?:\.exe)?|(\S+)[/\\]nginx(?:\.exe)?)(?=\s|$)</Qingzhou-Detection-Process-Home-Regex>
                         </manifestEntries>
                     </archive>
                 </configuration>

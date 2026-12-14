@@ -147,14 +147,10 @@ public class JdbcPoolImpl implements JdbcPool, MetricProvider {
         // 多池并存：指标族相同，靠 pool 维度区分实例；缺该维度会与其它池构成重复序列
         Map<String, String> labels = Collections.singletonMap(POOL_LABEL, poolName);
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("pool_active", stats.getActive(), Metric.Type.GAUGE, labels,
-                "Connections currently borrowed from the pool"));
-        metrics.add(Metric.of("pool_idle", stats.getIdle(), Metric.Type.GAUGE, labels,
-                "Idle connections currently held by the pool"));
-        metrics.add(Metric.of("pool_waiters", stats.getWaitCount(), Metric.Type.GAUGE, labels,
-                "Threads waiting to borrow a connection"));
-        metrics.add(Metric.of("pool_size", stats.getSize(), Metric.Type.GAUGE, labels,
-                "Connections currently tracked by the pool"));
+        metrics.add(Metric.of("pool_active", stats.getActive(), Metric.Type.GAUGE, labels));
+        metrics.add(Metric.of("pool_idle", stats.getIdle(), Metric.Type.GAUGE, labels));
+        metrics.add(Metric.of("pool_waiters", stats.getWaitCount(), Metric.Type.GAUGE, labels));
+        metrics.add(Metric.of("pool_size", stats.getSize(), Metric.Type.GAUGE, labels));
         return metrics;
     }
 }

@@ -11,7 +11,8 @@ import org.osgi.framework.Constants;
 import org.osgi.framework.launch.Framework;
 import org.osgi.framework.launch.FrameworkFactory;
 
-import qingzhou.engine.detector.PathDetectionScheduler;
+import qingzhou.engine.detection.DetectionAttributes;
+import qingzhou.engine.detection.InstanceReconciler;
 
 public class QingzhouMain {
     private static String instanceDir;
@@ -53,7 +54,7 @@ public class QingzhouMain {
         new AppDeployer(instanceDir, libDir).deployApps();
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            PathDetectionScheduler.shutdown();
+            InstanceReconciler.shutdown();
             try {
                 osgiFramework.stop();
                 osgiFramework.waitForStop(0);
@@ -88,10 +89,10 @@ public class QingzhouMain {
     }
 
     static void startBundles(List<Bundle> bundles) throws BundleException {
+        BundleContext bundleContext = osgiFramework.getBundleContext();
         for (Bundle b : bundles) {
-            Dictionary<String, String> h = b.getHeaders();
-            if (Boolean.parseBoolean(h.get("Qingzhou-Detection-Enabled")))
-                new PathDetectionScheduler(b).start();
+            if (DetectionAttributes.isEnabled(b.getHeaders()))
+                new InstanceReconciler(b, bundleContext).start();
             else b.start();
         }
     }

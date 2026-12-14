@@ -16,8 +16,7 @@ public class CryptoMetricProvider implements MetricProvider {
     @Override
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("decrypt_fallbacks_total", CipherImpl.decryptFallbacks(), Metric.Type.COUNTER,
-                "Ciphertexts that failed to decrypt and were used as raw values"));
+        metrics.add(Metric.of("decrypt_fallbacks_total", CipherImpl.decryptFallbacks(), Metric.Type.COUNTER));
         return metrics;
     }
 }

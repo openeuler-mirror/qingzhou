@@ -71,6 +71,18 @@ public final class CounterLockout {
         states.remove(key);
     }
 
+    /**
+     * 当前处于锁定中的 key 数：锁定键只靠窗口过期失效，误锁与洪水期间的水位只能由此观测。
+     */
+    public int lockedCount() {
+        long now = now();
+        int locked = 0;
+        for (LockState state : states.values()) {
+            if (!state.expired(now) && state.count >= threshold) locked++;
+        }
+        return locked;
+    }
+
     // 超限后先回收窗口过期项（限流语义上已自动失效，删除零代价），
     // 仍超员再按最久未计数优先淘汰到低水位：无兜底时大量不同来源的持续洪水可令 map 无界增长
     private void evictOverflow() {

@@ -1,17 +1,11 @@
 package qingzhou.app.tomcat;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
-import qingzhou.api.ChartType;
-import qingzhou.api.FieldType;
-import qingzhou.api.Request;
+import qingzhou.api.*;
 import qingzhou.api.action.Page;
 import qingzhou.api.action.Show;
-import qingzhou.api.annotations.Model;
-import qingzhou.api.annotations.ModelAction;
-import qingzhou.api.annotations.ModelField;
+import qingzhou.api.annotations.*;
 
 @Model(code = "connector", order = 4, icon = "Fries",
         name = {"Connector通道", "en:Connector"}, info = {"连接监听配置与请求流量监控", "en:Connection config and request traffic monitoring"})

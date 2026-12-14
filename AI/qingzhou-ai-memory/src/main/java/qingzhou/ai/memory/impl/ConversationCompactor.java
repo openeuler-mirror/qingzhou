@@ -5,7 +5,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -27,7 +26,7 @@ final class ConversationCompactor {
     private static final String SUMMARY_PROMPT =
             "你是对话记忆压缩器。请把【已有摘要】与【新增对话】合并成一份简洁的对话摘要，保留后续继续对话所必需的信息，"
                     + "按以下小标题组织要点，无内容的标题可省略：\n"
-                    + "- 用户偏好与习惯\n- 关键事实与结论\n- 未完成的待办\n- 涉及的资源（应用/模块/实例/数据标识）\n"
+                    + "- 用户偏好与习惯\n- 关键事实与结论\n- 未完成的待办\n- 涉及的资源（应用/模型/实例/数据标识）\n"
                     + "只输出摘要正文，不要寒暄、不要复述原文、不要输出任何解释。";
 
     private final ConversationRepository repository;
@@ -36,7 +35,7 @@ final class ConversationCompactor {
     private final Supplier<ChatModelFactory> modelFactory;
     private final Set<String> pending = ConcurrentHashMap.newKeySet();
     private final AtomicLong dropped = new AtomicLong();
-    private final ExecutorService executor;
+    private final ThreadPoolExecutor executor; // 具体类型须保留：队列深度是压缩滞后的唯一直接表征
 
     ConversationCompactor(ConversationRepository repository, MemoryLimits limits, Logger logger,
                           Supplier<ChatModelFactory> modelFactory) {
@@ -69,6 +68,19 @@ final class ConversationCompactor {
 
     void shutdown() {
         executor.shutdownNow();
+    }
+
+    // 指标入口：单线程 + 有界队列，积压深度即压缩滞后，丢弃数与在途去重集体现回收是否跟得上
+    int queueSize() {
+        return executor.getQueue().size();
+    }
+
+    int pendingCount() {
+        return pending.size();
+    }
+
+    long droppedCount() {
+        return dropped.get();
     }
 
     private void compactPending(String conversationId) {

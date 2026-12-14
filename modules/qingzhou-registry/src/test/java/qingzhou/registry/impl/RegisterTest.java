@@ -24,6 +24,7 @@ import qingzhou.dto.RequestImpl;
 import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
+import qingzhou.dto.meta.Model;
 import qingzhou.http.client.HttpClient;
 import qingzhou.http.client.Request;
 import qingzhou.http.client.Response;
@@ -86,17 +87,20 @@ public class RegisterTest {
         setField(register, "registry", registry);
         setField(register, "json", json);
         setField(register, "agentDomainService", agentDomainService);
+        setField(register, "monitor", new RegistrationMonitor());
     }
 
     @Test
-    public void firstRegistration_registersInstanceAndReturnsNewId() throws Exception {
+    public void firstRegistration_registersInstanceWithClientProvidedId() throws Exception {
         InstanceInfo agentSide = newInstanceInfo();
 
         CapturedResponse response = handle(null, firstRegistrationBody(agentSide));
 
         Assert.assertEquals(response.status, 200);
-        InstanceInfo registered = registry.getRemoteInstance(registeredInstanceId(response.body));
+        Assert.assertEquals(registeredInstanceId(response.body), agentSide.getId());
+        InstanceInfo registered = registry.getRemoteInstance(agentSide.getId());
         Assert.assertNotNull(registered);
+        Assert.assertEquals(registered.getId(), agentSide.getId());
         Assert.assertEquals(registered.getInstanceSecret(), agentSide.getInstanceSecret());
         Assert.assertEquals(registered.getDomain(), DOMAIN);
         Assert.assertEquals(registered.getHost(), REMOTE_HOST); // 未开启 trust_advertised_host：不采信自报地址
@@ -105,10 +109,41 @@ public class RegisterTest {
     }
 
     @Test
-    public void firstRegistration_legacyPayloadWithoutContextPath_isRegisteredAsNoPrefix() throws Exception {
-        // 旧版 Agent 报文无 contextPath：按无前缀处理，避免中心拼出 null 前缀
-        String legacy = "{\"instanceSecret\":\"" + UUID.randomUUID() + "\",\"host\":\"agent.local\","
-                + "\"port\":7900,\"sslEnabled\":false,\"platformVersion\":\"test\",\"appMetas\":[]}";
+    public void firstRegistration_nonDefaultPayload_restoresOmittedMetadata() throws Exception {
+        InstanceInfo agentSide = newInstanceInfo();
+        AppMeta appMeta = new AppMeta();
+        App app = new App();
+        app.code = "sparse-app";
+        app.icon = "icon.png";
+        Model model = new Model();
+        model.code = "sparse-model";
+        model.order = 3;
+        app.models.add(model);
+        appMeta.setApp(app);
+        agentSide.getAppMetas().add(appMeta);
+
+        // 缺省字段不出现在报文里：体积优化一旦退化为全量输出，此断言先于体积回归告警
+        String payload = json.toJsonNonDefault(agentSide);
+        Assert.assertFalse(payload.contains("\"roles\""));
+        Assert.assertTrue(payload.contains("\"icon\":\"icon.png\""));
+
+        CapturedResponse response = handle(null, firstRegistrationBody(agentSide));
+
+        Assert.assertEquals(response.status, 200);
+        // 精简只减体积：缺省字段由中心按 DTO 初值补齐，非默认值须原样到达
+        App registered = registry.getRemoteInstance(registeredInstanceId(response.body)).getAppMetas().get(0).getApp();
+        Assert.assertEquals(registered.code, "sparse-app");
+        Assert.assertEquals(registered.icon, "icon.png");
+        Assert.assertEquals(registered.roles, "");
+        Assert.assertEquals(registered.models.iterator().next().order, 3);
+        Assert.assertEquals(registered.models.iterator().next().menu, "");
+    }
+
+    @Test
+    public void firstRegistration_withoutContextPath_isRegisteredAsNoPrefix() throws Exception {
+        // 报文缺省 contextPath：按无前缀处理，避免中心拼出 null 前缀
+        String legacy = "{\"id\":\"" + UUID.randomUUID() + "\",\"instanceSecret\":\"" + UUID.randomUUID() + "\","
+                + "\"host\":\"agent.local\",\"port\":7900,\"sslEnabled\":false,\"platformVersion\":\"test\",\"appMetas\":[]}";
         byte[] body = agentDomainService.getDomainCipher(DOMAIN).encrypt(legacy.getBytes(StandardCharsets.UTF_8),
                 agentDomainService.aadForRegistry(DOMAIN, null));
 
@@ -173,6 +208,35 @@ public class RegisterTest {
     }
 
     @Test
+    public void renewal_refreshesCallbackHostFromConnectionSource() throws Exception {
+        InstanceInfo registered = registerNewInstance();
+        Assert.assertEquals(registered.getHost(), REMOTE_HOST);
+
+        // DHCP/NAT 重绑后源地址变化：续期须刷新回连地址，否则中心一直回连旧地址
+        CapturedResponse response = handleFrom("10.0.0.9", registered.getId(),
+                renewalBody(registered.getId(), registered.getInstanceSecret()));
+
+        Assert.assertEquals(response.status, 304);
+        Assert.assertEquals(registered.getHost(), "10.0.0.9");
+    }
+
+    @Test
+    public void renewal_withTrustedAdvertisedHost_keepsRegisteredHost() throws Exception {
+        register.start(Collections.singletonMap("trust_advertised_host", "true"));
+        InstanceInfo agentSide = newInstanceInfo(); // 自报地址 agent.local
+        Assert.assertEquals(handle(null, firstRegistrationBody(agentSide)).status, 200);
+        InstanceInfo registered = registry.getRemoteInstance(agentSide.getId());
+        Assert.assertEquals(registered.getHost(), "agent.local");
+
+        // 信任自报地址时 TCP 对端恒为代理地址：续期不得用连接源覆盖注册值
+        CapturedResponse response = handleFrom("10.0.0.9", registered.getId(),
+                renewalBody(registered.getId(), registered.getInstanceSecret()));
+
+        Assert.assertEquals(response.status, 304);
+        Assert.assertEquals(registered.getHost(), "agent.local");
+    }
+
+    @Test
     public void renewal_withTamperedInstanceId_isRejected() throws Exception {
         InstanceInfo registered = registerNewInstance();
 
@@ -210,6 +274,50 @@ public class RegisterTest {
         Assert.assertTrue(registry.getAllRemoteInstances().isEmpty());
     }
 
+    @Test
+    public void firstRegistration_withoutId_isRejectedBeforeRegistration() throws Exception {
+        InstanceInfo agentSide = newInstanceInfo();
+        agentSide.setId(null); // 缺省值不进入报文，中心按缺失拒绝
+
+        CapturedResponse response = handle(null, firstRegistrationBody(agentSide));
+
+        Assert.assertEquals(response.status, 400);
+        Assert.assertTrue(registry.getAllRemoteInstances().isEmpty());
+    }
+
+    @Test
+    public void firstRegistration_withExistingIdOnDifferentPort_isRejected() throws Exception {
+        InstanceInfo first = newInstanceInfo();
+        Assert.assertEquals(handle(null, firstRegistrationBody(first)).status, 200);
+
+        InstanceInfo second = newInstanceInfo();
+        second.setId(first.getId()); // 抢占他人 id
+        second.setPort(7901);
+
+        CapturedResponse response = handle(null, firstRegistrationBody(second));
+
+        Assert.assertEquals(response.status, 400);
+        Assert.assertEquals(registry.getAllRemoteInstances().size(), 1);
+        Assert.assertEquals(registry.getRemoteInstance(first.getId()).getPort(), first.getPort());
+    }
+
+    @Test
+    public void firstRegistration_withSameIdSameHostPort_replacesExisting() throws Exception {
+        InstanceInfo first = newInstanceInfo();
+        Assert.assertEquals(handle(null, firstRegistrationBody(first)).status, 200);
+
+        InstanceInfo second = newInstanceInfo();
+        second.setId(first.getId());
+        second.setPort(first.getPort()); // 应用变更轮换密钥，但实例身份不变
+        second.setInstanceSecret(UUID.randomUUID().toString());
+
+        CapturedResponse response = handle(null, firstRegistrationBody(second));
+
+        Assert.assertEquals(response.status, 200);
+        Assert.assertEquals(registry.getAllRemoteInstances().size(), 1);
+        Assert.assertEquals(registry.getRemoteInstance(first.getId()).getInstanceSecret(), second.getInstanceSecret());
+    }
+
     private InstanceInfo registerNewInstance() throws Exception {
         CapturedResponse response = handle(null, firstRegistrationBody(newInstanceInfo()));
         Assert.assertEquals(response.status, 200);
@@ -217,15 +325,19 @@ public class RegisterTest {
     }
 
     private CapturedResponse handle(String instanceId, byte[] body) throws Exception {
+        return handleFrom(REMOTE_HOST, instanceId, body);
+    }
+
+    private CapturedResponse handleFrom(String remoteHost, String instanceId, byte[] body) throws Exception {
         CapturedResponse response = new CapturedResponse();
-        register.handle(request(instanceId, body), response);
+        register.handle(request(remoteHost, instanceId, body), response);
         return response;
     }
 
-    // agent 首注册：域密钥加密，AAD 无实例 ID
+    // agent 首注册：域密钥加密，AAD 无实例 ID；报文按 DTO 初值精简，与 annotation.json 同一规则
     private byte[] firstRegistrationBody(InstanceInfo instanceInfo) throws Exception {
         return agentDomainService.getDomainCipher(DOMAIN).encrypt(
-                json.toJson(instanceInfo).getBytes(StandardCharsets.UTF_8),
+                json.toJsonNonDefault(instanceInfo).getBytes(StandardCharsets.UTF_8),
                 agentDomainService.aadForRegistry(DOMAIN, null));
     }
 
@@ -242,7 +354,7 @@ public class RegisterTest {
         return new String(instanceId, StandardCharsets.UTF_8);
     }
 
-    private static HttpRequest request(String instanceId, byte[] body) {
+    private static HttpRequest request(String remoteHost, String instanceId, byte[] body) {
         Map<String, String> parameters = new HashMap<>();
         parameters.put(Constants.REMOTE_PARAMETER_DOMAIN_ID, DOMAIN);
         if (instanceId != null) parameters.put(Constants.REMOTE_PARAMETER_INSTANCE_ID, instanceId);
@@ -252,13 +364,14 @@ public class RegisterTest {
                     String name = method.getName();
                     if ("getParameter".equals(name)) return parameters.get((String) args[0]);
                     if ("getBody".equals(name)) return body;
-                    if ("getRemoteHost".equals(name)) return REMOTE_HOST;
+                    if ("getRemoteHost".equals(name)) return remoteHost;
                     return method.getReturnType() == boolean.class ? Boolean.FALSE : null;
                 });
     }
 
     private static InstanceInfo newInstanceInfo() {
         InstanceInfo instanceInfo = new InstanceInfo();
+        instanceInfo.setId(UUID.randomUUID().toString());
         instanceInfo.setInstanceSecret(UUID.randomUUID().toString());
         instanceInfo.setHost("agent.local");
         instanceInfo.setPort(7900);

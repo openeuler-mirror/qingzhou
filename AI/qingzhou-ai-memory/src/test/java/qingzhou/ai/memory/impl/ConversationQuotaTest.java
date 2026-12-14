@@ -1,14 +1,11 @@
 package qingzhou.ai.memory.impl;
 
 import java.io.File;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
-
 import qingzhou.llm.ChatMemory;
 
 public class ConversationQuotaTest {
@@ -48,7 +45,7 @@ public class ConversationQuotaTest {
     @Test
     public void globalByteLimit_archivesActiveConversation() throws Exception {
         Map<String, String> config = MemoryTestSupport.config(100);
-        config.put("memory_max_bytes", "1"); // 任何记录都超限，验证全局字节阈值先走归档而非直接删除
+        config.put("max_bytes", "1"); // 任何记录都超限，验证全局字节阈值先走归档而非直接删除
         ConversationStoreImpl store = MemoryTestSupport.newStore(config);
         store.storeUserMessage("admin", "c-byte", "一", "u-byte");
 
@@ -60,9 +57,9 @@ public class ConversationQuotaTest {
     @Test
     public void fileBackend_rebuildRestoresConversations() throws Exception {
         Map<String, String> config = MemoryTestSupport.config(100);
-        config.put("memory_store", "file");
-        config.put("qingzhou.instance", new File("target").getAbsolutePath());
-        config.put("memory_store_dir", "test-conversations-" + UUID.randomUUID());
+        config.put("store", "file"); // 本用例验证文件后端重启重建，须脱离 config 的 memory 默认值
+        // 文件后端路径固定在实例目录下，用唯一目录隔离，避免残留数据打破精确断言
+        config.put("qingzhou.instance", new File("target", "test-conversations-" + UUID.randomUUID()).getAbsolutePath());
 
         ConversationStoreImpl first = MemoryTestSupport.newStore(config);
         first.storeUserMessage("admin", "conv-file", "问题", "u-file");

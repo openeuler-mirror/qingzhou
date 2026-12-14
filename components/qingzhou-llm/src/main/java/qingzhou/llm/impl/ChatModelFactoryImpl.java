@@ -31,6 +31,7 @@ public class ChatModelFactoryImpl implements ChatModelFactory {
     private String baseUrl;
     private String apiKey;
     private String model;
+    private final LlmOptions options = new LlmOptions();
 
     @Activate
     public void init(Map<String, String> config) {
@@ -38,6 +39,14 @@ public class ChatModelFactoryImpl implements ChatModelFactory {
         baseUrl = configs.notBlank("base_url");
         apiKey = configs.notBlank("api_key");
         model = configs.notBlank("model");
+        // 调用层参数统一在此收口：部署侧一处可调，调用方按场景覆盖（builder 后设的值优先）
+        options.maxTokens = configs.atLeast("max_tokens", 0, 0);
+        options.maxToolIterations = configs.atLeast("max_tool_iterations", 0, 50);
+        options.maxRetries = configs.atLeast("max_retries", 0, 4);
+        options.maxToolResultChars = configs.atLeast("max_tool_result_chars", 0, 2000);
+        options.maxDocChars = configs.atLeast("max_doc_chars", 0, 6000);
+        options.connectTimeout = Math.toIntExact(configs.atLeast("connect_timeout_seconds", 1, 60) * 1000L);
+        options.readTimeout = Math.toIntExact(configs.atLeast("read_timeout_seconds", 1, 600) * 1000L);
 
         // 安全校验：API Key 不应通过明文 HTTP 传输（本机回环除外）
         validateBaseUrl(baseUrl, configs.getOrDefault("allow_insecure_http", false));
@@ -45,7 +54,9 @@ public class ChatModelFactoryImpl implements ChatModelFactory {
 
     @Override
     public ChatModelBuilder newChatModelBuilder() {
-        return new qingzhou.llm.impl.openai.OpenAiChatModelBuilder(baseUrl, apiKey, model, httpClient, json, crypto);
+        ChatModelBuilder builder = new qingzhou.llm.impl.openai.OpenAiChatModelBuilder(baseUrl, apiKey, model, httpClient, json, crypto);
+        options.applyTo(builder);
+        return builder;
     }
 
     @Override

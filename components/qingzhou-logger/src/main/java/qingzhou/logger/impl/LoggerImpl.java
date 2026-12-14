@@ -1,13 +1,8 @@
 package qingzhou.logger.impl;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.*;
 import qingzhou.common.Configs;
 import qingzhou.logger.Logger;
 import qingzhou.logger.LoggerProvider;
@@ -19,8 +14,7 @@ import qingzhou.logger.LoggerProvider;
  * 若每个命名日志器都注册 Logger 服务，框架停止期默认日志器先注销时，无 target 的
  * {@code @Reference Logger} 会重绑到其余实例，服务器日志便混入应用日志 writer。</p>
  */
-@Component(service = {Logger.class, LoggerProvider.class},
-        configurationPid = "qingzhou-logger", configurationPolicy = ConfigurationPolicy.REQUIRE)
+@Component(configurationPid = "qingzhou-logger", configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class LoggerImpl implements Logger, LoggerProvider {
     static final String DEFAULT_LOGGER = "default";
     private static final long DEFAULT_THROTTLE_WINDOW_MS = 30_000L;
@@ -68,6 +62,11 @@ public class LoggerImpl implements Logger, LoggerProvider {
     public Logger getLogger(String name) {
         Logger logger = namedLoggers.get(name);
         return logger != null ? logger : defaultLogger; // 未配置该名称时回退默认日志器
+    }
+
+    @Override
+    public boolean hasLogger(String name) {
+        return namedLoggers.containsKey(name);
     }
 
     // 契约适配：CM 属性值为 Object，框架注入项（如 component.id）不属于日志配置

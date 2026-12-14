@@ -11,6 +11,8 @@ final class ChatMetrics {
     private static final AtomicLong HARD_TIMEOUTS = new AtomicLong();
     private static final AtomicLong FIRST_CONTENT_TIMEOUTS = new AtomicLong();
     private static final AtomicLong CLIENT_DISCONNECTS = new AtomicLong();
+    // 看门狗任务与活跃流成对增减：单线程调度器承载全部会话，任务数即调度积压
+    private static final AtomicLong WATCHDOGS_ACTIVE = new AtomicLong();
 
     private ChatMetrics() {
     }
@@ -21,6 +23,18 @@ final class ChatMetrics {
 
     static void streamClosed() {
         STREAMS_ACTIVE.decrementAndGet();
+    }
+
+    static void watchdogOpened() {
+        WATCHDOGS_ACTIVE.incrementAndGet();
+    }
+
+    static void watchdogClosed() {
+        WATCHDOGS_ACTIVE.decrementAndGet();
+    }
+
+    static long watchdogsActive() {
+        return WATCHDOGS_ACTIVE.get();
     }
 
     static void hardTimeout() {

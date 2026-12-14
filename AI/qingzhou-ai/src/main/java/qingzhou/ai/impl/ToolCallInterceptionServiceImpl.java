@@ -26,7 +26,8 @@ public class ToolCallInterceptionServiceImpl implements ToolCallInterceptionServ
      * @return null 表示放行；非 null 为拒绝原因，由调用方作为错误回传。
      */
     @Override
-    public String intercept(String toolName, Map<String, Object> args, String principal, String[] roles) {
+    public String intercept(String toolName, Map<String, Object> args, String principal, String[] roles,
+                            String clientIp, String traceId) {
         if (interceptors.isEmpty()) {
             return "授权拦截器未就绪，暂不支持工具调用！";
         }
@@ -40,6 +41,16 @@ public class ToolCallInterceptionServiceImpl implements ToolCallInterceptionServ
             @Override
             public String[] getRoles() {
                 return roles;
+            }
+
+            @Override
+            public String getClientIp() {
+                return clientIp;
+            }
+
+            @Override
+            public String getTraceId() {
+                return traceId;
             }
         };
         for (ToolInterceptor interceptor : interceptors) {

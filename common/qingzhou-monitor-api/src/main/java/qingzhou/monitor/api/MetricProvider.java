@@ -19,7 +19,8 @@ public interface MetricProvider {
     String PROVIDER_LOCAL = "METRIC_PROVIDER_LOCAL";
 
     /**
-     * @return 当前指标快照，不得为 null（无指标时返回空集合）；由端点单一抓取线程串行调用
+     * @return 当前指标快照，不得为 null（无指标时返回空集合）；须为只读、非阻塞的 O(1) 取值，
+     * 端点会在独立线程中并行调用各来源并限时等待，耗时采集由实现自行缓存
      */
     Set<Metric> collectMetrics();
 }

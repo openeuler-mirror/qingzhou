@@ -124,7 +124,10 @@
             <includes>
                 <include>${project.groupId}:qingzhou-api</include>
                 <include>${project.groupId}:qingzhou-dto</include>
+                <include>${project.groupId}:qingzhou-docs</include>
                 <include>${project.groupId}:qingzhou-registry</include>
+                <include>${project.groupId}:qingzhou-shell</include>
+                <include>${project.groupId}:qingzhou-audit</include>
                 <include>${project.groupId}:qingzhou-agent</include>
                 <include>${project.groupId}:qingzhou-web</include>
                 <include>${project.groupId}:qingzhou-monitor</include>
@@ -138,12 +141,11 @@
         <dependencySet>
             <includes>
                 <include>${project.groupId}:qingzhou-ai</include>
-                <include>${project.groupId}:qingzhou-ai-mcp</include>
+                <include>${project.groupId}:qingzhou-ai-mcp-server</include>
                 <include>${project.groupId}:qingzhou-ai-chat</include>
                 <include>${project.groupId}:qingzhou-ai-memory</include>
                 <include>${project.groupId}:qingzhou-ai-skill-health-check</include>
                 <include>${project.groupId}:qingzhou-ai-skill-mcp-connector</include>
-                <include>${project.groupId}:qingzhou-ai-skill-platform-knowledge</include>
                 <include>${project.groupId}:qingzhou-ai-skill-registry</include>
             </includes>
             <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>
@@ -182,23 +184,6 @@
             <useProjectAttachments>false</useProjectAttachments>
             <useTransitiveDependencies>false</useTransitiveDependencies>
             <outputDirectory>/lib/version/common</outputDirectory>
-        </dependencySet>
-
-        <dependencySet>
-            <includes>
-                <include>${project.groupId}:qingzhou-app-demo</include>
-                <include>${project.groupId}:qingzhou-app-redis</include>
-                <include>${project.groupId}:qingzhou-app-tomcat</include>
-                <include>${project.groupId}:qingzhou-app-nacos</include>
-                <include>${project.groupId}:qingzhou-app-zookeeper</include>
-                <include>${project.groupId}:qingzhou-app-oauth</include>
-                <include>${project.groupId}:qingzhou-app-nginx</include>
-            </includes>
-            <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>
-            <useProjectArtifact>false</useProjectArtifact>
-            <useProjectAttachments>false</useProjectAttachments>
-            <useTransitiveDependencies>false</useTransitiveDependencies>
-            <outputDirectory>/instances/default/apps</outputDirectory>
         </dependencySet>
     </dependencySets>
 </assembly>

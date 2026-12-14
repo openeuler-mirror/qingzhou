@@ -43,8 +43,10 @@ import qingzhou.logger.Logger;
 @I18n(name = {"配置详情", "en:Config Details"}, code = "ConfigDetails")
 
 @App(icon = "DataBoard", roles = "admin",
+        code = "demo",
         name = {"示例应用", "en:Demo Application"},
-        info = {"用于演示轻舟的功能。", "en:Used to demo the ability of Qingzhou."})
+        info = {"用于演示轻舟的功能。", "en:Used to demo the ability of Qingzhou."},
+        labels = "能力演示")
 public class DemoApp implements QingzhouApp {
     @Override
     public void start(AppContext appContext) {

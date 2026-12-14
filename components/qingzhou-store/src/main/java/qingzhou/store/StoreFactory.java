@@ -1,9 +1,7 @@
 package qingzhou.store;
 
-import java.io.File;
-
 public interface StoreFactory {
-    Store buildMemoryStore();
+    Store getStore(String storeName);
 
-    Store buildFileStore(File baseDir);
+    Cache getCache(String cacheName);
 }

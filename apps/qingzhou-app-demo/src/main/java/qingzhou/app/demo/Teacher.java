@@ -4,13 +4,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 import qingzhou.api.InputType;
+import qingzhou.api.action.*;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
-import qingzhou.api.action.Add;
-import qingzhou.api.action.Delete;
-import qingzhou.api.action.Page;
-import qingzhou.api.action.Show;
-import qingzhou.api.action.Update;
 
 /**
  * 教师管理：演示完整 CRUD 能力；其内存表被 {@code Dashboard} 聚合统计（故声明为 static）。

@@ -14,14 +14,14 @@ import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.client.HttpClient;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
-import qingzhou.logger.util.PendingLogs;
+import qingzhou.monitor.api.Metric;
+import qingzhou.monitor.api.MetricProvider;
 import qingzhou.registry.*;
 import qingzhou.registry.web.Invoke;
 
-@Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE)
-public class RegistryImpl implements Registry {
-    private static final String LOCAL_INSTANCE_ID = "-";
-
+@Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
+        property = MetricProvider.PROVIDER_ID + "=" + Constants.METRIC_PROVIDER_ID)
+public class RegistryImpl implements Registry, MetricProvider {
     @Reference
     private ConfigurationAdmin configAdmin;
     @Reference
@@ -33,11 +33,11 @@ public class RegistryImpl implements Registry {
     @Reference
     AgentDomainService agentDomainService;
 
-    private final PendingLogs pendingLogs = new PendingLogs();
-
     Path uploadBase;
     private String qzVersion;
     private InstanceInfo localInstanceInfo;
+    // 本地实例懒加载锁：私有命名锁，不用 this（公开对象监视器），避免外部 synchronized 本实例干扰懒加载
+    private final Object localInstanceLock = new Object();
     // 单调递增的数据版本：用计数器而非毫秒墙钟，避免同一毫秒内的多次变更互相覆盖
     private final AtomicLong registryDataVersion = new AtomicLong(System.currentTimeMillis());
 
@@ -45,12 +45,13 @@ public class RegistryImpl implements Registry {
 
     private final Map<String, InstanceInfo> remoteInstances = Collections.synchronizedMap(new LinkedHashMap<>());
 
+    // 最近下线的实例：键为主机:端口。只存基本字段，不保留应用元数据；访问须对该对象加锁
+    private final LinkedHashMap<String, InstanceInfo> offlineInstances = new LinkedHashMap<>();
+
     @Activate
     public void start(Map<String, String> config) {
         qzVersion = config.get("qingzhou.version"); // 缓存，防止系统参数被应用覆盖
         uploadBase = Paths.get(config.get("qingzhou.instance"), "temp", Invoke.UPLOAD_TEMP_NAME);
-
-        pendingLogs.replay(logger);
     }
 
     @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
@@ -63,8 +64,6 @@ public class RegistryImpl implements Registry {
         AppMeta appMeta = appStub.getAppMeta();
         String appCode = appMeta.getApp().code;
         localApps.put(appCode, appStub);
-
-        pendingLogs.info(logger, String.format("app registered: %s", appCode));
     }
 
     /**
@@ -87,8 +86,6 @@ public class RegistryImpl implements Registry {
         String appCode = appMeta.getApp().code;
         // 两参 remove：动态重绑时同 code 的新服务可能已覆盖，仅当仍是本服务时才移除
         localApps.remove(appCode, appStub);
-
-        logger.info(String.format("app unregistered: %s", appCode));
     }
 
     @Override
@@ -101,7 +98,7 @@ public class RegistryImpl implements Registry {
         if (instanceId == null) {
             return null;
         }
-        if (instanceId.equals(LOCAL_INSTANCE_ID)) {
+        if (instanceId.equals(Constants.LOCAL_INSTANCE_ID)) {
             return getLocalApp(appCode);
         } else {
             return getRemoteApp(instanceId, appCode);
@@ -109,39 +106,45 @@ public class RegistryImpl implements Registry {
     }
 
     @Override
-    public synchronized InstanceInfo getLocalInstance() {
-        if (localInstanceInfo == null) {
-            localInstanceInfo = new InstanceInfo() {
-                @Override
-                public List<AppMeta> getAppMetas() {
-                    return localApps.values().stream().map(AppStub::getAppMeta).collect(Collectors.toList());
-                }
-            };
-            localInstanceInfo.setId(LOCAL_INSTANCE_ID);
-            localInstanceInfo.setPlatformVersion(qzVersion);
-            localInstanceInfo.setHost("localhost");
-
-            // 实例端口
-            try {
-                Dictionary<String, Object> httpServerConfig = configAdmin.getConfiguration("qingzhou-http-server", null).getProperties();
-                if (httpServerConfig == null) { // 配置缺失不阻断实例列表：端口留空由调用方按未就绪处理
-                    logger.warn("missing configuration: qingzhou-http-server");
-                } else {
-                    Object port = httpServerConfig.get("port");
-                    if (port != null) {
-                        try {
-                            localInstanceInfo.setPort(Integer.parseInt(String.valueOf(port)));
-                        } catch (NumberFormatException e) {
-                            // 端口缺失/非法不阻断实例列表：端口留默认值由调用方按未就绪处理
-                            logger.warn("illegal qingzhou-http-server port: " + port);
+    public InstanceInfo getLocalInstance() {
+        synchronized (localInstanceLock) {
+            if (localInstanceInfo == null) {
+                localInstanceInfo = new InstanceInfo() {
+                    @Override
+                    public List<AppMeta> getAppMetas() {
+                        // synchronizedMap 的集合视图遍历须持锁，否则应用动态上下线时会抛 ConcurrentModificationException
+                        synchronized (localApps) {
+                            return localApps.values().stream().map(AppStub::getAppMeta).collect(Collectors.toList());
                         }
                     }
+                };
+                localInstanceInfo.setId(Constants.LOCAL_INSTANCE_ID);
+                localInstanceInfo.setPlatformVersion(qzVersion);
+                localInstanceInfo.fillSystemInfo();
+                localInstanceInfo.setHost("localhost");
+
+                // 实例端口
+                try {
+                    Dictionary<String, Object> httpServerConfig = configAdmin.getConfiguration("qingzhou-http-server", null).getProperties();
+                    if (httpServerConfig == null) { // 配置缺失不阻断实例列表：端口留空由调用方按未就绪处理
+                        logger.warn("missing configuration: qingzhou-http-server");
+                    } else {
+                        Object port = httpServerConfig.get("port");
+                        if (port != null) {
+                            try {
+                                localInstanceInfo.setPort(Integer.parseInt(String.valueOf(port)));
+                            } catch (NumberFormatException e) {
+                                // 端口缺失/非法不阻断实例列表：端口留默认值由调用方按未就绪处理
+                                logger.warn("illegal qingzhou-http-server port: " + port);
+                            }
+                        }
+                    }
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
                 }
-            } catch (IOException e) {
-                throw new RuntimeException(e);
             }
+            return localInstanceInfo;
         }
-        return localInstanceInfo;
     }
 
     @Override
@@ -191,11 +194,40 @@ public class RegistryImpl implements Registry {
         instanceInfo.refreshTime();
         remoteInstances.put(instanceInfo.getId(), instanceInfo);
         registryDataVersion.incrementAndGet();
+
+        // 同一主机和端口的实例重新上线，之前留下的离线记录作废
+        synchronized (offlineInstances) {
+            offlineInstances.remove(instanceInfo.getHost() + ":" + instanceInfo.getPort());
+        }
     }
 
     @Override
     public void removeRemoteInstance(String instanceId) {
-        remoteInstances.remove(instanceId);
+        InstanceInfo removed = remoteInstances.remove(instanceId);
         registryDataVersion.incrementAndGet();
+        if (removed == null) return;
+
+        // 被移除的实例留一条离线记录供实例中心展示；下线时间取移除的时刻
+        synchronized (offlineInstances) {
+            offlineInstances.put(removed.getHost() + ":" + removed.getPort(), removed);
+            while (offlineInstances.size() > 100) { // 只保留最近 100 个
+                offlineInstances.remove(offlineInstances.keySet().iterator().next());
+            }
+        }
+    }
+
+    @Override
+    public List<InstanceInfo> getOfflineInstances() {
+        synchronized (offlineInstances) {
+            return new ArrayList<>(offlineInstances.values());
+        }
+    }
+
+    @Override
+    public Set<Metric> collectMetrics() {
+        Set<Metric> metrics = new HashSet<>();
+        metrics.add(Metric.of("remote_instances", getAllRemoteInstances().size(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("local_apps", getAllLocalApps().size(), Metric.Type.GAUGE));
+        return metrics;
     }
 }

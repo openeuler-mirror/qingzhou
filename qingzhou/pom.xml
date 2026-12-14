@@ -11,6 +11,11 @@
 
     <packaging>pom</packaging>
 
+    <properties>
+        <!-- 产品包包含的应用：* 全部，none 不包含，或应用短名/artifactId 逗号分隔；构建时 -Dqz.apps=... 覆盖 -->
+        <qz.apps>*</qz.apps>
+    </properties>
+
     <profiles>
         <profile>
             <activation>
@@ -89,6 +94,7 @@
                                 <argument>${project.basedir}/target/archive-tmp</argument>
                                 <argument>-DDevMode=${DevMode}</argument>
                                 <argument>-DBuildVersion=${project.version}</argument>
+                                <argument>-Dqz.apps=${qz.apps}</argument>
                                 <argument>qingzhou.Package</argument>
                             </arguments>
                         </configuration>
@@ -183,9 +189,25 @@
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <artifactId>qingzhou-shell</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
+            <artifactId>qingzhou-audit</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
 
         <dependency>
             <artifactId>qingzhou-dto</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-docs</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
@@ -210,7 +232,7 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <artifactId>qingzhou-ai-mcp</artifactId>
+            <artifactId>qingzhou-ai-mcp-server</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
@@ -230,22 +252,12 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <artifactId>qingzhou-ai-skill-platform-knowledge</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
             <artifactId>qingzhou-ai-skill-registry</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
             <artifactId>qingzhou-monitor</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <artifactId>qingzhou-app-nginx</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
@@ -307,35 +319,12 @@
             <version>3.28.0-GA</version>
         </dependency>
 
-        <dependency>
-            <artifactId>qingzhou-app-demo</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
+        <!-- 应用 jar 由 Package 按 apps/qingzhou-app-*/target 约定收集，不逐个声明；此依赖仅保证 reactor 中 apps 先于本模块构建 -->
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>qingzhou-app-oauth</artifactId>
+            <artifactId>apps</artifactId>
             <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <artifactId>qingzhou-app-redis</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <artifactId>qingzhou-app-tomcat</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <artifactId>qingzhou-app-nacos</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <artifactId>qingzhou-app-zookeeper</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
+            <type>pom</type>
         </dependency>
     </dependencies>
 </project>

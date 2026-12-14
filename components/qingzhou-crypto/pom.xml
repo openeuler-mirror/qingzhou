@@ -31,7 +31,11 @@
                 <configuration>
                     <instructions>
                         <Export-Package>qingzhou.crypto</Export-Package>
-                        <Import-Package>qingzhou.common,qingzhou.logger,qingzhou.monitor.api,javax.crypto,javax.crypto.spec</Import-Package>
+                        <Import-Package>
+                            qingzhou.common,qingzhou.logger,
+                            qingzhou.monitor.api,
+                            javax.crypto,javax.crypto.spec
+                        </Import-Package>
                     </instructions>
                 </configuration>
             </plugin>

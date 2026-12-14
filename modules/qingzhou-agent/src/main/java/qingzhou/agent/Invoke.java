@@ -74,6 +74,7 @@ public class Invoke extends AbstractAgentHandler {
         }
 
         List<File> uploadFiles = new ArrayList<>();
+        boolean isInvoked = false; // 交付应用的成败口径：计入指标须覆盖全部异常路径
         try {
             for (String field : request.getUploadFileFields()) {
                 String value = request.getParameter(field);
@@ -100,8 +101,10 @@ public class Invoke extends AbstractAgentHandler {
             }
 
             appStub.invokeApp(request);
+            isInvoked = true;
         } finally {
             uploadFiles.forEach(upload::release);
+            AgentMetrics.invoke(isInvoked);
         }
 
         return json.toJson(request.getResponse());

@@ -74,6 +74,8 @@ final class BodyProcessors {
                             // 兜底：handler 未写响应时补 500，避免以 200 空体掩盖读失败
                             if (!httpResponse.isCommitted()) {
                                 if (cause instanceof BodyTooLargeException) {
+                                    // 声明长度未超限却按字节超限：chunked 绕过了闸门预判，须单独计数
+                                    HttpMetrics.reject(HttpMetrics.REASON_BODY);
                                     ctx.logBodyTooLarge(logger, receivedBytes.get(), maxStreamBytes);
                                 } else {
                                     logger.error("http stream handler error", cause); // 仅在真正需要兜底时记录，避免客户端中断也刷日志
@@ -149,6 +151,7 @@ final class BodyProcessors {
                     }
                     Throwable cause = getCause(e);
                     if (cause instanceof BodyTooLargeException) {
+                        HttpMetrics.reject(HttpMetrics.REASON_BODY);
                         ctx.logBodyTooLarge(logger, receivedBytes.get(), maxBodyBytes);
                     }
                     return ctx.respond(statusOf(cause));

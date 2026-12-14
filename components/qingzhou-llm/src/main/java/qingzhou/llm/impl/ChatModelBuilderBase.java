@@ -6,27 +6,21 @@ import java.util.List;
 import qingzhou.llm.*;
 
 public abstract class ChatModelBuilderBase implements ChatModelFactory.ChatModelBuilder {
-    // 全部私有 + getter：apiKey 等敏感配置不得经 public 可变字段被外部直改，
-    // sealed 防护才真正生效（否则 setter 校验与 checkSealed 均可被字段写绕过）
-    private final String baseUrl;
-    private final String apiKey;
-    private final String model;
+    // 字段对 llm 内部可见、对外不可见：实现类位于未导出包，客户端只能拿到 ChatModelBuilder 接口，
+    // 因此客户端无法直写字段，sealed 对接口 setter 的拦截依然成立；内部读取方只读，不回写
+    public final String baseUrl;
+    public final String apiKey;
+    public final String model;
 
-    private String systemPrompt;
-    private List<String> docs;
-    private ChatMemory chatMemory;
-    private Interceptor interceptor;
-    private Collection<Tool> tools;
-    private Collection<Skill> skills;
+    public String systemPrompt;
+    public List<String> docs;
+    public ChatMemory chatMemory;
+    public Interceptor interceptor;
+    public Collection<Tool> tools;
+    public Collection<Skill> skills;
 
-    private int maxToolResultChars = 2000;
-    private int maxDocChars = 6000;
-
-    private int maxRetries = 4;
-    private int maxToolIterations = 50;
-
-    private int connectTimeout = 60 * 1000;
-    private int readTimeout = 10 * 60 * 1000;
+    // 调用参数的默认值统一由 ChatModelFactoryImpl 从配置注入，此处不设默认值，避免形成第二套真源
+    public final LlmOptions llmOptions = new LlmOptions();
 
     private boolean sealed;
 
@@ -34,66 +28,6 @@ public abstract class ChatModelBuilderBase implements ChatModelFactory.ChatModel
         this.baseUrl = baseUrl;
         this.apiKey = apiKey;
         this.model = model;
-    }
-
-    public final String getBaseUrl() {
-        return baseUrl;
-    }
-
-    public final String getApiKey() {
-        return apiKey;
-    }
-
-    public final String getModel() {
-        return model;
-    }
-
-    public final String getSystemPrompt() {
-        return systemPrompt;
-    }
-
-    public final List<String> getDocs() {
-        return docs;
-    }
-
-    public final ChatMemory getChatMemory() {
-        return chatMemory;
-    }
-
-    public final Interceptor getInterceptor() {
-        return interceptor;
-    }
-
-    public final Collection<Tool> getTools() {
-        return tools;
-    }
-
-    public final Collection<Skill> getSkills() {
-        return skills;
-    }
-
-    public final int getMaxToolResultChars() {
-        return maxToolResultChars;
-    }
-
-    public final int getMaxDocChars() {
-        return maxDocChars;
-    }
-
-    public final int getMaxRetries() {
-        return maxRetries;
-    }
-
-    public final int getMaxToolIterations() {
-        return maxToolIterations;
-    }
-
-    public final int getConnectTimeout() {
-        return connectTimeout;
-    }
-
-    public final int getReadTimeout() {
-        return readTimeout;
     }
 
     protected void checkSealed() {
@@ -139,7 +73,7 @@ public abstract class ChatModelBuilderBase implements ChatModelFactory.ChatModel
     public ChatModelFactory.ChatModelBuilder maxToolResultChars(int maxToolResultChars) {
         checkSealed();
         if (maxToolResultChars < 0) throw new IllegalArgumentException("maxToolResultChars can not be negative");
-        this.maxToolResultChars = maxToolResultChars;
+        llmOptions.maxToolResultChars = maxToolResultChars;
         return this;
     }
 
@@ -147,7 +81,7 @@ public abstract class ChatModelBuilderBase implements ChatModelFactory.ChatModel
     public ChatModelFactory.ChatModelBuilder maxDocChars(int maxDocChars) {
         checkSealed();
         if (maxDocChars < 0) throw new IllegalArgumentException("maxDocChars can not be negative");
-        this.maxDocChars = maxDocChars;
+        llmOptions.maxDocChars = maxDocChars;
         return this;
     }
 
@@ -155,7 +89,7 @@ public abstract class ChatModelBuilderBase implements ChatModelFactory.ChatModel
     public ChatModelFactory.ChatModelBuilder maxRetries(int maxRetries) {
         checkSealed();
         if (maxRetries < 0) throw new IllegalArgumentException("maxRetries can not be negative");
-        this.maxRetries = maxRetries;
+        llmOptions.maxRetries = maxRetries;
         return this;
     }
 
@@ -163,7 +97,15 @@ public abstract class ChatModelBuilderBase implements ChatModelFactory.ChatModel
     public ChatModelFactory.ChatModelBuilder maxToolIterations(int maxToolIterations) {
         checkSealed();
         if (maxToolIterations < 0) throw new IllegalArgumentException("maxToolIterations can not be negative");
-        this.maxToolIterations = maxToolIterations;
+        llmOptions.maxToolIterations = maxToolIterations;
+        return this;
+    }
+
+    @Override
+    public ChatModelFactory.ChatModelBuilder maxTokens(int maxTokens) {
+        checkSealed();
+        if (maxTokens < 0) throw new IllegalArgumentException("maxTokens can not be negative");
+        llmOptions.maxTokens = maxTokens;
         return this;
     }
 
@@ -171,7 +113,7 @@ public abstract class ChatModelBuilderBase implements ChatModelFactory.ChatModel
     public ChatModelFactory.ChatModelBuilder connectTimeout(int connectTimeout) {
         checkSealed();
         if (connectTimeout < 0) throw new IllegalArgumentException("connectTimeout can not be negative");
-        this.connectTimeout = connectTimeout;
+        llmOptions.connectTimeout = connectTimeout;
         return this;
     }
 
@@ -179,7 +121,7 @@ public abstract class ChatModelBuilderBase implements ChatModelFactory.ChatModel
     public ChatModelFactory.ChatModelBuilder readTimeout(int readTimeout) {
         checkSealed();
         if (readTimeout < 0) throw new IllegalArgumentException("readTimeout can not be negative");
-        this.readTimeout = readTimeout;
+        llmOptions.readTimeout = readTimeout;
         return this;
     }
 

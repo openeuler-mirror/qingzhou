@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>qingzhou</groupId>
+        <artifactId>apps</artifactId>
+        <version>${revision}</version>
+    </parent>
+    <artifactId>qingzhou-app-springboot</artifactId>
+
+    <build>
+        <plugins>
+            <plugin>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <!-- 引擎据此启用自动发现；Process-Jar-SpringBoot 为进程产物探测开关，命中 jar 后由 getDetectedPid() 提供 PID -->
+                            <Qingzhou-Detection-Enabled>true</Qingzhou-Detection-Enabled>
+                            <Qingzhou-Detection-Process-Jar-SpringBoot>true</Qingzhou-Detection-Process-Jar-SpringBoot>
+                            <!-- 不按 Spring Boot 应用收编的 jar 文件名（前缀或全名，不含路径）：
+                                 中间件自身多为 Spring Boot 打包，交给各自的专用应用管，避免同一进程两个应用重复出现。
+                                 这里写的是中间件产物名而非产品名，避免 nacos-demo.jar 这类用户服务被连坐漏掉。
+                                 部署期可用 -DQingzhou-Detection-Process-Jar-SpringBoot-Exclude 追加。 -->
+                            <Qingzhou-Detection-Process-Jar-SpringBoot-Exclude>
+                                nacos-server,rocketmq-dashboard
+                            </Qingzhou-Detection-Process-Jar-SpringBoot-Exclude>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

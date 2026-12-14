@@ -106,4 +106,30 @@ public class ResponseImpl implements Response {
     public void setActionInvoked(boolean actionInvoked) {
         this.actionInvoked = actionInvoked;
     }
+
+    // 以下 setter 是跨实例报文的反序列化入口：字段为 private，Jackson 默认可见性只认 public 字段与 setter，
+    // 缺失时远端响应会被解析成空对象（data/msg/status 全部丢失）。属性名须与 getter 对齐（getMsgLevel -> msgLevel）
+    public void setSuccess(boolean success) {
+        this.success = success;
+    }
+
+    public void setData(Object data) {
+        this.data = data;
+    }
+
+    public void setMsg(String msg) {
+        this.msg = msg;
+    }
+
+    public void setMsgLevel(MessageLevel messageLevel) {
+        this.messageLevel = messageLevel;
+    }
+
+    public void setStatus(int status) {
+        this.status = status;
+    }
+
+    public void setContentType(String contentType) {
+        this.contentType = contentType;
+    }
 }

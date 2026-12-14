@@ -9,7 +9,7 @@ import qingzhou.json.Json;
 
 /**
  * 令牌撤销端点（RFC 7009）：撤销访问令牌及其关联刷新令牌。
- *
+ * <p>
  * 未知令牌或不属于当前客户端的令牌也返回成功，避免把端点变成令牌探测工具。
  */
 public class Revoke extends ClientEndpoint {

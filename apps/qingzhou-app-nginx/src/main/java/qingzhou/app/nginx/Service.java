@@ -1,15 +1,10 @@
 package qingzhou.app.nginx;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import qingzhou.api.Request;
 import qingzhou.api.action.Page;
-import qingzhou.api.annotations.Model;
-import qingzhou.api.annotations.ModelAction;
-import qingzhou.api.annotations.ModelField;
+import qingzhou.api.annotations.*;
 
 @Model(code = "service", order = 1, icon = "SetUp",
         name = {"服务控制", "en:Service Control"},

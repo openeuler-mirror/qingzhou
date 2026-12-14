@@ -3,9 +3,9 @@ package qingzhou.app.demo;
 import java.util.HashMap;
 import java.util.Map;
 
+import qingzhou.api.action.Show;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
-import qingzhou.api.action.Show;
 
 /**
  * 演示菜单点击直接进入Show详情页的Model

@@ -3,9 +3,9 @@ package qingzhou.app.demo;
 import java.util.HashMap;
 import java.util.Map;
 
+import qingzhou.api.action.Page;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
-import qingzhou.api.action.Page;
 
 /**
  * 无操作列表：仅实现 {@link Page}（不实现 Show/Add/Update/Delete），

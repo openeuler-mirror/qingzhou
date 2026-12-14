@@ -91,6 +91,11 @@ final class ConversationCatalog {
         return new HashSet<>(activeByUser.keySet());
     }
 
+    // 每用户配额表同样只增不减：用户数逼近 maxPerUser 的容量前须可观测
+    int activeUsers() {
+        return activeByUser.size();
+    }
+
     int activeOf(String userId) {
         return activeByUser.getOrDefault(userId, 0);
     }

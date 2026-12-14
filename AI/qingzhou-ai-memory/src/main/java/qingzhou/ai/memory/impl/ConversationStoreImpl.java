@@ -1,6 +1,5 @@
 package qingzhou.ai.memory.impl;
 
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -19,7 +18,7 @@ import qingzhou.store.StoreFactory;
  * 占用有界靠三层降级而非直接丢弃：先压缩（保留摘要）→ 再归档（只留标题与摘要）→ 最后才删除。
  * KV 仍是唯一正本，{@link ConversationCatalog} 是纯派生索引，可随时从 KV 重建
  */
-@Component(configurationPid = "qingzhou-ai", configurationPolicy = ConfigurationPolicy.REQUIRE,
+@Component(configurationPid = "qingzhou-ai-memory", configurationPolicy = ConfigurationPolicy.REQUIRE,
         service = {ConversationStoreImpl.class, ConversationStore.class})
 public class ConversationStoreImpl implements ConversationStore {
     @Reference
@@ -28,6 +27,7 @@ public class ConversationStoreImpl implements ConversationStore {
     private Logger logger;
     @Reference
     private StoreFactory storeFactory;
+
     // 可选：未加载 llm 时仅丧失摘要能力，会话存取与查询不受影响
     @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.OPTIONAL)
     private volatile ChatModelFactory chatModelFactory;
@@ -42,15 +42,7 @@ public class ConversationStoreImpl implements ConversationStore {
     @Activate
     public void init(Map<String, String> config) {
         limits = new MemoryLimits(config);
-        boolean persistent = config != null && "file".equalsIgnoreCase(config.get("memory_store"));
-        Store kvStore;
-        if (persistent) {
-            String dir = config.get("memory_store_dir");
-            if (dir == null || dir.trim().isEmpty()) dir = "data/ai-conversations";
-            kvStore = storeFactory.buildFileStore(Paths.get(config.get("qingzhou.instance"), dir).toFile());
-        } else {
-            kvStore = storeFactory.buildMemoryStore();
-        }
+        Store kvStore = storeFactory.getStore("qingzhou-ai-memory");
         repository = new ConversationRepository(kvStore, json, logger);
         window = new ConversationWindow(repository, limits, logger);
         admin = new ConversationAdmin(repository, limits);
@@ -58,14 +50,12 @@ public class ConversationStoreImpl implements ConversationStore {
         compactor = new ConversationCompactor(repository, limits, logger, () -> chatModelFactory);
 
         repository.rebuild();
-        synchronized (repository) {
-            if (!persistent) {
-                // 内存后端：超限即内存已实际占用，必须立即收敛（只归档/淘汰，不调 LLM）
-                quota.enforce(null);
-            } else if (repository.catalog().overQuota(limits)) {
-                // 文件后端：不在启动路径做破坏性动作，交由后续写入逐步收敛
-                logger.warn("conversation store already exceeds the configured quota, it will converge on subsequent writes");
-            }
+        if (!limits.isFileStore) {
+            // 内存后端：超限即内存已实际占用，必须立即收敛（只归档/淘汰，不调 LLM）
+            quota.enforce(null);
+        } else if (repository.catalog().overQuota(limits)) {
+            // 文件后端：不在启动路径做破坏性动作，交由后续写入逐步收敛
+            logger.warn("conversation store already exceeds the configured quota, it will converge on subsequent writes");
         }
     }
 
@@ -77,6 +67,11 @@ public class ConversationStoreImpl implements ConversationStore {
     @Override
     public List<ChatMemory.Message> getMessageList(String userId, String conversationId, int budgetChars) {
         return window.build(userId, conversationId, budgetChars);
+    }
+
+    @Override
+    public int historyFloorChars() {
+        return limits.historyFloorChars;
     }
 
     @Override
@@ -96,6 +91,10 @@ public class ConversationStoreImpl implements ConversationStore {
 
     List<HistoryMessage> listMessages(String userId, String conversationId) {
         return admin.messages(userId, conversationId);
+    }
+
+    SearchResult search(String userId, String keyword, int limit, int offset) {
+        return admin.search(userId, keyword, limit, offset);
     }
 
     boolean rename(String userId, String conversationId, String title) {
@@ -118,6 +117,10 @@ public class ConversationStoreImpl implements ConversationStore {
         return repository.catalog();
     }
 
+    ConversationCompactor compactor() {
+        return compactor;
+    }
+
     long parseFailures() {
         return repository.parseFailures();
     }
@@ -128,28 +131,26 @@ public class ConversationStoreImpl implements ConversationStore {
 
     private void append(String userId, String conversationId, StoredMessage message) {
         boolean needCompact;
-        synchronized (repository) {
-            ConversationRecord record = repository.load(conversationId);
-            if (record == null) {
-                record = new ConversationRecord();
-                record.userId = userId;
-                record.createdAt = message.createdAt;
-            } else if (!userId.equals(record.userId)) {
-                // 归属校验属信任边界：他人会话一律不写入，也不暴露其存在
-                logger.warn("conversation " + conversationId + " does not belong to user, message skipped");
-                return;
-            }
-            if (record.archived) record.archived = false; // 继续对话即重新激活，原摘要仍作背景保留
-            if (record.messages == null) record.messages = new ArrayList<>();
-            record.messages.add(message);
-            trimToHardLimit(conversationId, record);
-            record.updatedAt = message.createdAt;
-            repository.persist(conversationId, record);
-            quota.enforce(userId);
-
-            CatalogEntry entry = repository.catalog().get(conversationId);
-            needCompact = entry != null && !entry.archived && entry.messageCount > limits.softMessages;
+        ConversationRecord record = repository.load(conversationId);
+        if (record == null) {
+            record = new ConversationRecord();
+            record.userId = userId;
+            record.createdAt = message.createdAt;
+        } else if (!userId.equals(record.userId)) {
+            // 归属校验属信任边界：他人会话一律不写入，也不暴露其存在
+            logger.warn("conversation " + conversationId + " does not belong to user, message skipped");
+            return;
         }
+        if (record.archived) record.archived = false; // 继续对话即重新激活，原摘要仍作背景保留
+        if (record.messages == null) record.messages = new ArrayList<>();
+        record.messages.add(message);
+        trimToHardLimit(conversationId, record);
+        record.updatedAt = message.createdAt;
+        repository.persist(conversationId, record);
+        quota.enforce(userId);
+
+        CatalogEntry entry = repository.catalog().get(conversationId);
+        needCompact = entry != null && !entry.archived && entry.messageCount > limits.softMessages;
         if (needCompact) compactor.submit(conversationId);
     }
 
@@ -162,6 +163,7 @@ public class ConversationStoreImpl implements ConversationStore {
         List<StoredMessage> dropped = new ArrayList<>(record.messages.subList(0, excess));
         record.messages.subList(0, excess).clear();
         record.summary = MemoryTexts.spliceSummary(record.summary, dropped, limits.summaryMaxChars);
+        MemoryMetrics.hardTruncation();
         logger.warn("conversation " + conversationId + " exceeded hard message limit before compaction finished, "
                 + dropped.size() + " oldest messages folded into summary");
     }

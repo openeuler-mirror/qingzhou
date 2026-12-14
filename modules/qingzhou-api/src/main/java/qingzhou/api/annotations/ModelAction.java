@@ -7,11 +7,11 @@ import java.lang.annotation.*;
  * <ul>
  *   <li>标注在方法上：自定义动作。方法签名为 {@code (Request)}，执行期间
  *       {@link qingzhou.api.ModelBase#getCurrentRequest()} 有值。若 {@link #code()} 与内置动作同名，
- *       仅替换该内置动作的元数据，执行逻辑仍是框架实现（即调用模块实现的能力接口）。</li>
+ *       替换该内置动作的实现与元数据，执行逻辑改为本方法；与已有自定义动作的 code 重名会导致应用构建失败。</li>
  *   <li>标注在类上：只覆盖内置动作的展示与权限元数据（图标、名称、排序、显示条件、确认文案等），
- *       不改动执行逻辑；{@link #code()} 必须对应模块已具备的内置动作，否则被忽略。</li>
+ *       不改动执行逻辑；{@link #code()} 必须对应模型已具备的内置动作，否则应用构建失败。</li>
  * </ul>
- * 内置动作由模块实现 {@code qingzhou.api.action} 下的能力接口自动生成，无需再写注解。
+ * 内置动作由模型实现 {@code qingzhou.api.action} 下的能力接口自动生成，无需再写注解。
  * <p>
  * 除 {@link #roles()} 参与后端鉴权外，其余属性只影响界面渲染。
  */
@@ -61,6 +61,11 @@ public @interface ModelAction {
     boolean show() default false;
 
     /**
+     * 是否作为监控页可执行动作。
+     */
+    boolean monitor() default false;
+
+    /**
      * 是否出现在列表页工具栏（可配合 {@link #batch()} 形成批量操作）。
      */
     boolean list_head() default false;
@@ -94,4 +99,14 @@ public @interface ModelAction {
      * 标记执行结果以弹出层展示。
      */
     boolean popup() default false;
+
+    /**
+     * 弹出层宽度，支持 px / vw / %；空串表示使用前端默认值。
+     */
+    String popup_width() default "";
+
+    /**
+     * 弹出层高度，支持 px / vh / %；空串表示使用前端默认值。
+     */
+    String popup_height() default "";
 }

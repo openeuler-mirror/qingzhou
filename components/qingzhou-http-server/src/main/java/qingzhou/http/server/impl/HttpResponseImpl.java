@@ -171,12 +171,12 @@ class HttpResponseImpl implements HttpResponse {
 
     @Override
     public void redirect(String url) {
-        // 双防线：CRLF 防响应头注入；仅允许站内相对地址防开放重定向（放行进站外绝对地址即构成开放重定向）。
+        // 双防线：CRLF 防响应头注入；拦截协议相对地址与反斜杠防开放重定向。
+        // 绝对地址（如 OAuth 外跳）在此放行，仅可用于可信常量；接入用户可控输入前须自行做站内白名单校验。
         // 相对地址须排除 "//host"（协议相对）与任何反斜杠：WHATWG 解析把 \ 规范化为 /，
         // "/\evil.com" 会被浏览器当作协议相对地址跳到外站。
         // TAB 同样必须拦截：WHATWG 解析会先移除 URL 中的制表符，"/\t/evil.com" 会被还原成 "//evil.com"
         boolean validTarget = url != null && !url.isEmpty() && url.indexOf('\\') < 0 && url.indexOf('\t') < 0
-                // && url.startsWith("/") // oauth 重定向是 http 开头的外部地址
                 && !url.startsWith("//");
         if (!validTarget || hasBreak(url)) throw new IllegalArgumentException("invalid redirect url");
         response.status(HttpResponseStatus.FOUND)

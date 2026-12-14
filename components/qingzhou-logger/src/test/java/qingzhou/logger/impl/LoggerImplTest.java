@@ -81,6 +81,17 @@ public class LoggerImplTest {
     }
 
     /**
+     * hasLogger 只对已声明的名称返回 true，未声明名称仍需保留 getLogger 的回退行为。
+     */
+    @Test
+    public void hasLogger_onlyDeclaredNames() throws Exception {
+        LoggerImpl logger = initDefaultLogger();
+        Assert.assertTrue(logger.hasLogger("default"), "default should be declared");
+        Assert.assertTrue(logger.hasLogger("app"), "app should be declared");
+        Assert.assertFalse(logger.hasLogger("missing"), "missing should not be declared");
+    }
+
+    /**
      * 非法日志器名（如含 . ）应在激活时快速失败，避免 writer 键失效导致日志静默丢失。
      */
     @Test

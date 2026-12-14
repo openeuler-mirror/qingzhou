@@ -233,8 +233,7 @@ class MultipartStreamParser {
         } else if (currentFieldName != null && !skipPart) {
             parameters.put(currentFieldName, fieldBuffer.toString("UTF-8").trim());
         }
-        // fieldBuffer 须无条件复位：filename 存在而 name 缺失的 part 走文本分支时，
-        // 否则其残留内容会拼进下一个文本字段的值（同请求内参数污染）
+        // fieldBuffer 须无条件复位：否则残留内容会拼进下一个文本字段的值（同请求内参数污染）
         fieldBuffer.reset();
         currentFieldName = null;
         isFileField = false;

@@ -2,10 +2,6 @@ package qingzhou.registry.monitor;
 
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicLong;
 
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
@@ -26,13 +22,13 @@ import qingzhou.registry.Constants;
 import qingzhou.registry.Registry;
 
 /**
- * 跨实例指标出口：每个远端实例一个并发任务，一次抓取汇总全部样本。
- * 声明非 Local，agent 快照按属性过滤掉本出口；本实例未被注册任何远端实例时也直接返回空集。
+ * 跨实例指标出口：后台按轮抓取各远端实例，出口只读快照，抓取时延不再进入抓取端；
+ * 数据新鲜度上限为轮询间隔加单轮预算。声明非 Local，agent 快照按属性过滤掉本出口。
  */
 @Component(property = {
         MetricProvider.PROVIDER_ID + "=remote",
         MetricProvider.PROVIDER_LOCAL + "=false"})
-public class RemoteMetricsProvider implements MetricProvider {
+public class RemoteMetricsProvider extends SnapshotPoller<String> implements MetricProvider {
     // 实例数上限见 Register.MAX_REMOTE_INSTANCES；固定池避免按实例数无上限建线程
     private static final int FETCH_THREADS = 5;
     // 并发抓取时单个不可达实例不得拖住整次汇总
@@ -49,54 +45,28 @@ public class RemoteMetricsProvider implements MetricProvider {
     @Reference
     private Logger logger;
 
-    private final AtomicLong failures = new AtomicLong();
-    private ExecutorService workers;
-
     @Activate
-    void activate() {
-        workers = Executors.newFixedThreadPool(FETCH_THREADS, runnable -> {
-            Thread thread = new Thread(runnable, "qz-remote-metrics");
-            thread.setDaemon(true);
-            return thread;
-        });
+    public void activate() {
+        start(FETCH_THREADS, "qz-remote-metrics", logger);
     }
 
     @Deactivate
-    void deactivate() {
-        workers.shutdown();
+    public void deactivate() {
+        stop();
     }
 
     @Override
     public Set<Metric> collectMetrics() {
-        List<String> instances = registry.getAllRemoteInstances();
-        if (instances.isEmpty()) {
-            return Collections.emptySet();
-        }
-
-        List<CompletableFuture<Set<Metric>>> tasks = new ArrayList<>(instances.size());
-        for (String instanceId : instances) {
-            tasks.add(CompletableFuture.supplyAsync(() -> collect(instanceId), workers)
-                    .exceptionally(e -> {
-                        // 抓取是只读观测面：单实例失败不得打断整次抓取，以 counter 暴露而非静默跳过
-                        failures.incrementAndGet();
-                        logger.warn("remote metrics collect failed: " + e.getMessage());
-                        return Collections.emptySet();
-                    }));
-        }
-        CompletableFuture.allOf(tasks.toArray(new CompletableFuture<?>[0])).join();
-
-        Set<Metric> metrics = new HashSet<>();
-        for (CompletableFuture<Set<Metric>> task : tasks) {
-            metrics.addAll(task.join());
-        }
-        if (failures.get() > 0) {
-            metrics.add(Metric.of("remote_metrics_errors_total", failures.get(), Metric.Type.COUNTER,
-                    "Remote instance metric collections that failed"));
-        }
-        return metrics;
+        return snapshotMetrics();
     }
 
-    private Set<Metric> collect(String instanceId) {
+    @Override
+    protected List<String> targets() {
+        return registry.getAllRemoteInstances();
+    }
+
+    @Override
+    protected Set<Metric> collect(String instanceId) {
         Map<String, Set<Metric>> byProvider = fetch(instanceId).getMetricsByProvider();
         Set<Metric> metrics = new HashSet<>();
         for (Map.Entry<String, Set<Metric>> entry : byProvider.entrySet()) {
@@ -106,10 +76,20 @@ public class RemoteMetricsProvider implements MetricProvider {
                 // provider 维度不带在 Metric 里，并入 name 才能在渲染后区分来源
                 // 示例：qingzhou_remote_jvm_memory_used{provider="remote",instance="<instanceId>",...}
                 metrics.add(Metric.of(entry.getKey() + "_" + source.getName(),
-                        source.getValue(), source.getType(), labels, source.getDescription()));
+                        source.getValue(), source.getType(), labels));
             }
         }
         return metrics;
+    }
+
+    @Override
+    protected String ageMetricName() {
+        return "remote_metrics_age_seconds";
+    }
+
+    @Override
+    protected String errorsMetricName() {
+        return "remote_metrics_errors_total";
     }
 
     private Metrics fetch(String instanceId) {

@@ -1,12 +1,7 @@
 package qingzhou.ai.memory.impl;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.lang.reflect.*;
+import java.util.*;
 import java.util.function.BooleanSupplier;
 
 import org.testng.Assert;
@@ -27,9 +22,9 @@ final class MemoryTestSupport {
      */
     static Map<String, String> config(int maxPerUser) {
         Map<String, String> config = new HashMap<>();
-        config.put("memory_store", "memory");
-        config.put("memory_max_conversations_per_user", String.valueOf(maxPerUser));
-        config.put("memory_max_conversations_anonymous", String.valueOf(maxPerUser));
+        config.put("store", "memory");
+        config.put("max_conversations_per_user", String.valueOf(maxPerUser));
+        config.put("max_conversations_anonymous", String.valueOf(maxPerUser));
         config.put("conversation_soft_messages", "1000");
         config.put("conversation_hard_messages", "2000");
         config.put("conversation_keep_messages", "400");
@@ -37,7 +32,9 @@ final class MemoryTestSupport {
     }
 
     static ConversationStoreImpl newStore(Map<String, String> config) throws Exception {
-        return newStore(config, new StoreFactoryImpl());
+        StoreFactoryImpl storeFactory = new StoreFactoryImpl();
+        storeFactory.init(config);
+        return newStore(config, storeFactory);
     }
 
     static ConversationStoreImpl newStore(Map<String, String> config, StoreFactory storeFactory) throws Exception {

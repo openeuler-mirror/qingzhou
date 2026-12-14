@@ -15,7 +15,7 @@ public interface Request {
     Response getResponse();
 
     /**
-     * 请求路径中的模块标识，即 {@code @Model.code}。
+     * 请求路径中的模型标识，即 {@code @Model.code}。
      */
     String getModel();
 
@@ -41,4 +41,10 @@ public interface Request {
      * 应用侧回写会绕过配额与校验，故此处不提供写入口。
      */
     Map<String, String> getParameters();
+
+    // 认证主体：由认证层写入，handler 只读；未认证时为 null
+    String getPrincipal();
+
+    // 认证角色：返回副本，handler 只读；未认证时为 null
+    String[] getRoles();
 }

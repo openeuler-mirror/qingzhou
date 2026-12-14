@@ -1,6 +1,11 @@
 package qingzhou.app.redis.service;
 
-import qingzhou.api.*;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+import qingzhou.api.InputType;
 import qingzhou.api.action.Page;
 import qingzhou.api.action.Show;
 import qingzhou.api.annotations.Model;
@@ -9,12 +14,7 @@ import qingzhou.app.redis.RedisApp;
 import qingzhou.app.redis.RedisModelBase;
 import qingzhou.app.redis.store.model.AuditEntry;
 
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.util.*;
-
-@Model(code = "appAudit", icon = "DocumentChecked", menu = "redis-ops", order = 4,
+@Model(code = "appAudit", icon = "DocumentChecked", menu = "redis-security", order = 3, roles = "viewer,operator,admin",
         name = {"应用审计", "en:App Audit"},
         info = {"记录 Redis 实例相关的关键操作日志", "en:Audit logs for Redis instance operations"})
 public class AppAudit extends RedisModelBase implements Page, Show {
@@ -33,8 +33,6 @@ public class AppAudit extends RedisModelBase implements Page, Show {
     public String targetId;
     @ModelField(list = true, show = true, name = {"实例名", "en:Instance Name"}, info = {"当前 Redis 实例名", "en:Current Redis instance name"})
     public String instanceName;
-    @ModelField(list = true, show = true, name = {"环境", "en:Environment"}, info = {"操作发生时的环境", "en:Environment when operation occurred"})
-    public String envType;
     @ModelField(list = true, show = true, name = {"结果", "en:Result"}, info = {"操作结果", "en:Operation result"})
     public String result;
     @ModelField(list = true, show = true, name = {"详情", "en:Detail"}, info = {"操作详情", "en:Operation detail"})
@@ -66,13 +64,17 @@ public class AppAudit extends RedisModelBase implements Page, Show {
         return toMap(entry);
     }
 
-    /** 取查询参数：null 或空串统一归一为 null。 */
+    /**
+     * 取查询参数：null 或空串统一归一为 null。
+     */
     private static String queryParam(Map<String, String> query, String key) {
         String value = query != null ? query.get(key) : null;
         return value != null && value.isEmpty() ? null : value;
     }
 
-    /** 毫秒时间戳格式化为展示时间；非法值返回 "-"。 */
+    /**
+     * 毫秒时间戳格式化为展示时间；非法值返回 "-"。
+     */
     private static String formatTime(long timestamp) {
         return timestamp > 0 ? Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).format(DATE_FORMAT) : "-";
     }
@@ -94,7 +96,6 @@ public class AppAudit extends RedisModelBase implements Page, Show {
                 entry.getTargetType(),
                 entry.getTargetId(),
                 entry.getInstanceName(),
-                entry.getEnvType(),
                 entry.getResult(),
                 entry.getDetail()
         };
@@ -109,7 +110,6 @@ public class AppAudit extends RedisModelBase implements Page, Show {
         data.put("targetType", entry.getTargetType());
         data.put("targetId", entry.getTargetId());
         data.put("instanceName", entry.getInstanceName());
-        data.put("envType", entry.getEnvType());
         data.put("result", entry.getResult());
         data.put("detail", entry.getDetail());
         return data;

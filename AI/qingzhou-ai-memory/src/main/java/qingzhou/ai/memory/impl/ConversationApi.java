@@ -65,6 +65,16 @@ public class ConversationApi implements HttpHandler {
             return;
         }
 
+        // GET /conversations/search?q=...（必须在 segments[0] 被当作会话 id 之前拦截）
+        if ("/search".equals(rest)) {
+            if (!"GET".equals(httpRequest.getMethod())) {
+                sendError(httpResponse, 405, "METHOD_NOT_ALLOWED");
+                return;
+            }
+            searchMessages(httpRequest, httpResponse, userId);
+            return;
+        }
+
         String[] segments = rest.substring(1).split("/", -1);
         String conversationId = segments[0];
 
@@ -114,6 +124,36 @@ public class ConversationApi implements HttpHandler {
         body.put("conversationId", conversationId);
         body.put("messages", store.listMessages(userId, conversationId));
         sendJson(httpResponse, 200, body);
+    }
+
+    private void searchMessages(HttpRequest httpRequest, HttpResponse httpResponse, String userId) throws Exception {
+        String q = httpRequest.getParameter("q");
+        if (q == null || q.trim().isEmpty()) {
+            sendError(httpResponse, 400, "BAD_REQUEST");
+            return;
+        }
+        String keyword = MemoryTexts.truncate(q.trim(), 64);
+        int limit = parsePositive(httpRequest.getParameter("limit"), 20, 50);
+        int offset = parsePositive(httpRequest.getParameter("cursor"), 0, Integer.MAX_VALUE);
+
+        SearchResult result = store.search(userId, keyword, limit, offset);
+        Map<String, Object> body = new HashMap<>();
+        body.put("results", result.hits);
+        body.put("total", result.total);
+        int next = offset + result.hits.size();
+        if (next < result.total) body.put("nextCursor", String.valueOf(next));
+        sendJson(httpResponse, 200, body);
+    }
+
+    private static int parsePositive(String raw, int defaultValue, int max) {
+        if (raw == null || raw.trim().isEmpty()) return defaultValue;
+        try {
+            int value = Integer.parseInt(raw.trim());
+            if (value < 0) return defaultValue;
+            return Math.min(value, max);
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
     }
 
     private void renameConversation(HttpRequest httpRequest, HttpResponse httpResponse, String userId,

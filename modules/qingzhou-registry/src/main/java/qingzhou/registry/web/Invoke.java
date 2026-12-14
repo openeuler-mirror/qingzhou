@@ -1,25 +1,41 @@
 package qingzhou.registry.web;
 
+import org.osgi.service.component.annotations.*;
+import qingzhou.api.InputType;
+import qingzhou.common.ExpiredFileCleaner;
+import qingzhou.common.Logs;
+import qingzhou.dto.RequestImpl;
+import qingzhou.dto.ResponseImpl;
+import qingzhou.dto.meta.App;
+import qingzhou.dto.meta.Model;
+import qingzhou.dto.meta.ModelField;
+import qingzhou.http.server.HttpHandler;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.http.server.HttpResponse;
+import qingzhou.json.Json;
+import qingzhou.logger.Logger;
+import qingzhou.logger.audit.AuditEvent;
+import qingzhou.logger.audit.AuditLogger;
+import qingzhou.monitor.api.Metric;
+import qingzhou.monitor.api.MetricProvider;
+import qingzhou.registry.AppStub;
+import qingzhou.registry.Constants;
+import qingzhou.registry.PermissionChecker;
+import qingzhou.registry.Registry;
+import qingzhou.registry.web.builtin.BuiltinAppHandler;
+
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.*;
-
-import org.osgi.service.component.annotations.*;
-import qingzhou.api.InputType;
-import qingzhou.common.ExpiredFileCleaner;
-import qingzhou.dto.RequestImpl;
-import qingzhou.dto.ResponseImpl;
-import qingzhou.dto.meta.Model;
-import qingzhou.dto.meta.ModelField;
-import qingzhou.http.server.*;
-import qingzhou.json.Json;
-import qingzhou.logger.Logger;
-import qingzhou.registry.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST"})
-public class Invoke implements HttpHandler {
+        property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST",
+                MetricProvider.PROVIDER_ID + "=" + Constants.METRIC_PROVIDER_ID},
+        service = {HttpHandler.class, Invoke.class, MetricProvider.class})
+public class Invoke implements HttpHandler, MetricProvider {
     public static final String UPLOAD_TEMP_NAME = "qingzhou-upload";
     private static final String PATH_PREFIX = "/registry/invoke/"; // HANDLE_PATH=/invoke 加上 qingzhou-registry 的 bundle 前缀
     // 运行期惰性清理：上传中断残留的临时文件超过该时限即删除，防止反复失败积压占盘（agent 侧同策略）
@@ -36,22 +52,65 @@ public class Invoke implements HttpHandler {
     private Logger logger;
     @Reference
     private PermissionChecker permissionChecker;
+    @Reference
+    private AuditLogger auditLogger;
+    // 系统内置请求的处理能力由各实现自注册：新增同类请求无需改动本类
+    @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
+    private final Set<BuiltinAppHandler> builtinHandlers = ConcurrentHashMap.newKeySet();
 
     private File uploadBase;
+    // 拒绝与清理口径：上传残留只在惰性清理时下降，积压速率必须可见
+    private final AtomicLong forbidden = new AtomicLong();
+    private final AtomicLong oversizedParameters = new AtomicLong();
+    private final AtomicLong malformedBody = new AtomicLong();
+    private final AtomicLong expiredCleaned = new AtomicLong();
 
     @Activate
     public void init(Map<String, String> config) {
         uploadBase = Paths.get(config.get("qingzhou.instance"), "temp", UPLOAD_TEMP_NAME).toFile();
-        ExpiredFileCleaner.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS); // 只清过期残留：配置刷新重激活不得删除在途上传
+        cleanExpired(); // 只清过期残留：配置刷新重激活不得删除在途上传
+    }
+
+    /**
+     * 上传残留与拒绝口径：临时目录里的文件只在惰性清理时消失，只增不减即磁盘累积。
+     */
+    @Override
+    public Set<Metric> collectMetrics() {
+        Set<Metric> metrics = new HashSet<>();
+        metrics.add(Metric.of("invoke_temp_files", tempFileCount(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("invoke_expired_cleaned_total", expiredCleaned.get(), Metric.Type.COUNTER));
+        metrics.add(Metric.of("invoke_rejected_total", forbidden.get(), Metric.Type.COUNTER,
+                Collections.singletonMap("reason", "forbidden")));
+        metrics.add(Metric.of("invoke_rejected_total", oversizedParameters.get(), Metric.Type.COUNTER,
+                Collections.singletonMap("reason", "parameters")));
+        metrics.add(Metric.of("invoke_rejected_total", malformedBody.get(), Metric.Type.COUNTER,
+                Collections.singletonMap("reason", "body")));
+        return metrics;
+    }
+
+    // 抓取期概览目录：只读文件名，不打开内容
+    private int tempFileCount() {
+        File[] children = uploadBase.listFiles();
+        return children == null ? 0 : children.length;
+    }
+
+    private void cleanExpired() {
+        ExpiredFileCleaner.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS, file -> expiredCleaned.incrementAndGet());
     }
 
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) {
-        ExpiredFileCleaner.cleanExpired(uploadBase, TEMP_FILE_TTL_MILLIS);
+        cleanExpired();
 
         Prepared prepared = prepare(httpRequest, httpResponse);
         if (prepared == null) return;
 
+        if (handleBuiltin(prepared.app, prepared.request)) { // 系统内置请求不进应用侧分发，也不写模型审计
+            sendResponse(prepared.request, httpResponse);
+            return;
+        }
+
+        boolean audited = isAuditable(prepared.request);
         try {
             if (!parseBodyParameters(httpRequest, prepared.request)) {
                 httpResponse.status(400); // 参数规模超限：明确拒绝，不让参数表把内存撑爆
@@ -59,12 +118,54 @@ public class Invoke implements HttpHandler {
             }
             prepared.app.invokeApp(prepared.request);
         } catch (Throwable e) {
+            if (audited) audit(prepared.request, false, "error=" + e.getClass().getSimpleName(), httpRequest);
             logger.error("http invoke failed", e);
             httpResponse.status(500);
             return;
         }
 
+        if (audited) audit(prepared.request, true,
+                "instance=" + prepared.request.getInstance() + ", app=" + prepared.request.getApp(), httpRequest);
         sendResponse(prepared.request, httpResponse);
+    }
+
+    // 与 handleBuiltin 同一匹配规则：拒绝分支据此跳过模型审计
+    private boolean isBuiltinRequest(RequestImpl request) {
+        return findBuiltinAppHandler(request.getModel(), request.getAction()) != null;
+    }
+
+    // 聚合与流式两条入口共用：命中内置请求即由处理器直接填响应
+    private boolean handleBuiltin(AppStub app, RequestImpl request) {
+        BuiltinAppHandler builtin = findBuiltinAppHandler(request.getModel(), request.getAction());
+        if (builtin == null) return false;
+        builtin.handle(app, request);
+        return true;
+    }
+
+    // 匹配规则只此一处：分派与权限豁免都以此为准，避免两边判定漂移
+    private BuiltinAppHandler findBuiltinAppHandler(String modelCode, String actionCode) {
+        for (BuiltinAppHandler handler : builtinHandlers) {
+            if (handler.modelCode().equals(modelCode) && handler.actionCode().equals(actionCode)) return handler;
+        }
+        return null;
+    }
+
+    // 只审计非只读动作：自定义动作无法判定读写，按写操作保守处理。系统内置请求在 handle 中已提前返回
+    private static boolean isAuditable(RequestImpl request) {
+        return !Constants.READ_ONLY_ACTIONS.contains(request.getAction());
+    }
+
+    private void audit(RequestImpl request, boolean success, String detail, HttpRequest httpRequest) {
+        String targetId = request.getModel() + (request.getId() == null ? "" : "/" + request.getId());
+        if (request.getAction().equals(Constants.ACTION_CODE_DELETE)) {
+            String ids = request.getParameter(Constants.REQUEST_PARAMETER_IDS);
+            boolean hasBatch = ids != null && !ids.isEmpty();
+            if (hasBatch) {
+                targetId = targetId + "(" + ids + ")";
+            }
+        }
+        auditLogger.record(AuditEvent.of(httpRequest.getPrincipal(), request.getAction(), "model", targetId,
+                success, httpRequest.getRemoteHost(), httpRequest.getTraceId(), detail));
     }
 
     // 聚合与流式共用的请求准备：校验路由/应用/权限；错误分支须提前收尾，流式链路不能等到 onComplete
@@ -96,12 +197,23 @@ public class Invoke implements HttpHandler {
 
     private boolean permissionForbidReq(HttpRequest httpRequest, HttpResponse httpResponse, AppStub appStub, RequestImpl request) {
         String[] roles = httpRequest.getRoles();
-        if (permissionChecker.isAllowed(appStub.getAppMeta().getApp(), request.getModel(), request.getAction(), roles)) {
+        App app = appStub.getAppMeta().getApp();
+        // 内置请求仅校验应用级角色：其 model 段属系统约定（如 "-"）、不在应用元数据中，无法走模型级鉴权；
+        // 是否内置只按已注册处理器判定，与分派同一匹配规则，避免两处判定漂移
+        boolean builtinRequest = isBuiltinRequest(request);
+        boolean allowed = builtinRequest
+                ? permissionChecker.matchesRoles(roles, app == null ? null : app.roles)
+                : permissionChecker.isAllowed(app, request.getModel(), request.getAction(), roles);
+        if (allowed) {
             return false;
         } else {
-            logger.warn("forbidden: app=" + forLog(request.getApp()) + ", model=" + forLog(request.getModel())
-                    + ", action=" + forLog(request.getAction()) + ", user=" + forLog(httpRequest.getPrincipal())
-                    + ", host=" + forLog(httpRequest.getRemoteHost()));
+            forbidden.incrementAndGet();
+            logger.warn("forbidden: app=" + Logs.sanitize(request.getApp())
+                    + ", model=" + Logs.sanitize(request.getModel())
+                    + ", action=" + Logs.sanitize(request.getAction())
+                    + ", user=" + Logs.sanitize(httpRequest.getPrincipal())
+                    + ", host=" + Logs.sanitize(httpRequest.getRemoteHost()));
+            if (!builtinRequest) audit(request, false, "forbidden", httpRequest); // 内置请求不写模型审计
             httpResponse.status(403).send("Forbidden").finish();
             return true;
         }
@@ -115,11 +227,13 @@ public class Invoke implements HttpHandler {
         String[] rest = Arrays.stream(requestPath.substring(PATH_PREFIX.length()).split("/"))
                 .filter(segment -> !segment.isEmpty()).toArray(String[]::new);
 
-        int restMinDepth = 4; // instance/app/model/action/[id]
+        int restMinDepth = 4; // instance/app/model/action（id 为可选的第 5 段，不参与深度约束）
         if (rest.length < restMinDepth)
             return null;
 
         RequestImpl request = new RequestImpl();
+        request.setPrincipal(httpRequest.getPrincipal());
+        request.setRoles(httpRequest.getRoles());
         request.setInstance(rest[0]);
         request.setApp(rest[1]);
         request.setModel(rest[2]);
@@ -134,7 +248,8 @@ public class Invoke implements HttpHandler {
             if (values == null || values.isEmpty()) continue;
             String value = values.get(0);
             if (value.length() > MAX_PARAMETER_CHARS) {
-                logger.warn("invoke parameter too long, rejected: " + forLog(entry.getKey()));
+                oversizedParameters.incrementAndGet();
+                logger.warn("invoke parameter too long, rejected: " + Logs.sanitize(entry.getKey()));
                 return null;
             }
             request.setParameter(entry.getKey(), value);
@@ -159,8 +274,10 @@ public class Invoke implements HttpHandler {
                     for (Map.Entry<?, ?> entry : ((Map<?, ?>) parsed).entrySet()) {
                         String value = entry.getValue() != null ? String.valueOf(entry.getValue()) : "";
                         if (parameters.size() >= MAX_PARAMETERS || value.length() > MAX_PARAMETER_CHARS) {
-                            logger.warn("invoke parameters exceed quota, rejected: instance=" + forLog(request.getInstance())
-                                    + ", app=" + forLog(request.getApp()));
+                            oversizedParameters.incrementAndGet();
+                            logger.warn("invoke parameters exceed quota, rejected: instance="
+                                    + Logs.sanitize(request.getInstance())
+                                    + ", app=" + Logs.sanitize(request.getApp()));
                             return false;
                         }
                         request.setParameter(String.valueOf(entry.getKey()), value);
@@ -168,6 +285,7 @@ public class Invoke implements HttpHandler {
                 }
             } catch (Exception e) {
                 // 体被声明为 JSON 却解析失败：不得用残缺参数继续调用业务
+                malformedBody.incrementAndGet();
                 logger.warn("failed to parse json body: " + e.getClass().getSimpleName()
                         + ", body length=" + httpRequest.getBody().length);
                 return false;
@@ -193,6 +311,9 @@ public class Invoke implements HttpHandler {
         if (response.getMsg() != null) {
             result.put("msg", response.getMsg());
             result.put("msgLevel", response.getMsgLevel());
+        }
+        if (response.getContentType() != null) {
+            result.put("contentType", response.getContentType()); // 弹出层使用这个类型：ModelAction.popup
         }
         // 状态码与响应头来自远端 agent：非法值在 HttpResponse 侧抛 IAE，须与序列化失败同分支收尾
         try {
@@ -231,16 +352,31 @@ public class Invoke implements HttpHandler {
         return true;
     }
 
-    // 请求来源字段不可信：URL 段与参数名可经 %0A 携带换行，入日志前剔除控制字符
-    private static String forLog(String value) {
-        return value == null ? "null" : value.replaceAll("\\p{Cntrl}", "?");
-    }
-
-    // 远端响应头透传前须剔除：长度类与 hop-by-hop 头会破坏中心侧 HTTP 响应分帧；content-type 由下方显式设置；
-    // set-cookie 属中心域的会话凭据，不得由远端实例写入
+    // 远端响应头透传前须剔除危险/中心专有头，其余（含应用自定义头）放行：
+    // Response.header() 契约允许应用设任意头，白名单会静默丢弃非 X- 自定义头、破坏扩展性，
+    // 故用黑名单只堵已知危险集——分帧、会话凭据、跨域策略、重定向、中心安全头与缓存策略。
+    // content-type 由下方显式设置；安全头与 no-store 缓存策略归中心所有，远端不得覆盖。
     private static final Set<String> BLOCKED_PASSTHROUGH_HEADERS = new HashSet<>(Arrays.asList(
-            "content-length", "transfer-encoding", "connection", "keep-alive", "content-type",
-            "set-cookie", "set-cookie2"));
+            // 分帧 / hop-by-hop
+            "content-length", "transfer-encoding", "connection", "keep-alive", "trailer", "upgrade",
+            // 中心显式设置
+            "content-type",
+            // 会话凭据
+            "set-cookie", "set-cookie2",
+            // 跨域策略
+            "access-control-allow-origin", "access-control-allow-credentials", "access-control-allow-methods",
+            "access-control-allow-headers", "access-control-expose-headers", "access-control-max-age",
+            // 重定向
+            "location", "refresh",
+            // 中心安全头
+            "content-security-policy", "content-security-policy-report-only",
+            "x-frame-options", "x-content-type-options", "x-xss-protection", "x-permitted-cross-domain-policies",
+            "strict-transport-security", "cross-origin-opener-policy", "cross-origin-resource-policy",
+            "cross-origin-embedder-policy", "permissions-policy", "referrer-policy", "expect-ct",
+            // 缓存策略（中心对认证数据下发 no-store）
+            "cache-control", "pragma", "expires",
+            // 认证挑战
+            "www-authenticate", "proxy-authenticate"));
 
     private static boolean isPassthroughHeader(String name) {
         return name != null && !BLOCKED_PASSTHROUGH_HEADERS.contains(name.toLowerCase(Locale.ROOT));
@@ -305,9 +441,9 @@ public class Invoke implements HttpHandler {
             try {
                 parser.feed(new byte[0], true);
                 applyParserResults(parser, request);
-                app.invokeApp(request);
+                if (!handleBuiltin(app, request)) app.invokeApp(request); // 流式入口与聚合入口共用内置请求分派
             } catch (MultipartStreamParser.MalformedException e) {
-                logger.warn("malformed multipart body: " + forLog(e.getMessage()));
+                logger.warn("malformed multipart body: " + Logs.sanitize(e.getMessage()));
                 httpResponse.status(400);
                 return;
             } catch (Throwable e) {

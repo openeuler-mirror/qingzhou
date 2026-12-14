@@ -11,7 +11,7 @@ import qingzhou.logger.Logger;
 class SseChatListener implements ChatListener {
     private static final String PERSIST_FAILED = "failed to persist assistant message";
 
-    private final Set<SseEvent.Type> CONTENT_EVENT_TYPES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+    private static final Set<SseEvent.Type> CONTENT_EVENT_TYPES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             SseEvent.Type.REASONING_START, SseEvent.Type.REASONING_CONTENT, SseEvent.Type.REASONING_PAUSE,
             SseEvent.Type.TEXT_MESSAGE_START, SseEvent.Type.TEXT_MESSAGE_CONTENT,
             SseEvent.Type.TOOL_CALL, SseEvent.Type.USAGE)));
@@ -19,6 +19,7 @@ class SseChatListener implements ChatListener {
     private final HttpResponse httpResponse;
     final Logger logger;
     private final Json json;
+    private final StreamTimeouts timeouts;
 
     private Subscription subscription;
 
@@ -36,17 +37,18 @@ class SseChatListener implements ChatListener {
     private boolean isReasoning = false;
     private boolean isMessage = false;
 
-    SseChatListener(HttpResponse httpResponse, Logger logger, Json json) {
+    SseChatListener(HttpResponse httpResponse, Logger logger, Json json, StreamTimeouts timeouts) {
         this.httpResponse = httpResponse;
         this.logger = logger;
         this.json = json;
+        this.timeouts = timeouts;
     }
 
     void setStarted(String conversationId, String assistantMessageId, MessageAggregator messageAggregator) {
         ChatMetrics.streamOpened();
         this.startTime = System.currentTimeMillis();
         this.lastEventTime = System.currentTimeMillis();
-        this.watchdogTask = SseWatchdog.watch(this);
+        this.watchdogTask = SseWatchdog.watch(this, timeouts);
         this.messageAggregator = messageAggregator;
 
         // 先告知"已受理"：技能匹配等前置工作可能耗时数秒，不能让客户端误以为请求没发出去
@@ -100,7 +102,7 @@ class SseChatListener implements ChatListener {
     /**
      * 把 UI 联动动作码并入工具入参 JSON，使前端联动完全由 args 驱动：
      * - qingzhou_action_<动作码>（RegisterActionTools.TOOL_NAME_PREFIX 命名约定）→ 注入 actionCode=<动作码>
-     * - AppListTool（应用列表查询，未声明 TOOL_NAME 时工具名即组件类名，见 LlmConverter）→ 注入 actionCode=appList
+     * - AppListTool（应用列表查询，未声明 TOOL_NAME 时工具名即组件类名，见 SkillCatalog）→ 注入 actionCode=appList
      * args 非法/非对象时原样透传（此时前端无联动，属正常降级）
      */
     private String enrichActionArgs(String toolName, String args) {
@@ -140,7 +142,7 @@ class SseChatListener implements ChatListener {
                     return null;
             }
         }
-        // 元数据查询工具（未声明 TOOL_NAME 时工具名即组件类名，见 LlmConverter）
+        // 元数据查询工具（未声明 TOOL_NAME 时工具名即组件类名，见 SkillCatalog）
         if ("AppListTool".equals(toolName)) return "appList";
         if ("ModelTool".equals(toolName)) return "page";
         return null;
@@ -192,19 +194,13 @@ class SseChatListener implements ChatListener {
         synchronized (sendLock) {
             if (finished) return;
             finished = true;
-            ChatMetrics.streamClosed();
-
-            if (watchdogTask != null) {
-                watchdogTask.cancel(false);
-                watchdogTask = null;
-            }
 
             try {
                 httpResponse.send(toSseText(event));
             } catch (Exception e) {
                 // 客户端已断开或缓冲已满，错误事件发不出去
             } finally {
-                httpResponse.finish(); // 未送达也必须终止响应流，否则订阅方悬挂、连接与线程无法回收
+                finishResponse();
             }
         }
     }
@@ -230,8 +226,23 @@ class SseChatListener implements ChatListener {
                 if (subscription != null) {
                     subscription.cancel(); // 客户端断开：通知模型停止拉取
                 }
+
+                // 与 finish() 同口径收尾
+                finishResponse();
             }
         }
+    }
+
+    private void finishResponse() {
+        ChatMetrics.streamClosed();
+
+        if (watchdogTask != null) {
+            watchdogTask.cancel(false);
+            watchdogTask = null;
+            ChatMetrics.watchdogClosed();
+        }
+
+        httpResponse.finish(); // 未送达也必须终止响应流，否则订阅方悬挂、连接与线程无法回收
     }
 
     private String toSseText(SseEvent event) {

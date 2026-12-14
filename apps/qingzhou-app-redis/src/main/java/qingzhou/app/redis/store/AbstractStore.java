@@ -1,21 +1,16 @@
 package qingzhou.app.redis.store;
 
-import qingzhou.api.AppContext;
-import qingzhou.app.redis.store.model.StoreEntry;
-import qingzhou.json.Json;
-
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.List;
+import java.nio.file.*;
+import java.util.*;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicLong;
+
+import qingzhou.api.AppContext;
+import qingzhou.app.redis.store.model.StoreEntry;
+import qingzhou.json.Json;
 
 abstract class AbstractStore<T extends StoreEntry> {
     protected final Deque<T> entries = new ConcurrentLinkedDeque<>();
@@ -49,12 +44,6 @@ abstract class AbstractStore<T extends StoreEntry> {
             }
         }
         return null;
-    }
-
-    protected List<T> getAllReversed() {
-        List<T> list = new ArrayList<>(entries);
-        Collections.reverse(list);
-        return list;
     }
 
     static <T> List<T> paginate(List<T> list, int pageNum, int pageSize) {
@@ -125,10 +114,7 @@ abstract class AbstractStore<T extends StoreEntry> {
         return snapshotFile.load(snapshotClass);
     }
 
-    public Deque<T> getEntries() {
-        return entries;
-    }
-
     protected abstract int getMaxSize();
+
     protected abstract void load();
 }

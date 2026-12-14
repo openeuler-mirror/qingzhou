@@ -4,16 +4,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 import qingzhou.api.InputType;
-import qingzhou.api.annotations.Model;
-import qingzhou.api.annotations.ModelAction;
-import qingzhou.api.annotations.ModelField;
-import qingzhou.api.annotations.OverrideDefaultActions;
-import qingzhou.api.action.Add;
-import qingzhou.api.action.Delete;
-import qingzhou.api.action.Namespace;
-import qingzhou.api.action.Page;
-import qingzhou.api.action.Show;
-import qingzhou.api.action.Update;
+import qingzhou.api.action.*;
+import qingzhou.api.annotations.*;
 import qingzhou.logger.Logger;
 
 /**

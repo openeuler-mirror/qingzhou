@@ -20,6 +20,13 @@ public interface ChatListener {
     }
 
     /**
+     * 工具执行结果：ok=false 表示未取得有效结果（工具不存在、授权拒绝或执行异常），
+     * 由调用方决定是否补救；结果正文不入此回调，避免业务数据外泄。
+     */
+    default void onToolResult(String toolCallId, String toolName, boolean ok) {
+    }
+
+    /**
      * 本轮请求的 token 用量统计（需服务端支持 stream_options.include_usage）。
      * 工具调用多轮时每轮回调一次，由调用方决定是否累加。
      */

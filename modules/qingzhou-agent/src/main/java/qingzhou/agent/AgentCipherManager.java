@@ -56,6 +56,7 @@ public class AgentCipherManager {
             // 不可变槽整体经 volatile 发布：避免 secret 与密码器被并发读到错配组合
             cached = new InstanceCipher(secret, agentDomainService.getInstanceCipher(agentDomain, secret));
             instanceCipher = cached;
+            AgentMetrics.cipherRebuild(); // secret 每次轮换都会重建，重建频率即实例抖动频率
         }
         return cached.cipher;
     }

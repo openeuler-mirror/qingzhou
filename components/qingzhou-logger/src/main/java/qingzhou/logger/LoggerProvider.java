@@ -13,4 +13,9 @@ public interface LoggerProvider {
      * @return 该名称的日志器；未配置该名称时返回默认日志器
      */
     Logger getLogger(String name);
+
+    /**
+     * @return 是否配置了该名称的日志器
+     */
+    boolean hasLogger(String name);
 }

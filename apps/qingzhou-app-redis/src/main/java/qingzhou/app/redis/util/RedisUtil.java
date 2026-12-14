@@ -1,18 +1,19 @@
 package qingzhou.app.redis.util;
 
+import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 import redis.clients.jedis.*;
 import redis.clients.jedis.exceptions.JedisException;
 import redis.clients.jedis.params.ScanParams;
 import redis.clients.jedis.resps.ScanResult;
 
-import java.util.*;
-import java.util.function.Consumer;
-import java.util.function.Function;
-
 public class RedisUtil {
 
     private String mode;
+    private String role;
     private String host;
     private int port;
     private String password;
@@ -22,6 +23,7 @@ public class RedisUtil {
     private String sentinelMaster;
     private String clusterNodesStr;
     private String sentinelNodesStr;
+    private boolean tls;
 
 
     private JedisPool jedisPool;
@@ -33,8 +35,13 @@ public class RedisUtil {
     private volatile long lastHealthCheckTime = 0;
     private static final long HEALTH_CHECK_INTERVAL = 30000;
 
+    private volatile Map<String, String> cachedAggregatedInfo;
+    private volatile long cachedAggregatedInfoTime = 0;
+    private static final long AGGREGATED_INFO_CACHE_MS = 10_000;
+
     public void init(Properties props) {
         mode = props.getProperty("redis.mode", "standalone");
+        role = props.getProperty("redis.role", "master");
         password = props.getProperty("redis.password", "");
         if (password == null) password = "";
         host = props.getProperty("redis.host", "127.0.0.1");
@@ -43,11 +50,13 @@ public class RedisUtil {
         sentinelMaster = props.getProperty("redis.sentinel.master", "mymaster");
         sentinelNodesStr = props.getProperty("redis.sentinel.nodes", "");
         clusterNodesStr = props.getProperty("redis.cluster.nodes", "");
+        tls = Boolean.parseBoolean(props.getProperty("redis.tls", "false"));
         initConnection();
     }
 
     public void init(Map<String, String> config) {
         mode = config.getOrDefault("mode", "standalone");
+        role = config.getOrDefault("role", "master");
         password = config.getOrDefault("password", "");
         if (password == null) password = "";
         host = config.getOrDefault("host", "127.0.0.1");
@@ -56,6 +65,7 @@ public class RedisUtil {
         sentinelMaster = config.getOrDefault("sentinelMaster", "mymaster");
         sentinelNodesStr = config.getOrDefault("sentinelNodes", "");
         clusterNodesStr = config.getOrDefault("clusterNodes", "");
+        tls = Boolean.parseBoolean(config.getOrDefault("tls", "false"));
         initConnection();
     }
 
@@ -121,7 +131,16 @@ public class RedisUtil {
 
     private void initStandalonePool() {
         JedisPoolConfig poolConfig = createPoolConfig();
-        if (!password.isEmpty()) {
+        if (tls) {
+            DefaultJedisClientConfig clientConfig = DefaultJedisClientConfig.builder()
+                    .connectionTimeoutMillis(timeout)
+                    .socketTimeoutMillis(timeout)
+                    .password(password.isEmpty() ? null : password)
+                    .database(database)
+                    .ssl(true)
+                    .build();
+            jedisPool = new JedisPool(poolConfig, new HostAndPort(host, port), clientConfig);
+        } else if (!password.isEmpty()) {
             jedisPool = new JedisPool(poolConfig, host, port, timeout, password, database);
         } else {
             jedisPool = new JedisPool(poolConfig, host, port, timeout, null, database);
@@ -129,6 +148,9 @@ public class RedisUtil {
     }
 
     private void initSentinelPool() {
+        if (tls) {
+            throw new JedisException("哨兵模式暂不支持 TLS 连接");
+        }
         Set<String> sentinels = new HashSet<>();
         if (sentinelNodesStr != null && !sentinelNodesStr.isEmpty()) {
             for (String node : sentinelNodesStr.split("[,\n]")) {
@@ -147,6 +169,9 @@ public class RedisUtil {
     }
 
     private void initClusterPool() {
+        if (tls) {
+            throw new JedisException("集群模式暂不支持 TLS 连接");
+        }
         Set<HostAndPort> nodes = new HashSet<>();
         if (clusterNodesStr != null && !clusterNodesStr.isEmpty()) {
             for (String node : clusterNodesStr.split("[,\n]")) {
@@ -180,8 +205,6 @@ public class RedisUtil {
     }
 
 
-
-
     private GenericObjectPoolConfig<Connection> createClusterPoolConfig() {
         GenericObjectPoolConfig<Connection> poolConfig = new GenericObjectPoolConfig<>();
         poolConfig.setMaxTotal(50);
@@ -201,17 +224,28 @@ public class RedisUtil {
     }
 
     public String getMode() {
-        return mode;
+        return mode != null ? mode : "standalone";
     }
 
+    public String getRole() {
+        return role != null ? role : "master";
+    }
 
+    public boolean isSentinel() {
+        return "sentinel".equals(mode);
+    }
 
+    public boolean isReplication() {
+        return "replication".equals(mode);
+    }
+
+    public boolean isStandalone() {
+        return "standalone".equals(mode);
+    }
 
     public String getRedisVersion() {
         return redisVersion != null ? redisVersion : "unknown";
     }
-
-
 
 
     public long latencyPing() {
@@ -228,13 +262,29 @@ public class RedisUtil {
     }
 
 
-
-
     public Map<String, String> infoSection(String section) {
         return executeAny(jedis -> parseInfo(section, jedis.info(section)));
     }
 
+    /** CLUSTER INFO 原始应答（仅集群模式），失败返回 null。 */
+    public String clusterInfo() {
+        if (!isCluster()) return null;
+        try {
+            return executeOnFirstClusterNode(jedis -> jedis.clusterInfo());
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
+    /** CLUSTER NODES 原始应答（仅集群模式），失败返回 null。 */
+    public String clusterNodesRaw() {
+        if (!isCluster()) return null;
+        try {
+            return executeOnFirstClusterNode(jedis -> jedis.clusterNodes());
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
 
     public String configGetValue(String key) {
@@ -248,7 +298,26 @@ public class RedisUtil {
         }
     }
 
-
+    /** 集群模式下向所有节点（含副本）广播 CONFIG SET，任一节点失败抛异常。 */
+    public void configSetOnAllNodes(String name, String value) {
+        if (!isCluster()) {
+            throw new JedisException("configSetOnAllNodes 仅集群模式使用");
+        }
+        List<String> failed = new ArrayList<>();
+        executeOnAllClusterNodesIncludingReplicas(jedis -> {
+            try {
+                String result = jedis.configSet(name, value);
+                if (!"OK".equalsIgnoreCase(result)) {
+                    failed.add(name + "=" + value);
+                }
+            } catch (Exception e) {
+                failed.add(name + "=" + value + "（" + (e.getMessage() == null ? e.toString() : e.getMessage()) + "）");
+            }
+        });
+        if (!failed.isEmpty()) {
+            throw new JedisException("集群部分节点 CONFIG SET 失败: " + String.join("; ", failed));
+        }
+    }
 
 
     public Map<String, String> nodeHealth() {
@@ -285,8 +354,6 @@ public class RedisUtil {
         }
         return result;
     }
-
-
 
 
     public List<Map.Entry<String, Long>> findBigKeys(int sampleSize) {
@@ -339,8 +406,6 @@ public class RedisUtil {
     }
 
 
-
-
     public boolean isVersionAtLeast(String minVersion) {
         String current = getRedisVersion();
         if ("unknown".equals(current)) return true;
@@ -387,9 +452,6 @@ public class RedisUtil {
     }
 
 
-
-
-
     public <T> T execute(Function<Jedis, T> function) {
         try (Jedis jedis = getJedis()) {
             return function.apply(jedis);
@@ -413,15 +475,11 @@ public class RedisUtil {
     }
 
 
-
-
     private Jedis getJedis() {
         if (jedisSentinelPool != null) return jedisSentinelPool.getResource();
         if (jedisPool != null) return jedisPool.getResource();
         throw new JedisException("Redis 连接池未初始化");
     }
-
-
 
 
     public <T> T executeWithCluster(Function<JedisCluster, T> function) {
@@ -432,14 +490,9 @@ public class RedisUtil {
     }
 
 
-
-
-
     public void executeOnAllClusterNodes(Consumer<Jedis> consumer) {
         executeOnClusterNodes(consumer, false);
     }
-
-
 
 
     public void executeOnAllClusterNodesIncludingReplicas(Consumer<Jedis> consumer) {
@@ -459,8 +512,6 @@ public class RedisUtil {
             }
         }
     }
-
-
 
 
     private volatile Set<String> replicaNodeIds;
@@ -503,8 +554,6 @@ public class RedisUtil {
     }
 
 
-
-
     public <T> T executeOnFirstClusterNode(Function<Jedis, T> function) {
         if (jedisCluster == null) {
             throw new JedisException("Redis 集群连接未初始化");
@@ -530,6 +579,8 @@ public class RedisUtil {
         connected = false;
         redisVersion = null;
         replicaNodeIds = null;
+        cachedAggregatedInfo = null;
+        cachedAggregatedInfoTime = 0;
         try {
             if (jedisPool != null) {
                 jedisPool.close();
@@ -573,6 +624,19 @@ public class RedisUtil {
     }
 
     public Map<String, String> getAggregatedInfo() {
+        // 聚合 INFO 缓存 10s：dashboard / appStatistics / 采集器共享，避免集群模式下反复全节点拉取
+        long now = System.currentTimeMillis();
+        Map<String, String> cached = cachedAggregatedInfo;
+        if (cached != null && now - cachedAggregatedInfoTime < AGGREGATED_INFO_CACHE_MS) {
+            return cached;
+        }
+        Map<String, String> fresh = computeAggregatedInfo();
+        cachedAggregatedInfo = fresh;
+        cachedAggregatedInfoTime = now;
+        return fresh;
+    }
+
+    private Map<String, String> computeAggregatedInfo() {
         Map<String, String> aggregated = new LinkedHashMap<>();
         if (isCluster()) {
             executeOnAllClusterNodes(jedis -> {
@@ -680,6 +744,7 @@ public class RedisUtil {
                 aggregated.put("redis_version", serverInfo.getOrDefault("redis_version", ""));
                 aggregated.put("uptime_in_seconds", serverInfo.getOrDefault("uptime_in_seconds", "0"));
                 aggregated.put("connected_clients", clientsInfo.getOrDefault("connected_clients", "0"));
+                aggregated.put("used_memory", memoryInfo.getOrDefault("used_memory", "0"));
                 aggregated.put("used_memory_human", memoryInfo.getOrDefault("used_memory_human", ""));
                 aggregated.put("used_memory_rss", memoryInfo.getOrDefault("used_memory_rss", "0"));
                 aggregated.put("mem_fragmentation_ratio", memoryInfo.getOrDefault("mem_fragmentation_ratio", "0"));
@@ -689,13 +754,13 @@ public class RedisUtil {
                 long total = hitVal + missVal;
                 aggregated.put("hit_rate", total > 0 ? String.format("%.2f", hitVal * 100.0 / total) : "0");
                 aggregated.put("instantaneous_ops_per_sec", statsInfo.getOrDefault("instantaneous_ops_per_sec", "0"));
-            aggregated.put("rejected_connections", statsInfo.getOrDefault("rejected_connections", "0"));
-            aggregated.put("blocked_clients", clientsInfo.getOrDefault("blocked_clients", "0"));
-            aggregated.put("pubsub_channels", clientsInfo.getOrDefault("pubsub_channels", "0"));
-            aggregated.put("expired_keys", statsInfo.getOrDefault("expired_keys", "0"));
-            aggregated.put("evicted_keys", statsInfo.getOrDefault("evicted_keys", "0"));
-            aggregated.put("keyspace_hits", String.valueOf(hitVal));
-            aggregated.put("keyspace_misses", String.valueOf(missVal));
+                aggregated.put("rejected_connections", statsInfo.getOrDefault("rejected_connections", "0"));
+                aggregated.put("blocked_clients", clientsInfo.getOrDefault("blocked_clients", "0"));
+                aggregated.put("pubsub_channels", clientsInfo.getOrDefault("pubsub_channels", "0"));
+                aggregated.put("expired_keys", statsInfo.getOrDefault("expired_keys", "0"));
+                aggregated.put("evicted_keys", statsInfo.getOrDefault("evicted_keys", "0"));
+                aggregated.put("keyspace_hits", String.valueOf(hitVal));
+                aggregated.put("keyspace_misses", String.valueOf(missVal));
                 return aggregated;
             });
         }

@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpHeaderValues;
 import io.netty.handler.codec.http.HttpResponseStatus;
+import qingzhou.common.Logs;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.logger.Logger;
 import reactor.core.publisher.Mono;
@@ -67,7 +68,7 @@ final class RequestContext {
      * size 为触发现场读数，闸门处是声明的 Content-Length，按字节累加处是已接收字节数。
      */
     void logBodyTooLarge(Logger logger, long size, long limit) {
-        String loggedPath = path.replaceAll("\\p{Cntrl}", "?");
+        String loggedPath = Logs.sanitize(path);
         if (loggedPath.length() > MAX_LOGGED_PATH) loggedPath = loggedPath.substring(0, MAX_LOGGED_PATH) + "...";
         logger.warn("request body too large: method=" + request.method() + ", path=" + loggedPath
                 + ", remoteHost=" + httpRequest.getRemoteHost() + ", size=" + size + ", limit=" + limit);

@@ -4,7 +4,6 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import io.netty.handler.codec.TooLongFrameException;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.QueryStringDecoder;
@@ -22,15 +21,24 @@ public class HttpRequestImpl implements HttpRequest {
     private volatile byte[] requestBody;
     private volatile Map<String, List<String>> parameters;
     private final Object parameterLock = new Object();
+    // Cookie 头在请求生命周期内不变：按请求缓存一次解析结果，避免每次查询都全量重建
+    private volatile Map<CharSequence, List<Cookie>> parsedCookies;
 
     // 认证结果：由认证层写入，对外只暴露只读的强类型接口
     private final AtomicBoolean authSet = new AtomicBoolean();
     private volatile String authPrincipal;
     private volatile String[] authRoles;
+    // 追踪编号在构造时生成：请求对象只创建一次，之后只读，无需延迟生成
+    private final String traceId = UUID.randomUUID().toString().replace("-", "");
 
     HttpRequestImpl(HttpServerRequest request, String requestPath) {
         this.request = request;
         this.requestPath = requestPath;
+    }
+
+    @Override
+    public String getTraceId() {
+        return traceId;
     }
 
     // body 更新与缓存失效须在同一临界区内：「缓存与 body 配对」的不变式不依赖调用方时序；
@@ -76,7 +84,10 @@ public class HttpRequestImpl implements HttpRequest {
 
     @Override
     public String getCookie(String name) {
-        Map<CharSequence, List<Cookie>> allCookies = request.allCookies();
+        Map<CharSequence, List<Cookie>> allCookies = parsedCookies;
+        if (allCookies == null) { // 请求头在请求生命周期内不变，解析结果可复用（单请求内被查询多次）
+            parsedCookies = allCookies = request.allCookies();
+        }
         List<Cookie> cookies = allCookies.get(name);
         return cookies == null || cookies.isEmpty() ? null : cookies.get(0).value();
     }

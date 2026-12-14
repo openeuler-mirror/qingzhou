@@ -11,13 +11,18 @@ import qingzhou.common.CounterLockout;
 import qingzhou.http.server.HttpRequest;
 import qingzhou.http.server.HttpResponse;
 import qingzhou.http.server.impl.HandlerManager;
+import qingzhou.http.server.impl.HttpMetrics;
 import qingzhou.http.server.impl.HttpRequestImpl;
+import qingzhou.logger.audit.AuditEvent;
+import qingzhou.logger.audit.AuditLogger;
 
 @Component(configurationPid = "qingzhou-http-server", configurationPolicy = ConfigurationPolicy.REQUIRE,
         service = AuthManager.class)
 public class AuthManager {
     @Reference
     private TokenService tokenService;
+    @Reference
+    private AuditLogger auditLogger;
 
     private CounterLockout lockout;
 
@@ -39,7 +44,11 @@ public class AuthManager {
         if (handlerEntry.noAuth) return true;
 
         String host = httpRequest.getRemoteHost();
-        if (lockout.isLocked(host)) return false;
+        if (lockout.isLocked(host)) {
+            HttpMetrics.authFailure("lockout");
+            audit("lockout", httpRequest);
+            return false;
+        }
 
         AuthResult authResult = authenticate(httpRequest, httpResponse);
 
@@ -53,9 +62,21 @@ public class AuthManager {
         // 仅当请求确实携带了凭据却失败（REJECT）才计入锁定并告警；
         // 未出示凭据（NO_CREDENTIAL）的匿名访问（NAT 下大量正常请求）不应消耗锁定计数，也不应逐条刷日志，否则会误锁并淹没同 IP 下的全部正常用户
         if (authResult.status() != AuthResult.Status.NO_CREDENTIAL) {
+            HttpMetrics.authFailure("session");
             lockout.record(host);
+            audit("invalid token", httpRequest);
         }
         return false;
+    }
+
+    private void audit(String detail, HttpRequest httpRequest) {
+        auditLogger.record(AuditEvent.of("", "authenticate", "auth", "", false,
+                httpRequest.getRemoteHost(), httpRequest.getTraceId(), detail));
+    }
+
+    // 误锁会把同 IP 下全部正常用户挡在门外，锁定水位须可观测；指标出口在 impl 包，故须公开
+    public int lockedSourceCount() {
+        return lockout.lockedCount();
     }
 
     private AuthResult authenticate(HttpRequest request, HttpResponse response) {

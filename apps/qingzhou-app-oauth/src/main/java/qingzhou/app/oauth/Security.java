@@ -3,14 +3,8 @@ package qingzhou.app.oauth;
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
-import java.util.Base64;
-import java.util.LinkedHashSet;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.security.*;
+import java.util.*;
 
 import qingzhou.http.server.HttpRequest;
 
@@ -118,9 +112,9 @@ final class Security {
     }
 
     static String validateRedirectUri(String uri) {
-        if (isEmpty(uri)) return "redirect_uri 不能为空";
+        if (isEmpty(uri)) return "回调地址（redirect_uri）不能为空";
         String lower = uri.toLowerCase(Locale.ROOT);
-        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return "redirect_uri 仅支持 http/https 协议";
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return "回调地址（redirect_uri）仅支持 http/https 协议：" + uri;
         if (uri.indexOf('#') >= 0) return "redirect_uri 不能包含 fragment";
         if (uri.indexOf('\r') >= 0 || uri.indexOf('\n') >= 0
                 || lower.contains("%0d") || lower.contains("%0a")) {

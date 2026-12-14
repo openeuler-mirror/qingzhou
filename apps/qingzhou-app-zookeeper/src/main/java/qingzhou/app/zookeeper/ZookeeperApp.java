@@ -1,6 +1,7 @@
 package qingzhou.app.zookeeper;
 
 import java.io.*;
+import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -14,8 +15,11 @@ import qingzhou.http.client.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 
-/** Zookeeper 应用入口：启动时探测安装路径、加载配置并初始化监控元数据。 */
-@App(icon = "Cloud", roles = "admin",
+/**
+ * Zookeeper 应用入口：启动时探测安装路径、加载配置并初始化监控元数据。
+ */
+@App(icon = "/logo.svg", roles = "admin",
+        labels = "分布式协调与注册配置中心",
         name = {"Zookeeper应用", "en:Zookeeper Application"},
         info = {"用于演示Zookeeper的核心功能，包括服务注册发现、配置管理等。", "en:Zookeeper application demo with service discovery and configuration management."})
 @Menu(name = {"概要", "en:Summary"}, code = "summary", icon = "House", order = 1)
@@ -32,6 +36,9 @@ public class ZookeeperApp implements QingzhouApp {
     public static final String METADATA_COMMANDS_KEY = "metadata_commands";
     public static final String ZOO_DATADIR_KEY = "dataDir";
     public static final String MAIN = "QuorumPeerMain";
+    private static final String MAIN_LOWER = MAIN.toLowerCase(Locale.ROOT);
+    private static final String WMIC_PREFIX = "CommandLine=";
+
     public static final String ZOO_FILE_NAME = "zoo.cfg";
     public static final String MYID_FILE_NAME = "myid";
     public static Logger logger;
@@ -50,9 +57,11 @@ public class ZookeeperApp implements QingzhouApp {
         httpClient = appContext.getService(HttpClient.class);
         json = appContext.getService(Json.class);
         String detectionPath = appContext.getDetectedPath();
-        logger.info("zk install path：" + detectionPath);
+        if (logger.isDebugEnabled()) {
+            logger.debug("zk install path：" + detectionPath);
+        }
         String zooFilePath = "";
-        String zkCmd = findZK();
+        String zkCmd = findZK(detectionPath);
         if (Util.notBlank(zkCmd)) {
             String installPath = ZkPathExtractor.extractInstallPathFromJar(zkCmd);
             if (Util.notBlank(installPath)) {
@@ -146,7 +155,7 @@ public class ZookeeperApp implements QingzhouApp {
         return cfg;
     }
 
-    private String findZK() {
+    private String findZK(String detectionPath) {
         String[] cmd;
         if (IS_WINDOWS) {
             // Windows: 使用 wmic 获取所有进程的完整命令行（含 -cp / -classpath 等参数）
@@ -157,54 +166,115 @@ public class ZookeeperApp implements QingzhouApp {
             cmd = new String[]{"sh", "-c", "ps -ww -e -o args="};
         }
 
-        String zkCmd = runAndFind(cmd);
-        if (zkCmd == null && IS_LINUX) {
-            // Linux 兜底：ps 不可用或输出异常时，直接扫描 /proc/<pid>/cmdline
-            zkCmd = findZkFromProc();
+        List<String> candidates = runAndFindAll(cmd);
+        if (candidates.isEmpty() && IS_LINUX) {
+            // Linux 兜底：busybox 等精简环境 ps 不可用/输出异常时，直接扫 /proc/<pid>/cmdline
+            candidates = findZkFromProc();
         }
-        return zkCmd == null ? "" : zkCmd;
+        return findZkByDetectionPath(detectionPath, candidates);
     }
 
-    /** 执行命令并在输出中查找 ZooKeeper 主进程（QuorumPeerMain）命令行 */
-    private String runAndFind(String[] cmd) {
+    /**
+     * 从候选命令行中选出与探测路径一致的一条；路径为空时退化为第一条，
+     * 并要求路径后紧跟分隔符，避免 /opt/zk 误匹配 /opt/zk2。
+     */
+    private String findZkByDetectionPath(String detectionPath, List<String> candidates) {
+        if (candidates == null || candidates.isEmpty()) {
+            return "";
+        }
+        if (Util.isBlank(detectionPath)) {
+            return candidates.get(0);
+        }
+        String path = detectionPath.endsWith("/") || detectionPath.endsWith("\\")
+                ? detectionPath.substring(0, detectionPath.length() - 1)
+                : detectionPath;
+        String lowerPath = path.toLowerCase(Locale.ROOT);
+        return candidates.stream()
+                .filter(Objects::nonNull)
+                .filter(s -> containsPathElement(s.toLowerCase(Locale.ROOT), lowerPath))
+                .findFirst().orElse("");
+    }
+
+    /** 判断命令行中是否包含 path，且其右侧为路径/参数分隔符 */
+    private static boolean containsPathElement(String commandLower, String pathLower) {
+        int idx = commandLower.indexOf(pathLower);
+        while (idx >= 0) {
+            int end = idx + pathLower.length();
+            if (end == commandLower.length()) {
+                return true;
+            }
+            char next = commandLower.charAt(end);
+            if (next == '/' || next == '\\' || next == ':' || next == ' ' || next == '"' || next == '\'') {
+                return true;
+            }
+            idx = commandLower.indexOf(pathLower, idx + 1);
+        }
+        return false;
+    }
+
+    /**
+     * 执行命令并在输出中查找 ZooKeeper 主进程（QuorumPeerMain）命令行
+     */
+    private List<String> runAndFindAll(String[] cmd) {
         Process process = null;
+        // LinkedHashSet 保序去重：wmic 偶尔会输出重复行
+        Set<String> hits = new LinkedHashSet<>();
         try {
             process = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                return reader.lines()
-                        .map(String::trim)
-                        .filter(line -> !line.isEmpty() && line.toLowerCase().contains(MAIN.toLowerCase()))
-                        .findFirst().orElse(null);
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String l = line.trim();
+                    if (l.isEmpty()) {
+                        continue;
+                    }
+                    // 去掉 wmic /format:list 的 "CommandLine=" 前缀
+                    if (l.regionMatches(true, 0, WMIC_PREFIX, 0, WMIC_PREFIX.length())) {
+                        l = l.substring(WMIC_PREFIX.length()).trim();
+                        if (l.isEmpty()) {
+                            continue;
+                        }
+                    }
+                    if (isZooKeeperCommand(l)) {
+                        hits.add(l);
+                    }
+                }
             }
         } catch (Exception e) {
             logger.error("findZk error", e);
-            return null;
         } finally {
             if (process != null) {
                 process.destroyForcibly();
             }
         }
+        return new ArrayList<>(hits);
+    }
+
+    /** 是否为 ZooKeeper 主进程命令行（MAIN 同时覆盖全限定类名与简写形式） */
+    private static boolean isZooKeeperCommand(String line) {
+        return line.toLowerCase(Locale.ROOT).contains(MAIN_LOWER);
     }
 
     /** Linux 兜底：直接读取 /proc/<pid>/cmdline（参数以 \0 分隔，需替换为空格） */
-    private String findZkFromProc() {
-        File proc = new File("/proc");
-        File[] pidDirs = proc.listFiles(f -> f.isDirectory() && f.getName().matches("\\d+"));
+    private List<String> findZkFromProc() {
+        File[] pidDirs = new File("/proc").listFiles(f -> f.isDirectory() && f.getName().matches("\\d+"));
         if (pidDirs == null) {
-            return null;
+            return Collections.emptyList();
         }
+        List<String> hits = new ArrayList<>();
         for (File pidDir : pidDirs) {
             try {
                 byte[] bytes = Files.readAllBytes(new File(pidDir, "cmdline").toPath());
                 String line = new String(bytes, StandardCharsets.UTF_8).replace('\0', ' ').trim();
-                if (line.toLowerCase().contains(MAIN.toLowerCase())) {
-                    return line;
+                if (!line.isEmpty() && isZooKeeperCommand(line)) {
+                    hits.add(line);
                 }
             } catch (Exception ignored) {
                 // 权限不足或进程已退出，跳过
             }
         }
-        return null;
+        return hits;
     }
 
     @SuppressWarnings("unchecked")
@@ -231,8 +301,10 @@ public class ZookeeperApp implements QingzhouApp {
                     version = zkVersion.contains("-") ? zkVersion.split("-")[0] : zkVersion;
                 }
             } catch (Exception e) {
-                if (logger.isWarnEnabled()) {
-                    logger.warn(environmentUrl, e);
+                if (!(e instanceof ConnectException)) {
+                    if (logger.isWarnEnabled()) {
+                        logger.warn(environmentUrl, e);
+                    }
                 }
             }
         }

@@ -1,6 +1,5 @@
 package qingzhou.ai.memory.impl;
 
-import java.io.File;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +10,7 @@ import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
 import qingzhou.llm.ChatMemory;
+import qingzhou.store.Cache;
 import qingzhou.store.Store;
 import qingzhou.store.StoreFactory;
 
@@ -67,13 +67,13 @@ public class ConversationStoreImplTest {
     public void persistFailure_storeUserMessage_throws() throws Exception {
         StoreFactory failing = new StoreFactory() {
             @Override
-            public Store buildMemoryStore() {
+            public Store getStore(String storeName) {
                 return new FailingStore();
             }
 
             @Override
-            public Store buildFileStore(File baseDir) {
-                return new FailingStore();
+            public Cache getCache(String cacheName) {
+                throw new UnsupportedOperationException("cache is not used by this test");
             }
         };
         ConversationStoreImpl store = MemoryTestSupport.newStore(MemoryTestSupport.config(100), failing);
@@ -114,11 +114,6 @@ public class ConversationStoreImplTest {
 
         @Override
         public void delete(String key) {
-        }
-
-        @Override
-        public boolean contains(String key) {
-            return false;
         }
 
         @Override

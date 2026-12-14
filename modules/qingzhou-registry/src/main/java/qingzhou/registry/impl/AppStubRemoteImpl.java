@@ -1,15 +1,12 @@
 package qingzhou.registry.impl;
 
-import java.io.File;
-import java.io.InputStream;
-import java.io.UnsupportedEncodingException;
+import java.io.*;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
+import java.util.*;
 
+import qingzhou.common.Logs;
 import qingzhou.crypto.EpochKeyRotatingCipher;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
@@ -22,6 +19,7 @@ import qingzhou.registry.Constants;
 
 class AppStubRemoteImpl implements AppStubRemote {
     private static final int UPLOAD_CHUNK_BYTES = 256 * 1024; // 分片过小会让大文件按 8KB 逐片独立加密 POST，请求数激增
+    private static final int PREVIEW_BYTES = 256; // 失败响应只取首段入日志：整段可能很大且多为对端 HTML 错误页
 
     private final RegistryImpl registry;
     private final InstanceInfo instanceInfo;
@@ -132,14 +130,16 @@ class AppStubRemoteImpl implements AppStubRemote {
         long offset = 0;
         byte[] buffer = new byte[UPLOAD_CHUNK_BYTES];
         try (InputStream in = Files.newInputStream(file.toPath())) {
-            int bytesRead = Math.max(in.read(buffer), 0); // 空文件也要发一个分片，用于建立远端临时文件
-            while (true) {
+            int bytesRead = in.read(buffer);
+            if (bytesRead < 0) { // 空文件也要发一个分片，用于建立远端临时文件
+                return sendChunk(key, offset, new byte[0], cipher);
+            }
+            // 只能以 -1 判定文件结尾：短读（非 EOF）时提前 break 会静默截断文件
+            while (bytesRead >= 0) {
                 byte[] chunk = bytesRead == buffer.length ? buffer : Arrays.copyOf(buffer, bytesRead);
                 key = sendChunk(key, offset, chunk, cipher);
                 offset += bytesRead;
-                if (bytesRead < buffer.length) break;
                 bytesRead = in.read(buffer);
-                if (bytesRead < 0) break;
             }
         }
         return key;
@@ -170,7 +170,6 @@ class AppStubRemoteImpl implements AppStubRemote {
 
     // 远端响应体可能很大或含控制字符：截断并清洗后再入日志
     private static String preview(byte[] body) {
-        int len = Math.min(body.length, 256);
-        return new String(body, 0, len, StandardCharsets.UTF_8).replaceAll("\\p{Cntrl}", "?");
+        return Logs.sanitize(new String(body, 0, Math.min(body.length, PREVIEW_BYTES), StandardCharsets.UTF_8));
     }
 }

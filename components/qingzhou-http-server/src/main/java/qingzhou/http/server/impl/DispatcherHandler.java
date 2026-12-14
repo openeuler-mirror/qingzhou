@@ -68,8 +68,28 @@ public class DispatcherHandler implements BiFunction<HttpServerRequest, HttpServ
         RequestGates requestGates = new RequestGates(config, maxBodyBytes, maxStreamBytes, sourceLimiter, authManager, handlerManager, logger, aggregatedBytes, contextPath);
         BodyProcessors bodyProcessors = new BodyProcessors(maxBodyBytes, maxStreamBytes, logger);
 
-        hotConfig = new HotConfig(concurrentSemaphore, streamSemaphore, intakeTimeoutSeconds,
-                responseHeaders, requestGates, bodyProcessors); // 最后一步替换：请求侧要么看到旧配置，要么看到新配置
+        hotConfig = new HotConfig(concurrentSemaphore, maxConcurrentRequests, streamSemaphore, maxStreams,
+                intakeTimeoutSeconds, responseHeaders, requestGates, bodyProcessors); // 最后一步替换：请求侧要么看到旧配置，要么看到新配置
+    }
+
+    // 在途数由「上限 - 可用许可」反算：许可只按取得/归还成对变动，无须另设计数器再承担漂移风险
+    int inFlightRequests() {
+        HotConfig hot = hotConfig;
+        return hot == null ? 0 : hot.maxConcurrentRequests - hot.concurrentSemaphore.availablePermits();
+    }
+
+    int inFlightStreams() {
+        HotConfig hot = hotConfig;
+        return hot == null ? 0 : hot.maxStreams - hot.streamSemaphore.availablePermits();
+    }
+
+    long reservedBytes() {
+        return aggregatedBytes.get();
+    }
+
+    int trackedSources() {
+        HotConfig hot = hotConfig;
+        return hot == null ? 0 : hot.requestGates.trackedSources();
     }
 
     @Override
@@ -77,6 +97,7 @@ public class DispatcherHandler implements BiFunction<HttpServerRequest, HttpServ
         HotConfig hot = hotConfig; // 单次读取快照：许可、安全头、闸门与 body 处理来自同一代配置
         hot.responseHeaders.apply(request, response); // 须在任何 return 之前：400/401/404/413/503 等分支同样需要安全头
         if (!hot.concurrentSemaphore.tryAcquire()) { // 请求体按上限聚合进内存，不限在途请求数则内存仍会耗尽
+            HttpMetrics.reject(HttpMetrics.REASON_CONCURRENT);
             return response.status(HttpResponseStatus.SERVICE_UNAVAILABLE)
                     .header(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE)
                     .send();
@@ -102,16 +123,21 @@ public class DispatcherHandler implements BiFunction<HttpServerRequest, HttpServ
     // 一次性替换的运行时配置：避免热更新期间在途请求混用新旧闸门/处理器
     private static final class HotConfig {
         final Semaphore concurrentSemaphore;
+        final int maxConcurrentRequests;
         final Semaphore streamSemaphore;
+        final int maxStreams;
         final int intakeTimeoutSeconds;
         final ResponseHeaders responseHeaders;
         final RequestGates requestGates;
         final BodyProcessors bodyProcessors;
 
-        HotConfig(Semaphore concurrentSemaphore, Semaphore streamSemaphore, int intakeTimeoutSeconds,
-                  ResponseHeaders responseHeaders, RequestGates requestGates, BodyProcessors bodyProcessors) {
+        HotConfig(Semaphore concurrentSemaphore, int maxConcurrentRequests, Semaphore streamSemaphore, int maxStreams,
+                  int intakeTimeoutSeconds, ResponseHeaders responseHeaders, RequestGates requestGates,
+                  BodyProcessors bodyProcessors) {
             this.concurrentSemaphore = concurrentSemaphore;
+            this.maxConcurrentRequests = maxConcurrentRequests;
             this.streamSemaphore = streamSemaphore;
+            this.maxStreams = maxStreams;
             this.intakeTimeoutSeconds = intakeTimeoutSeconds;
             this.responseHeaders = responseHeaders;
             this.requestGates = requestGates;
@@ -136,6 +162,7 @@ public class DispatcherHandler implements BiFunction<HttpServerRequest, HttpServ
         Channel channel = ((Connection) ctx.request).channel();
         ctx.intakeTimeout = channel.eventLoop().schedule(() -> {
             if (ctx.released.get()) return; // 与 release() 的取消竞态：已结束的请求不再处理
+            HttpMetrics.reject(HttpMetrics.REASON_INTAKE_TIMEOUT);
             logger.warn("request intake exceeded " + timeoutSeconds + "s, closing connection: "
                     + ctx.request.method() + " " + safePath(ctx));
             channel.close();

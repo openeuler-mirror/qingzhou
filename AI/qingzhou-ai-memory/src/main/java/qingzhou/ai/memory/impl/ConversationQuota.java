@@ -36,7 +36,7 @@ final class ConversationQuota {
         // 归档体只剩标题与摘要，价值最低，先出局；活跃体则先归档再考虑删除
         for (CatalogEntry entry : catalog.sortedByAge(null, true)) {
             if (catalog.totalBytes() <= limits.maxBytes) break;
-            if (!repository.tryDelete(entry.id)) break; // 落库失败即退出，避免持锁原地打转
+            if (!delete(entry.id)) break; // 落库失败即退出，避免持锁原地打转
         }
         for (CatalogEntry entry : catalog.sortedByAge(null, false)) {
             if (catalog.totalBytes() <= limits.maxBytes) break;
@@ -44,8 +44,15 @@ final class ConversationQuota {
         }
         for (CatalogEntry entry : catalog.sortedByAge(null, true)) {
             if (catalog.archivedCount() <= limits.maxArchived) break;
-            if (!repository.tryDelete(entry.id)) break;
+            if (!delete(entry.id)) break;
         }
+    }
+
+    // 删除是最后一级降级：次数增长即说明前两级已不足以收敛占用
+    private boolean delete(String conversationId) {
+        boolean deleted = repository.tryDelete(conversationId);
+        if (deleted) MemoryMetrics.deleted();
+        return deleted;
     }
 
     private void enforceUser(String userId) {
@@ -77,7 +84,7 @@ final class ConversationQuota {
         if (record.messages == null || record.messages.isEmpty()) {
             boolean nothingToKeep = (record.summary == null || record.summary.isEmpty())
                     && (record.title == null || record.title.isEmpty());
-            if (nothingToKeep) return repository.tryDelete(entry.id); // 标题与摘要皆空，无内容可留
+            if (nothingToKeep) return delete(entry.id); // 标题与摘要皆空，无内容可留
         }
         if (record.summary == null || record.summary.isEmpty()) {
             record.summary = MemoryTexts.spliceSummary(null, record.messages, limits.summaryMaxChars);
@@ -85,6 +92,8 @@ final class ConversationQuota {
         record.messages = null;
         record.archived = true;
         // 落库失败即视为未处理：调用方的淘汰循环据此退出，避免持锁原地打转
-        return repository.tryPersist(entry.id, record);
+        boolean archived = repository.tryPersist(entry.id, record);
+        if (archived) MemoryMetrics.archived();
+        return archived;
     }
 }

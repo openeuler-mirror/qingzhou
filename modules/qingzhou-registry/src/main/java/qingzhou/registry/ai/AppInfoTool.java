@@ -13,7 +13,7 @@ import qingzhou.registry.web.WebParameters;
         ToolService.TOOL_LABEL + "=" + InvokeActionSkill.TOOL_LABEL,
 
         ToolService.TOOL_NAME + "=AppInfoTool",
-        ToolService.TOOL_DESCRIPTION + "=该接口返回特定应用的详细信息，内容包括：应用的基本信息（代码标识、名称、描述等等）；应用内包含的业务模块列表信息（模块的代码标识、名称、描述、所属功能菜单等）。",
+        ToolService.TOOL_DESCRIPTION + "=该接口返回特定应用的详细信息，内容包括：应用的基本信息（代码标识、名称、描述等等）；应用内包含的业务模型列表信息（模型的代码标识、名称、描述、所属功能菜单等）。",
 
         ToolService.PARAMETER_NAME + ".1=" + WebParameters.INSTANCE_ID,
         ToolService.PARAMETER_DESCRIPTION + ".1=应用所在的轻舟实例的 ID，每个应用都有所属的轻舟实例，只有先确定实例，才能确定应用。",

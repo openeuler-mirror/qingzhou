@@ -21,18 +21,21 @@ abstract class AbstractAgentHandler implements HttpHandler {
         InstanceInfo cachedInstance = agentInstanceManager.getCachedInstance();
         if (cachedInstance == null) {
             logger.error("agent instance info is not initialized");
+            AgentMetrics.envelopeError("not_ready");
             httpResponse.status(503); // 内部环境未准备好，服务器问题：503
             return;
         }
 
         EpochKeyRotatingCipher instanceCipher = agentCipherManager.getInstanceCipher();
         if (instanceCipher == null) {
+            AgentMetrics.envelopeError("not_ready");
             httpResponse.status(503);
             return;
         }
 
         byte[] requestBody = httpRequest.getBody(); // 空报文直接 400：不入解密环节，避免不可信输入刷出的噪声告警
         if (requestBody == null || requestBody.length == 0) {
+            AgentMetrics.envelopeError("empty_body");
             httpResponse.status(400);
             return;
         }
@@ -47,6 +50,7 @@ abstract class AbstractAgentHandler implements HttpHandler {
             logger.warn("agent request decrypt failed: " + e.getMessage());
         }
         if (requestData == null) {
+            AgentMetrics.envelopeError("decrypt");
             httpResponse.status(400);
             return;
         }
@@ -57,10 +61,12 @@ abstract class AbstractAgentHandler implements HttpHandler {
             responseData = doProcess(requestData, httpRequest);
         } catch (IllegalArgumentException e) { // 请求数据非法：属调用方问题，不该按服务端故障报 500
             logger.warn("agent request rejected: " + e.getMessage());
+            AgentMetrics.envelopeError("rejected");
             httpResponse.status(400);
             return;
         } catch (Throwable e) {
             logger.error("agent business processing error", e);
+            AgentMetrics.envelopeError("internal");
             httpResponse.status(500);
             return;
         }
@@ -72,6 +78,7 @@ abstract class AbstractAgentHandler implements HttpHandler {
             httpResponse.send(encrypt);
         } catch (Exception e) {
             logger.error("agent response encryption error", e);
+            AgentMetrics.envelopeError("encrypt");
             httpResponse.status(500);
         }
     }

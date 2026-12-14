@@ -1,32 +1,25 @@
 package qingzhou.app.driver;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.osgi.framework.BundleActivator;
-import org.osgi.framework.BundleContext;
-import org.osgi.framework.Constants;
-import org.osgi.framework.ServiceReference;
+import org.osgi.framework.*;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
-import qingzhou.api.ModelBase;
-import qingzhou.api.QingzhouApp;
-import qingzhou.api.Request;
+import qingzhou.api.*;
 import qingzhou.common.FileUtil;
-import qingzhou.dto.meta.App;
-import qingzhou.dto.meta.AppMeta;
-import qingzhou.dto.meta.Model;
-import qingzhou.dto.meta.ModelAction;
+import qingzhou.crypto.Crypto;
+import qingzhou.dto.meta.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.logger.LoggerProvider;
 
 public class AppDriver implements BundleActivator {
+    // 单应用图标上限取自注册协议常量（qingzhou.registry.Constants.MAX_ICON_BYTES），中心侧按同一值换算校验；
+    // 超限只忽略图标并报错，不阻断应用启动。本类已导入 OSGi 的同名 Constants，故此处用全限定名
     private BundleContext context;
     private AppMeta appMeta;
     private AppContextImpl appContext;
@@ -55,11 +48,25 @@ public class AppDriver implements BundleActivator {
         if (code != null && !code.trim().isEmpty()) appMeta.getApp().code = code.trim();
         if (multiInstance) appMeta.getApp().code += "[" + seq.trim() + "]";
 
-        // 探测结果按符号名+序号分键，避免多 bundle 互相覆盖与清除竞态（见 PathDetectionScheduler）
-        appContext.detectedPath = context.getProperty("Qingzhou-Detected-Path." + instanceName);
+        // 图标内容在此一次性读入元数据，/icon 请求只读取不再落盘
+        appMeta.getApp().iconBase64 = loadIconBase64(appMeta.getApp().icon);
 
-        appContext.qingzhouApp = (QingzhouApp) Class.forName(appMeta.getApp().className).getDeclaredConstructor().newInstance();
-        initAppModels();
+        // 是否启用探测取自应用清单，与引擎决定"走探测流程还是直接启动"用的是同一项（见 QingzhouMain.startBundles）
+        appMeta.getApp().detectionEnabled = isDetectionEnabled(context);
+        // 探测结果按符号名+序号分键，避免多 bundle 互相覆盖与清除竞态（见 InstanceReconciler）
+        appContext.detectedPath = context.getProperty("Qingzhou-Detected-Path." + instanceName);
+        // 随元数据上报，供中心区分同一应用的多实例（探测路径即实例身份）
+        appMeta.getApp().detectedPath = appContext.detectedPath;
+        // 只记键不缓存值：收敛器每拍刷新 PID，应用运行期按次读取才能拿到进程重启后的新值
+        appContext.detectedPidKey = "Qingzhou-Detected-Pid." + instanceName;
+
+        // 占位实例由收敛器在未探测到目标时启动：只注册元数据，不加载应用类、不执行应用与模型生命周期
+        appContext.isPlaceholder = Boolean.parseBoolean(
+                context.getProperty("Qingzhou-Detected-Placeholder." + instanceName));
+        if (!appContext.isPlaceholder) {
+            appContext.qingzhouApp = (QingzhouApp) Class.forName(appMeta.getApp().className).getDeclaredConstructor().newInstance();
+            initAppModels();
+        }
 
         appContext.start();
     }
@@ -67,10 +74,15 @@ public class AppDriver implements BundleActivator {
     @Override
     public void stop(BundleContext context) {
         appContext.stop();
-
         serviceReferences.forEach(context::ungetService);
         serviceReferences.clear();
         serviceObjects.clear(); // 缓存的服务包装实例随 bundle 停止失效，重复 start 须重新获取
+    }
+
+    // 与引擎共用的跨模块契约：清单项的键名与"未声明即未启用"的默认值见 qingzhou.engine.detection.DetectionAttributes
+    private static boolean isDetectionEnabled(BundleContext context) {
+        String value = context.getBundle().getHeaders().get("Qingzhou-Detection-Enabled");
+        return value != null && Boolean.parseBoolean(value.trim());
     }
 
     <T> T getService(Class<T> serviceType, String name) {
@@ -147,6 +159,43 @@ public class AppDriver implements BundleActivator {
         }
     }
 
+    // 返回 null 表示无图标：图标名、路径缺失、资源不存在、读取失败或超出上限。
+    // 须与 App.iconBase64 的默认值一致，改成空串会让无图标的应用也把该字段写进注册报文；
+    // 图标只用于展示，任何失败都只记录并忽略，不阻断应用启动
+    private String loadIconBase64(String icon) {
+        if (icon == null || !icon.startsWith("/")) return null;
+
+        try (InputStream resource = AppDriver.class.getResourceAsStream(icon)) {
+            if (resource == null) return null;
+
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            FileUtil.copyStream(resource, bos);
+            byte[] bytes = bos.toByteArray();
+            if (bytes.length > qingzhou.registry.Constants.MAX_ICON_BYTES) {
+                logIconIssue("app icon ignored, exceeds " + qingzhou.registry.Constants.MAX_ICON_BYTES
+                        + " bytes: app=" + appMeta.getApp().code + ", icon=" + icon + ", bytes=" + bytes.length, null);
+                return null;
+            }
+
+            Crypto crypto = getService(Crypto.class, null);
+            return crypto.getBase64Coder().encode(bytes);
+        } catch (IOException e) {
+            logIconIssue("failed to read app icon: app=" + appMeta.getApp().code + ", icon=" + icon, e);
+            return null;
+        }
+    }
+
+    // 图标只用于展示：日志能力缺失时放弃记录，不得反过来阻断应用启动
+    private void logIconIssue(String message, Throwable error) {
+        try {
+            Logger logger = getService(Logger.class, null);
+            if (error == null) logger.error(message);
+            else logger.error(message, error);
+        } catch (Exception ignored) {
+            // 记录失败不影响主流程
+        }
+    }
+
     private Map<String, String> parseAppConfig() throws IOException {
         Map<String, String> appConfig = new HashMap<>();
         ServiceReference<ConfigurationAdmin> serviceReference = context.getServiceReference(ConfigurationAdmin.class);
@@ -184,11 +233,12 @@ public class AppDriver implements BundleActivator {
 
                 model.fields.forEach(modelField -> {
                     try {
-                        Object val = modelBase.getClass().getField(modelField.code).get(modelBase);
+                        // code 是请求参数与返回 Map 的键，可与 Java 字段名不同，取值只能按字段名反射
+                        Object val = modelBase.getClass().getField(modelField.fieldName).get(modelBase);
                         if (val != null) modelField.default_value = val.toString();
                     } catch (Throwable e) {
                         String msg = "failed to parse default value, model: " + model.code
-                                + ", field: " + modelField.code + ", cause: " + e;
+                                + ", field: " + modelField.fieldName + ", cause: " + e;
                         Logger logger = getService(Logger.class, null);
                         // Logger 服务未注册时降级 stderr，不掩盖原始解析异常
                         if (logger != null) logger.warn(msg);

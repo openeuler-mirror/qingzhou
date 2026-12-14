@@ -132,6 +132,16 @@ public class Base32CoderImplTest {
     }
 
     @Test
+    public void lowercaseAsciiI_decode_restoresByte() {
+        Assert.assertEquals(getBase32Coder().decode("ie======"), new byte[]{0x41});
+    }
+
+    @Test(expectedExceptions = IllegalArgumentException.class)
+    public void nonAsciiLetter_decode_rejectsInput() {
+        getBase32Coder().decode("ıe======");
+    }
+
+    @Test
     public void dataMixedIllegalCharStr_decode_throwIllegalArgument() {
         Base32Coder coder = getBase32Coder();
         try {

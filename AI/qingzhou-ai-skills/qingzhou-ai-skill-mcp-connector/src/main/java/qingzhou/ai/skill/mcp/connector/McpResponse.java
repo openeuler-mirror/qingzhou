@@ -14,21 +14,22 @@ import qingzhou.json.Json;
  */
 public class McpResponse implements HttpListener {
     private static final String SSE_DATA = "data:";
-    private static final int AWAIT_TIMEOUT = McpClient.READ_TIMEOUT + 5_000;
 
     private final Json json;
     private final McpConfig config;
     private final long expectedId;
+    private final long awaitTimeoutMs;
 
     private final CountDownLatch latch = new CountDownLatch(1);
     private final StringBuilder pending = new StringBuilder();
     private Map<String, Object> message;
     private Throwable failure;
 
-    McpResponse(Json json, McpConfig config, long expectedId) {
+    McpResponse(Json json, McpConfig config, long expectedId, long awaitTimeoutMs) {
         this.json = json;
         this.config = config;
         this.expectedId = expectedId;
+        this.awaitTimeoutMs = awaitTimeoutMs;
     }
 
     @Override
@@ -79,7 +80,7 @@ public class McpResponse implements HttpListener {
     }
 
     Map<String, Object> await() throws Exception {
-        if (!latch.await(AWAIT_TIMEOUT, TimeUnit.MILLISECONDS)) {
+        if (!latch.await(awaitTimeoutMs, TimeUnit.MILLISECONDS)) {
             throw new IOException("timeout waiting for response of [" + config.id + "]");
         }
         if (failure != null) {

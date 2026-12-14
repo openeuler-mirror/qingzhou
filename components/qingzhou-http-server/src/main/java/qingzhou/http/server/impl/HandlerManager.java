@@ -21,6 +21,11 @@ public class HandlerManager {
     private final PendingLogs pendingLogs = new PendingLogs();
     private final Map<String, HandlerEntry> handlerMap = new ConcurrentHashMap<>();
 
+    // 路由条目须随服务解绑移除：只增不减说明 unbind 未被回调，属内存泄漏
+    int routeCount() {
+        return handlerMap.size();
+    }
+
     /**
      * 注册路径对应的 handler、免认证标记与允许的方法。
      * 标记随路径存储而非随 handler 实例：同一实例注册到多条路径时，各自的认证要求互不干扰。
@@ -71,8 +76,9 @@ public class HandlerManager {
                 throw new IllegalArgumentException(HttpHandler.HANDLE_PATH + " of [" + component
                         + "] is relative but the source bundle is unknown; declare it absolute or fix the registration");
             }
-            String prefix = reference.getBundle().getSymbolicName();
-            prefix = prefix.replace("qingzhou-", "");
+            String bundleName = reference.getBundle().getSymbolicName();
+            // 仅剥首个前缀：replace 会剥离名字中所有出现处，导致前缀推导与预期不符
+            String prefix = bundleName.startsWith("qingzhou-") ? bundleName.substring("qingzhou-".length()) : bundleName;
             path = "/" + prefix + path;
         }
         if (path.equals("/")) {
@@ -92,7 +98,7 @@ public class HandlerManager {
 
         // 免认证路径对外可直接访问，来源 bundle 须留痕以便审计
         String source = reference != null ? reference.getBundle().getSymbolicName() : component;
-        pendingLogs.info(logger, "registered: [" + path + "] by [" + source + "]"
+        pendingLogs.debug(logger, "registered: [" + path + "] by [" + source + "]"
                 + (methods.isEmpty() ? "" : " methods=" + methods) + (isNoAuth ? " (no auth)" : "")
                 + (allowOpaqueOrigin ? " (opaque-origin allowed)" : ""));
     }
@@ -142,7 +148,7 @@ public class HandlerManager {
         if (removedPaths.isEmpty()) return;
 
         // OSGi 契约适配：unbind 在组件停用期同样触发，此时字段注入的 logger 可能已被置空
-        if (logger != null) logger.info("unregistered: " + removedPaths);
+        pendingLogs.debug(logger, "unregistered: " + removedPaths);
     }
 
     /**

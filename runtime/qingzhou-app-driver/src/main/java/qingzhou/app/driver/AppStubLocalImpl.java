@@ -2,22 +2,14 @@ package qingzhou.app.driver;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 import qingzhou.api.*;
-import qingzhou.app.driver.helperaction.Icon;
-import qingzhou.crypto.Crypto;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
-import qingzhou.dto.meta.AppMeta;
-import qingzhou.dto.meta.Model;
-import qingzhou.dto.meta.ModelAction;
+import qingzhou.dto.meta.*;
 import qingzhou.registry.AppStubLocal;
-import qingzhou.registry.Constants;
 import qingzhou.registry.I18nService;
 
 class AppStubLocalImpl implements AppStubLocal {
@@ -25,8 +17,6 @@ class AppStubLocalImpl implements AppStubLocal {
     private final List<ActionFilter> systemFilters;
     // 持有实时列表而非构造期快照：应用在启动之后新增的拦截器不应静默失效
     private final List<ActionFilter> appFilters;
-
-    private final Map<String, HelperAction> helperActionMap;
 
     // 默认 action 由转换器按 DefaultAction 方法名生成，按名索引一次即可
     private static final Map<String, Method> DEFAULT_ACTION_METHODS = Arrays.stream(DefaultAction.class.getMethods())
@@ -39,8 +29,6 @@ class AppStubLocalImpl implements AppStubLocal {
         I18nService i18nService = appContext.getService(I18nService.class);
         systemFilters = Collections.singletonList(new Validation(i18nService));
         appFilters = appContext.actionFilters; // 应用拦截器：排在系统拦截器之后、最终 action 之前
-
-        helperActionMap = Collections.singletonMap("icon", new Icon(appContext.getService(Crypto.class), appContext.appMeta.getApp().icon));
     }
 
     @Override
@@ -55,11 +43,6 @@ class AppStubLocalImpl implements AppStubLocal {
 
     @Override
     public void invokeApp(RequestImpl request) throws Throwable {
-        if (Constants.HELPER_ACTION_MODEL_CODE.equals(request.getModel())) {
-            invokeHelperAction(request);
-            return;
-        }
-
         for (Model m : appContext.appMeta.getApp().models) {
             if (m.code.equals(request.getModel())) {
                 for (ModelAction a : m.actions) {
@@ -83,12 +66,16 @@ class AppStubLocalImpl implements AppStubLocal {
                             }
                         };
                         chain.doFilter();
-                        break;
+                        return;
                     }
                 }
-                break;
+                // model 命中但 action 未声明：明确报错，与「无权限」(403) 区分，避免静默 404 且日志无痕迹
+                request.getResponse().error("Action not found: " + request.getAction());
+                return;
             }
         }
+        // model 未声明：正常已被中心权限闸门 403 拦截，此处兜底覆盖 agent 侧直连等未经闸门的入口
+        request.getResponse().error("Model not found: " + request.getModel());
     }
 
     private void invokeAction(RequestImpl request) throws Throwable {
@@ -120,14 +107,5 @@ class AppStubLocalImpl implements AppStubLocal {
         } catch (InvocationTargetException e) {
             throw e.getCause();
         }
-    }
-
-    // 轻舟系统内部通信，不进入 模块
-    private void invokeHelperAction(RequestImpl request) throws Exception {
-        HelperAction helper = helperActionMap.get(request.getAction());
-        if (helper == null) return;
-
-        request.getResponse().setActionInvoked(true);
-        helper.execute(request);
     }
 }
