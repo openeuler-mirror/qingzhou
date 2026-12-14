@@ -81,6 +81,21 @@ public class HistorySeriesStoreTest {
         Assert.assertEquals(((long[]) onlySeries(store, BASE, Long.MAX_VALUE).get("times")).length, 5);
     }
 
+    @Test
+    public void append_timeRegressed_keepsPointsInOrder() {
+        HistorySeriesStore store = newStore();
+        appendSeries(store, 3);
+        // 时钟回拨：新点的时间戳早于已有点，留存层须钳到上一轮的时间点，不能写乱逻辑顺序
+        store.append(BASE + INTERVAL * 3 / 2, Collections.singletonMap(PROVIDER,
+                Collections.singleton(Metric.of(METRIC, 99, Metric.Type.GAUGE))));
+        long[] times = (long[]) onlySeries(store, BASE, BASE + 10 * INTERVAL).get("times");
+        Assert.assertEquals(times.length, 4);
+        Assert.assertEquals(Long.valueOf(times[3]), Long.valueOf(BASE + 2 * INTERVAL));
+        for (int i = 1; i < times.length; i++) {
+            Assert.assertTrue(times[i] >= times[i - 1], "times 必须非递减，下标 " + i);
+        }
+    }
+
     @Test(expectedExceptions = IllegalStateException.class)
     public void append_duplicateSeriesInOneRound_fails() {
         HistorySeriesStore store = newStore();

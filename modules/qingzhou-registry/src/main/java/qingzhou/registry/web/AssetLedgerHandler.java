@@ -5,17 +5,10 @@ import java.util.function.Function;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
-import qingzhou.dto.meta.App;
-import qingzhou.dto.meta.AppMeta;
-import qingzhou.dto.meta.InstanceInfo;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.dto.meta.*;
+import qingzhou.http.server.*;
 import qingzhou.json.Json;
-import qingzhou.registry.AppStubLocal;
-import qingzhou.registry.Constants;
-import qingzhou.registry.I18nService;
-import qingzhou.registry.Registry;
+import qingzhou.registry.*;
 
 /**
  * 资产台账：把实例和应用整理成一份台账，供控制台「资产台账」页展示。
@@ -23,8 +16,8 @@ import qingzhou.registry.Registry;
  * 在线状态和心跳时间实时变化，所以不走 cache_key 缓存，每次都返回完整数据。
  */
 @Component(property = HttpHandler.HANDLE_PATH + "=/ledger",
-        service = {LedgerHandler.class, HttpHandler.class})
-public class LedgerHandler implements HttpHandler {
+        service = {AssetLedgerHandler.class, HttpHandler.class})
+public class AssetLedgerHandler implements HttpHandler {
     @Reference
     private Registry registry;
     @Reference
@@ -47,7 +40,7 @@ public class LedgerHandler implements HttpHandler {
         return context -> build(context.getParameter("lang"));
     }
 
-    Map<String, Object> build(String lang) {
+    private Map<String, Object> build(String lang) {
         List<Map<String, Object>> instances = new ArrayList<>();
         List<Map<String, Object>> apps = new ArrayList<>();
 
@@ -59,7 +52,7 @@ public class LedgerHandler implements HttpHandler {
             if (stub == null || stub.getAppMeta() == null) continue;
             App app = stub.getAppMeta().getApp();
             if (app != null) {
-                apps.add(app(local, app, stub.getAppContext() == null ? null : stub.getAppContext().getDetectedPid(), true, lang));
+                apps.add(app(local, app, stub, true, lang));
             }
         }
         localItem.put("appCount", apps.size());
@@ -89,7 +82,7 @@ public class LedgerHandler implements HttpHandler {
         int before = apps.size();
         for (AppMeta appMeta : info.getAppMetas()) {
             if (appMeta != null && appMeta.getApp() != null) {
-                apps.add(app(info, appMeta.getApp(), appMeta.getApp().detectedPid, online, lang));
+                apps.add(app(info, appMeta.getApp(), null, online, lang));
             }
         }
         item.put("appCount", apps.size() - before);
@@ -110,7 +103,8 @@ public class LedgerHandler implements HttpHandler {
         return item;
     }
 
-    private Map<String, Object> app(InstanceInfo instance, App app, Long detectedPid, boolean online, String lang) {
+    // 本地应用传 stub 以便读取运行时进程号；远端应用没有本地 stub，进程号由实例随注册报文上报
+    private Map<String, Object> app(InstanceInfo instance, App app, AppStubLocal appStubLocal, boolean online, String lang) {
         Map<String, Object> item = new HashMap<>();
         item.put("instanceId", instance.getId());
         item.put("appCode", app.code);
@@ -118,7 +112,7 @@ public class LedgerHandler implements HttpHandler {
         item.put("labels", AppList.splitLabels(app.labels));
         item.put("type", app.detectionEnabled ? "detected" : "builtin");
         // 实例离线时应用一定没有在运行，不再按进程号判定
-        item.put("state", online ? AppList.getState(app, detectedPid) : "notRunning");
+        item.put("state", online ? AppList.getState(app, appStubLocal) : "notRunning");
         item.put("detectedPath", app.detectedPath == null ? "" : app.detectedPath);
         return item;
     }

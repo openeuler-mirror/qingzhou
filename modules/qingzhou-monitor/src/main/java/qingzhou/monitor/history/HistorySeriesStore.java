@@ -36,11 +36,12 @@ final class HistorySeriesStore {
      * 按采集间隔与保留时长重置缓冲；序列在首次出现时按此容量分配。
      */
     synchronized void reset(long retentionMillis, long intervalMillis) {
-        // 容量由保留时长与采集间隔推出，单个配置项各自有界、组合起来没有，超出总点数预算时直接失败（激活即报错）
-        int capacity = (int) (retentionMillis / intervalMillis) + EXTRA_CAPACITY;
-        long totalPoints = (long) capacity * MAX_SERIES;
+        // 容量由保留时长与采集间隔推出，单个配置项各自有界、组合起来没有，超出总点数预算时直接失败（激活即报错）。
+        // 全程用 long 算：先截断成 int 再判断，超限值会溢出成小正数（或 0）绕过检查
+        long pointsPerSeries = retentionMillis / intervalMillis + EXTRA_CAPACITY;
+        long totalPoints = pointsPerSeries * MAX_SERIES;
         if (totalPoints > MAX_TOTAL_POINTS) {
-            throw new IllegalArgumentException("history retention too large: " + capacity + " points/series x "
+            throw new IllegalArgumentException("history retention too large: " + pointsPerSeries + " points/series x "
                     + MAX_SERIES + " series = " + totalPoints + " points ("
                     + totalPoints * (Long.BYTES + Double.BYTES) / (1024 * 1024) + " MB), limit "
                     + MAX_TOTAL_POINTS + " points");
@@ -50,7 +51,7 @@ final class HistorySeriesStore {
         lastAppendAt = 0;
 
         this.retentionMillis = retentionMillis;
-        this.capacity = capacity;
+        this.capacity = (int) pointsPerSeries;
     }
 
     synchronized void clear() {
@@ -59,6 +60,9 @@ final class HistorySeriesStore {
     }
 
     synchronized void append(long at, Map<String, Set<Metric>> byProvider) {
+        // 时间戳取自系统时钟，回拨时它会倒退，破坏 Series 二分依赖的单调前提。
+        // 钳到上一轮的时间点：采集与留存都不中断，代价是回拨期间出现相同时间戳的点（非递减仍成立）
+        at = Math.max(at, lastAppendAt);
         lastAppendAt = at;
         Set<String> seenKeys = new HashSet<>();
         for (Map.Entry<String, Set<Metric>> entry : byProvider.entrySet()) {
@@ -228,7 +232,8 @@ final class HistorySeriesStore {
 
         /**
          * 窗口起点的二分：返回第一个时间戳不小于 time 的逻辑下标，即下界（lower bound）。
-         * 前提：逻辑下标递增对应时间戳单调不减——add 只写比已有点更新的时间，同一时间点不会写入两个点。
+         * 前提：逻辑下标递增对应时间戳单调不减——append 把时间戳钳到上一轮之后才写入，
+         * 时钟回拨时可能出现相同时间戳的点，非递减即可，不需要严格递增。
          * 全部点都早于 time 时返回 size，此时调用方拿到的窗口为空，无需另外的空判分支。
          * 返回 size 而非 size - 1 也是为了让 lastIndexAtOrBefore 的哨兵 -1 与之配对：first > last 即窗口内无点。
          */
