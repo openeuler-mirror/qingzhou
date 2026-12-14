@@ -14,7 +14,7 @@ import qingzhou.logger.Logger;
 
 /**
  * AI 分析摘要：页面把已经统计好的数据交过来，由模型写一段简短的结论和建议，流式返回。
- * AI台账、AI巡检、AI扫漏、AI调优共用这一个接口，按场景区分写法（见 {@link AnalysisScenes}）。
+ * AI巡检、AI扫漏、AI调优共用这一个接口，按场景区分写法（见 {@link AnalysisScenes}）。
  * 不使用技能、工具和会话记忆，结果不保存。
  */
 @Component(configurationPid = "qingzhou-ai-chat", configurationPolicy = ConfigurationPolicy.REQUIRE,

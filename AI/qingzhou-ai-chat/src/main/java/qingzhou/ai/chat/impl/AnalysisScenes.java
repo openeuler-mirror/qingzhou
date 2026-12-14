@@ -30,14 +30,6 @@ final class AnalysisScenes {
 
     static {
         Map<String, AnalysisScenes> scenes = new LinkedHashMap<>();
-        scenes.put("ledger", new AnalysisScenes("AI台账",
-                "数据是 JSON：instanceTotal 是实例总数，onlineCount 是在线实例数，offlineCount 是离线实例数，appTotal 是应用种数。\n" +
-                "stateCounts 是各种状态的应用记录数：running 运行中，notRunning 已探测到程序但没有运行，notFound 已登记但没有探测到程序。\n" +
-                "inconsistent 是已部署但没有在所有实例上运行的应用，inconsistentTotal 是这类应用的总数；每一项的 name 是应用名称；running、notRunning、notDetected、notDeployed 是处于各种情况的实例地址，依次表示运行中、没有运行、没有探测到程序、这台实例上没有登记这种应用。\n" +
-                "noneDetected 是在所有实例上都没有探测到程序的应用名称，noneDetectedTotal 是这类应用的总数；allRunningCount 是在所有实例上都运行的应用种数。\n" +
-                "应用和实例地址可能只列出一部分，提到数量时以给出的总数为准。\n" +
-                "写摘要时，需要关注的问题按严重程度排序，写明应用的名称和涉及的实例地址。" +
-                "没有在所有实例上运行和没有探测到程序是两种不同的问题，要分开说明，不要把它们混在一起。"));
         scenes.put("inspection", new AnalysisScenes("AI巡检",
                 "数据是 JSON 格式的巡检结果。写摘要时，先写未通过的巡检项及其影响，再写建议处理的事项。"));
         scenes.put("vulnerability", new AnalysisScenes("AI扫漏",
