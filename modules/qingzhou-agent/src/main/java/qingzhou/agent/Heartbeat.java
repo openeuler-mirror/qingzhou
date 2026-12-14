@@ -39,7 +39,7 @@ public class Heartbeat implements MetricProvider {
     private AgentDomainService agentDomainService;
 
     // 配置顺序即发送顺序；每轮心跳向全部中心发送，任一中心失败不影响其余中心
-    private List<String> registerUrls;
+    private List<String> registerUrls; // 保留配置原值，用于日志呈现用户实际填写的地址
 
     private Timer timer;
     // 是否至少一个中心已登记（该中心返回过 200/304）；由监控抓取线程读取，须 volatile
@@ -59,14 +59,7 @@ public class Heartbeat implements MetricProvider {
         if (urls.isEmpty()) { // 配置是外部输入边界：至少一个中心，缺少即激活失败
             throw new IllegalArgumentException("url must be configured");
         }
-        registerUrls = new ArrayList<>(urls.size());
-        for (String url : urls) {
-            String baseUrl = url;
-            while (baseUrl.endsWith("/")) {
-                baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
-            }
-            registerUrls.add(baseUrl + "/registry" + Constants.REMOTE_REGISTER_URI);
-        }
+        registerUrls = urls;
 
         // 固定速率：单轮内多个中心依次超时也不得推迟下一周期，否则中心侧健康检查会因心跳漂移误判失联
         timer = new Timer("agent-heartbeat");
@@ -142,10 +135,10 @@ public class Heartbeat implements MetricProvider {
         }
     }
 
-    private SendResult sendTo(String url, boolean canRenew) {
+    private SendResult sendTo(String configuredUrl, boolean canRenew) {
         try {
             Payload payload = getPayload(canRenew);
-            String requestUrl = url + "?"
+            String requestUrl = registryUrl(configuredUrl) + "?"
                     + Constants.REMOTE_PARAMETER_DOMAIN_ID + "=" + encode(agentCipherManager.getAgentDomain())
                     + (payload.parameter.isEmpty() ? "" : "&" + payload.parameter);
             byte[] encrypted = payload.cipher.encrypt(payload.data.getBytes(StandardCharsets.UTF_8), payload.aad);
@@ -165,16 +158,16 @@ public class Heartbeat implements MetricProvider {
             // 200 只对应完整注册（续期成功恒为 304）；实例 id 由本端生成，无需从响应解析
             if (response.getStatus() != 200) {
                 errorResponses.incrementAndGet();
-                logger.warn("response code error [ " + response.getStatus() + " ] : " + url);
+                logger.warn("response code error [ " + response.getStatus() + " ] : " + configuredUrl);
                 return SendResult.REJECTED;
             }
 
             registeredCount.incrementAndGet();
-            logger.info(agentInstanceManager.getCachedInstance().getAppMetas().size() + " apps registered, server: " + url);
+            logger.info(agentInstanceManager.getCachedInstance().getAppMetas().size() + " apps registered, server: " + configuredUrl);
             return SendResult.REGISTERED;
         } catch (ConnectException e) {
             connectFailures.incrementAndGet();
-            logger.warn("failed to connect to the URL: " + url + ", msg: " + e.getMessage());
+            logger.warn("failed to connect to the URL: " + configuredUrl + ", msg: " + e.getMessage());
             return SendResult.UNREACHABLE;
         } catch (Exception e) {
             networkFailures.incrementAndGet();
@@ -192,6 +185,15 @@ public class Heartbeat implements MetricProvider {
 
     private String encode(String value) throws UnsupportedEncodingException {
         return URLEncoder.encode(value, "UTF-8"); // Java 8 无 Charset 重载
+    }
+
+    // 注册接口由配置的中心地址拼接而来：拼接只在此处发生，日志与告警一律呈现配置原值
+    private String registryUrl(String configuredUrl) {
+        String baseUrl = configuredUrl;
+        while (baseUrl.endsWith("/")) {
+            baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
+        }
+        return baseUrl + "/registry" + Constants.REMOTE_REGISTER_URI;
     }
 
     // canRenew 为 true 时续期：报文只带实例 id，用每实例密钥加密（缩小 instanceSecret 暴露窗口并防冒名续期）；

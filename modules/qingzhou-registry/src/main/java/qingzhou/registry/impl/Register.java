@@ -5,9 +5,7 @@ import java.util.Base64;
 import java.util.Map;
 
 import org.osgi.service.component.annotations.*;
-import qingzhou.common.Configs;
-import qingzhou.common.ContextPath;
-import qingzhou.common.Logs;
+import qingzhou.common.*;
 import qingzhou.crypto.EpochKeyRotatingCipher;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
@@ -78,6 +76,12 @@ public class Register implements HttpHandler {
             throw new RegistrationException(400, "illegal_instance_id",
                     "illegal instance id: " + Logs.sanitize(renewInstanceId, MAX_LOGGED_FIELD_CHARS));
         }
+        // 本机实例自身的续期：它不在远程表里，直接按续期成功应答；否则会落到域密钥解密续期报文而必然失败，
+        // 让 agent 每轮补发完整注册
+        if (SelfInstanceId.matches(renewInstanceId)) {
+            httpResponse.status(304);
+            return;
+        }
         InstanceInfo exists = renewInstanceId == null ? null : registry.getRemoteInstance(renewInstanceId);
 
         // 已注册实例的续期用每实例密钥解密：仅真实实例可刷新自身，同域其他 agent 无法冒名续期；
@@ -102,8 +106,13 @@ public class Register implements HttpHandler {
         }
 
         InstanceInfo instanceInfo = parseInstance(requestData);
-        validateInstance(instanceInfo);
-        register(instanceInfo, domainId, httpRequest, cipher, aad, httpResponse);
+        String instanceId = instanceInfo.getId();
+        if (!SelfInstanceId.matches(instanceId)) { // 本机实例自身：中心侧以本地实例视图对外，不落远程表，否则同一实例与其应用都会重复出现
+            validateInstance(instanceInfo);
+            register(instanceInfo, domainId, httpRequest);
+        }
+        byte[] responseAad = agentDomainService.responseAad(aad);
+        httpResponse.send(cipher.encrypt(instanceId.getBytes(StandardCharsets.UTF_8), responseAad));
     }
 
     private byte[] requireBody(HttpRequest httpRequest) {
@@ -175,8 +184,7 @@ public class Register implements HttpHandler {
     }
 
     // 落表键即自报 id：先判冲突再落表，防止域内成员抢占他人 id；同一实例重注册按同 id 同 host:port 放行
-    private void register(InstanceInfo instanceInfo, String domainId, HttpRequest httpRequest,
-                          EpochKeyRotatingCipher cipher, byte[] aad, HttpResponse httpResponse) throws Exception {
+    private void register(InstanceInfo instanceInfo, String domainId, HttpRequest httpRequest) throws Exception {
         String instanceId = instanceInfo.getId();
         String host = resolveHost(httpRequest.getRemoteHost(), instanceInfo.getHost());
         InstanceInfo existingById = registry.getRemoteInstance(instanceId);
@@ -196,8 +204,6 @@ public class Register implements HttpHandler {
         // 反之若先响应，落表失败会让 agent 在下一周期内处于"自认为已注册"的错误状态
         addRemoteInstance(instanceInfo, domainId, instanceId, host);
         monitor.recordNew();
-        byte[] responseAad = agentDomainService.responseAad(aad);
-        httpResponse.send(cipher.encrypt(instanceId.getBytes(StandardCharsets.UTF_8), responseAad));
     }
 
     private void addRemoteInstance(InstanceInfo instanceInfo, String domainId, String instanceId, String host) {
