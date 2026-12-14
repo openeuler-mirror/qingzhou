@@ -2,6 +2,7 @@ package qingzhou.http.client.impl;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -17,6 +18,8 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.net.ssl.KeyManager;
+import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLSocketFactory;
@@ -46,11 +49,44 @@ final class CertificateTrust {
             X509ExtendedTrustManager combined = defaults.getAcceptedIssuers().length == 0
                     ? additional : new CombinedTrustManager(defaults, additional);
             SSLContext context = SSLContext.getInstance("TLS");
-            context.init(null, new TrustManager[]{combined}, null);
+            context.init(clientKeyManagers(), new TrustManager[]{combined}, null);
             return context.getSocketFactory();
         } catch (IOException | GeneralSecurityException | InvalidPathException e) {
             throw new IllegalArgumentException("Cannot load qingzhou-http-client.ssl_trusted_certificates_path '"
                     + configuredPath + "': " + e.getMessage(), e);
+        }
+    }
+
+    // 独立的 SSLContext 不会自动加载 JVM 为双向 TLS 配置的客户端身份。
+    private static KeyManager[] clientKeyManagers() {
+        String path = System.getProperty("javax.net.ssl.keyStore", "");
+        String type = System.getProperty("javax.net.ssl.keyStoreType");
+        if (path.isEmpty() && type == null) return null;
+        if (type == null) type = KeyStore.getDefaultType();
+        String provider = System.getProperty("javax.net.ssl.keyStoreProvider", "");
+        boolean isPkcs11 = "PKCS11".equalsIgnoreCase(type);
+        if (isPkcs11 && !"NONE".equals(path)) {
+            throw new IllegalArgumentException("javax.net.ssl.keyStore must be NONE for PKCS11");
+        }
+        String value = System.getProperty("javax.net.ssl.keyStorePassword", "");
+        char[] password = value.isEmpty() ? null : value.toCharArray();
+        try {
+            KeyStore store = null;
+            if (!type.isEmpty()) {
+                store = provider.isEmpty() ? KeyStore.getInstance(type) : KeyStore.getInstance(type, provider);
+                // Windows-MY 等系统密钥库不从文件加载。
+                boolean hasFile = !path.isEmpty() && !"NONE".equals(path);
+                try (InputStream input = hasFile ? Files.newInputStream(Paths.get(path)) : null) {
+                    store.load(input, password);
+                }
+            }
+            KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            factory.init(store, isPkcs11 ? null : password);
+            return factory.getKeyManagers();
+        } catch (IOException | GeneralSecurityException | InvalidPathException e) {
+            throw new IllegalArgumentException("Cannot load TLS client identity from javax.net.ssl.keyStore", e);
+        } finally {
+            if (password != null) Arrays.fill(password, '\0');
         }
     }
 
