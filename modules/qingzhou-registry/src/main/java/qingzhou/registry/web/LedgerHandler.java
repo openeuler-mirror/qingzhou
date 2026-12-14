@@ -1,6 +1,7 @@
 package qingzhou.registry.web;
 
 import java.util.*;
+import java.util.function.Function;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -17,11 +18,12 @@ import qingzhou.registry.I18nService;
 import qingzhou.registry.Registry;
 
 /**
- * AI台账：把实例和应用整理成一份台账，供 AI 工作台「AI台账」页展示。
+ * 资产台账：把实例和应用整理成一份台账，供控制台「资产台账」页展示。
  * 数据全部来自注册中心内存，不对实例发起调用，所以离线实例及其上的应用也能列出。
  * 在线状态和心跳时间实时变化，所以不走 cache_key 缓存，每次都返回完整数据。
  */
-@Component(property = HttpHandler.HANDLE_PATH + "=/ledger")
+@Component(property = HttpHandler.HANDLE_PATH + "=/ledger",
+        service = {LedgerHandler.class, HttpHandler.class})
 public class LedgerHandler implements HttpHandler {
     @Reference
     private Registry registry;
@@ -33,8 +35,16 @@ public class LedgerHandler implements HttpHandler {
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
         Map<String, Object> responseBody = new HashMap<>();
-        responseBody.put("data", build(httpRequest.getParameter("lang")));
+        responseBody.put("data", getFunction().apply(httpRequest::getParameter));
         httpResponse.contentTypeJsonUtf8().send(json.toJson(responseBody));
+    }
+
+    /**
+     * 台账数据：页面接口与「资产台账」技能的工具共用同一份，保证 AI 看到的和页面一致。
+     * 不继承 AbstractMetaHandler：在线状态和心跳时间每次都在变，调用方不要传 cache_key
+     */
+    public Function<WebParameters, Object> getFunction() {
+        return context -> build(context.getParameter("lang"));
     }
 
     Map<String, Object> build(String lang) {
