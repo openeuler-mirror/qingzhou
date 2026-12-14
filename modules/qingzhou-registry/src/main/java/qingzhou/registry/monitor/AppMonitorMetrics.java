@@ -4,7 +4,9 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.api.FieldType;
 import qingzhou.dto.RequestImpl;
@@ -14,14 +16,22 @@ import qingzhou.dto.meta.ModelField;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
-import qingzhou.registry.*;
+import qingzhou.registry.AppStub;
+import qingzhou.registry.Constants;
+import qingzhou.registry.I18nService;
+import qingzhou.registry.Registry;
 
 /**
- * 本地应用监视数据（Monitor SPI）的指标出口：随 /metrics 抓取同步拉取，不维护后台轮询。
- * 仅数值型监视项出 monitor_value 样本，字段的显示名与说明随样本以 label 带出。
+ * 本地应用监视数据（Monitor SPI）的指标出口：后台按轮调用各应用 monitor 动作，出口只读快照，
+ * 采集时延不进入抓取端。仅数值型监视项出 monitor_value 样本，字段的显示名与说明随样本以 label 带出。
  */
 @Component(property = MetricProvider.PROVIDER_ID + "=app")
-public class AppMonitorMetrics implements MetricProvider {
+public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> implements MetricProvider {
+    // 可监视目标约 27 个（10 个应用的 Monitor 实现，扣除分页型）。本地调用无超时兜底，
+    // 无响应的动作会把线程占到它自己的 socket 超时为止（应用侧 HTTP 默认读超时 10 分钟），
+    // 且 cancel 打不断阻塞读；单个应用的全部模型可能同时卡死（如 zookeeper 4 个模型共用 admin server）。
+    // 故此处留出冗余：一个应用整体卡死最多占用 4 条，其余目标仍有线程可用。
+    private static final int COLLECT_THREADS = 8;
 
     @Reference
     private Registry registry;
@@ -35,22 +45,23 @@ public class AppMonitorMetrics implements MetricProvider {
     // 单目标连续失败次数：总失败数看不出「某个应用已长期采不到」，恢复即清零
     private final Map<String, AtomicLong> targetFailures = new ConcurrentHashMap<>();
 
-    @Override
-    public Set<Metric> collectMetrics() {
-        List<Target> targets = targets();
-        Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("monitor_targets", targets.size(), Metric.Type.GAUGE));
-        for (Target target : targets) {
-            metrics.addAll(collect(target));
-        }
-        errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
-                Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
-        targetFailures.forEach((target, count) -> metrics.add(Metric.of("monitor_target_failures", count.get(),
-                Metric.Type.GAUGE, Collections.singletonMap("target", target))));
-        return metrics;
+    @Activate
+    public void activate() {
+        start(COLLECT_THREADS, "qz-app-metrics", logger);
     }
 
-    private List<Target> targets() {
+    @Deactivate
+    public void deactivate() {
+        stop();
+    }
+
+    @Override
+    public Set<Metric> collectMetrics() {
+        return snapshotMetrics();
+    }
+
+    @Override
+    protected List<Target> targets() {
         List<Target> targets = new ArrayList<>();
         for (String app : registry.getAllLocalApps()) {
             AppStub stub = registry.getLocalApp(app);
@@ -69,7 +80,8 @@ public class AppMonitorMetrics implements MetricProvider {
         return targets;
     }
 
-    private Set<Metric> collect(Target target) {
+    @Override
+    protected Set<Metric> collect(Target target) {
         // 后台定时任务调用，此处无法获取登录身份信息
         RequestImpl request = new RequestImpl();
         request.setApp(target.app);
@@ -106,6 +118,27 @@ public class AppMonitorMetrics implements MetricProvider {
         return metrics;
     }
 
+    @Override
+    protected Set<Metric> additionalMetrics(int targetCount) {
+        Set<Metric> metrics = new HashSet<>();
+        metrics.add(Metric.of("monitor_targets", targetCount, Metric.Type.GAUGE));
+        errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
+                Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
+        targetFailures.forEach((target, count) -> metrics.add(Metric.of("monitor_target_failures", count.get(),
+                Metric.Type.GAUGE, Collections.singletonMap("target", target))));
+        return metrics;
+    }
+
+    @Override
+    protected String ageMetricName() {
+        return "monitor_age_seconds";
+    }
+
+    @Override
+    protected String errorsMetricName() {
+        return "monitor_collect_timeouts_total";
+    }
+
     // 非数值监视项（路径、版本、标志等）不导出：Prometheus 无字符串样本
     private static Double toNumber(String value) {
         try {
@@ -136,7 +169,7 @@ public class AppMonitorMetrics implements MetricProvider {
         targetFailures.computeIfAbsent(target.toString(), key -> new AtomicLong()).incrementAndGet();
     }
 
-    private static final class Target {
+    static final class Target {
         private final String app;
         private final Model model;
         private final AppStub stub;

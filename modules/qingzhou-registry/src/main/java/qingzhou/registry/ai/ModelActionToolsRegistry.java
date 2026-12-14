@@ -1,12 +1,12 @@
 package qingzhou.registry.ai;
 
-import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
-
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceRegistration;
 import org.osgi.service.component.ComponentContext;
-import org.osgi.service.component.annotations.*;
+import org.osgi.service.component.annotations.Activate;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.Reference;
 import qingzhou.ai.ToolInterceptor;
 import qingzhou.ai.ToolService;
 import qingzhou.dto.RequestImpl;
@@ -16,8 +16,14 @@ import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.logger.audit.AuditEvent;
 import qingzhou.logger.audit.AuditLogger;
-import qingzhou.registry.*;
+import qingzhou.registry.AppStub;
+import qingzhou.registry.Constants;
+import qingzhou.registry.PermissionChecker;
+import qingzhou.registry.Registry;
 import qingzhou.registry.web.WebParameters;
+
+import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Component(immediate = true)
 public class ModelActionToolsRegistry {
@@ -44,6 +50,15 @@ public class ModelActionToolsRegistry {
     private static final ThreadLocal<String> CLIENT_IP = new ThreadLocal<>();
     private static final ThreadLocal<String> TRACE_ID = new ThreadLocal<>();
 
+    // 上下文按「一次调用一次消费」管理：拦截入口先清残留，防止上一次「已授权但未执行」
+    // （如被后续拦截器拦下）的上下文留在复用线程上，被之后的请求误读
+    private static void clearContext() {
+        PRINCIPAL.remove();
+        ROLES.remove();
+        CLIENT_IP.remove();
+        TRACE_ID.remove();
+    }
+
     private BundleContext bundleContext;
     private final List<ServiceRegistration> registrations = new ArrayList<>();
 
@@ -60,28 +75,28 @@ public class ModelActionToolsRegistry {
         sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "应用的唯一编码，该编码在同一个轻舟实例下不会重复。");
 
         sharedProperties.put(ToolService.PARAMETER_NAME + "." + p.incrementAndGet(), WebParameters.MODEL_CODE);
-        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "模块的唯一编码，该编码在同一个应用内不会重复。");
+        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "模型的唯一编码，该编码在同一个应用内不会重复。");
 
         sharedProperties.put(ToolService.PARAMETER_NAME + "." + p.incrementAndGet(), WebParameters.DATA_ID);
-        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "模块内某条业务数据的唯一ID。如果当前调用的模块同时支持 list 和 show 两种操作，并且用户当前调用的操作不是 list（即为 show 或其他操作），那么此参数为必需参数；否则（即模块不同时具备这两种操作，或当前操作是 list），此参数为非必需参数。");
+        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "模型内某条业务数据的唯一ID。如果当前调用的模型同时支持 list 和 show 两种动作，并且用户当前调用的动作不是 list（即为 show 或其他动作），那么此参数为必需参数；否则（即模型不同时具备这两种动作，或当前动作是 list），此参数为非必需参数。");
         sharedProperties.put(ToolService.PARAMETER_REQUIRED + "." + p.get(), "false");
 
         Map<String, String> tools = new HashMap<>();
-        tools.put(Constants.ACTION_CODE_PAGE, "该接口返回某个应用模块的业务数据或资源的列表信息。列表数据分页返回，每次调用只返回一页，可通过 " + AI_REQUEST_PARAMETER_PAGE_NUM + " 指定页码。"
+        tools.put(Constants.ACTION_CODE_PAGE, "该接口返回某个应用模型的业务数据或资源的列表信息。列表数据分页返回，每次调用只返回一页，可通过 " + AI_REQUEST_PARAMETER_PAGE_NUM + " 指定页码。"
                 + "如果返回内容以【分页提示】开头，说明列表共有多页，此时须遵守以下规则："
                 + "1. 即使用户要求列出全部数据，也只查询这一页；用户指定页码前，不要查询其他页，也不要通过猜测编号、逐条调用其他工具等方式获取本页以外的数据。"
                 + "2. 如实列出本页数据，禁止推测或编造其他页的内容；如果用户的问题涉及全部数据（如统计、排序、查找最大值），须说明结论仅基于本页。"
                 + "3. 如果返回内容被截断，如实说明本页有部分数据未能显示，不要推测被截断的内容，也不要为补全而重复调用工具。"
                 + "4. 回复末尾注明“第 X/Y 页”（最后一页注明“已是最后一页”），并提示用户可回复页码（如“第 2 页”或“下一页”）查看其他页；页码超出范围时，告知用户有效的页码范围。"
                 + "5. 用户指定页码后，使用相同的参数并传入 " + AI_REQUEST_PARAMETER_PAGE_NUM + " 再次调用本工具。");
-        tools.put(Constants.ACTION_CODE_SHOW, "该接口返回某模块或模块内某业务数据或资源的详细信息。");
-        tools.put(Constants.ACTION_CODE_MONITOR, "该接口用于获取某模块或模块内某业务数据或资源的实时状态，用来反映资源用量、检查系统健康、告警安全阈值等。");
+        tools.put(Constants.ACTION_CODE_SHOW, "该接口返回某模型或模型内某业务数据或资源的详细信息。");
+        tools.put(Constants.ACTION_CODE_MONITOR, "该接口用于获取某模型或模型内某业务数据或资源的实时状态，用来反映资源用量、检查系统健康、告警安全阈值等。");
 
-        tools.put(Constants.ACTION_CODE_NAMESPACE, "该接口将应用的模块切换到指定的业务域上。");
-        tools.put(Constants.ACTION_CODE_CURRENT, "该接口返回应用当前使用的模块业务域。");
+        tools.put(Constants.ACTION_CODE_NAMESPACE, "该接口将应用的模型切换到指定的业务域上。");
+        tools.put(Constants.ACTION_CODE_CURRENT, "该接口返回应用当前使用的模型业务域。");
 
-        tools.put(Constants.ACTION_CODE_ADD, "该接口在指定模块中新建一条业务数据，这是会影响真实数据的写操作。"
-                + "调用前须先用获取模块详细信息的工具取得该模块的新增字段清单与校验规则，禁止凭常识猜测字段编码。"
+        tools.put(Constants.ACTION_CODE_ADD, "该接口在指定模型中新建一条业务数据，这是会影响真实数据的写操作。"
+                + "调用前须先用获取模型详细信息的工具取得该模型的新增字段清单与校验规则，禁止凭常识猜测字段编码。"
                 + DATA + " 为 JSON 对象字符串，形如 {\"字段编码\":\"值\"}，只提交清单内的字段，未提交的字段由后端取默认值；"
                 + "多值字段用分隔符拼成一个字符串。"
                 + "返回 success=true 表示新建成功；失败时返回内容会给出每个字段的错误原因，据其修正后可重试。");
@@ -110,12 +125,13 @@ public class ModelActionToolsRegistry {
             if (toolName.startsWith(TOOL_NAME_PREFIX)) {
                 String actionCode = toolName.substring(TOOL_NAME_PREFIX.length());
                 if (interceptActions.contains(actionCode)) {
+                    clearContext(); // 先清上一次残留：授权后未执行的调用不得把上下文留给本次
                     String[] roles = c.getRoles();
                     AppStub appStub = retrieveAppStub(toolArgs);
                     String modelCode = (String) toolArgs.get(WebParameters.MODEL_CODE);
                     // 参数缺失/应用不存在时 fail-closed：拒绝执行而非放行，防止绕过权限模型
                     if (appStub == null || modelCode == null) {
-                        return "操作执行失败：无法定位目标应用或模块，请确认参数后重试。";
+                        return "操作执行失败：无法定位目标应用或模型，请确认参数后重试。";
                     }
 
                     boolean allowed = permissionChecker.isAllowed(appStub.getAppMeta().getApp(), modelCode, actionCode, roles);
@@ -127,7 +143,7 @@ public class ModelActionToolsRegistry {
                         return null;
                     } else {
                         audit(c.getPrincipal(), actionCode, modelCode, (String) toolArgs.get(WebParameters.DATA_ID),
-                                "failure", c.getClientIp(), c.getTraceId(), "forbidden");
+                                false, c.getClientIp(), c.getTraceId(), "forbidden");
                         return "操作执行失败：当前身份缺少对应工具执行权限，请检查权限配置后重试。";
                     }
                 }
@@ -152,10 +168,7 @@ public class ModelActionToolsRegistry {
         String[] roles = ROLES.get();
         String clientIp = CLIENT_IP.get();
         String traceId = TRACE_ID.get();
-        PRINCIPAL.remove();
-        ROLES.remove();
-        CLIENT_IP.remove();
-        TRACE_ID.remove();
+        clearContext();
 
         AppStub appStub = retrieveAppStub(toolArgs);
         if (appStub == null) return null;
@@ -191,21 +204,21 @@ public class ModelActionToolsRegistry {
         try {
             String result = json.toJson(response);
             String postInvokeMsg = postInvoke(actionCode, response);
-            audit(principal, actionCode, modelCode, dataId, response.isSuccess() ? "success" : "failure", clientIp, traceId, detail);
+            audit(principal, actionCode, modelCode, dataId, response.isSuccess(), clientIp, traceId, detail);
             return postInvokeMsg == null ? result : postInvokeMsg + "\n" + result;
         } catch (Exception e) {
             logger.error(e.getMessage(), e);
-            audit(principal, actionCode, modelCode, dataId, "failure", clientIp, traceId, "serialize failed");
+            audit(principal, actionCode, modelCode, dataId, false, clientIp, traceId, "serialize failed");
             return null;
         }
     }
 
     // 目标描述与 web 通道保持一致：model 或 model/id
-    private void audit(String actor, String actionCode, String modelCode, String dataId, String result,
+    private void audit(String actor, String actionCode, String modelCode, String dataId, boolean success,
                        String clientIp, String traceId, String detail) {
         if (Constants.READ_ONLY_ACTIONS.contains(actionCode)) return;
         String targetId = modelCode + (dataId == null || dataId.isEmpty() ? "" : "/" + dataId);
-        auditLogger.record(AuditEvent.of(actor, actionCode, "model", targetId, result, clientIp, traceId, detail));
+        auditLogger.record(AuditEvent.of(actor, actionCode, "model", targetId, success, clientIp, traceId, detail));
     }
 
     private void applyToolParameters(String actionCode, int index, Hashtable<String, String> properties) {
@@ -217,8 +230,8 @@ public class ModelActionToolsRegistry {
             if (isDataAction(actionCode)) {
                 properties.put(ToolService.PARAMETER_NAME + "." + index, DATA);
                 properties.put(ToolService.PARAMETER_DESCRIPTION + "." + index, "业务字段集合，JSON 对象字符串，键为字段编码、值为字符串，"
-                        + "形如 {\"字段编码\":\"值\"}。字段编码与取值规则须先用获取模块详细信息的工具取得，不得凭猜测填写；"
-                        + "只提交该操作允许的字段，多值字段用分隔符拼成一个字符串。");
+                        + "形如 {\"字段编码\":\"值\"}。字段编码与取值规则须先用获取模型详细信息的工具取得，不得凭猜测填写；"
+                        + "只提交该动作允许的字段，多值字段用分隔符拼成一个字符串。");
                 properties.put(ToolService.PARAMETER_REQUIRED + "." + index, "true");
             }
         }

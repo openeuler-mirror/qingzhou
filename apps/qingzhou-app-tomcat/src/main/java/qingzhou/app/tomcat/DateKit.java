@@ -6,7 +6,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Date;
 
 /**
- * 时间格式化工具：统一 Tomcat 应用内的时间戳格式，消除各模块散落的
+ * 时间格式化工具：统一 Tomcat 应用内的时间戳格式，消除各模型散落的
  * {@code new SimpleDateFormat("yyyy-MM-dd HH:mm:ss")} 与 {@code DateTimeFormatter}。
  *
  * <p>使用 {@link DateTimeFormatter}（不可变、线程安全）替代可变且非线程安全的

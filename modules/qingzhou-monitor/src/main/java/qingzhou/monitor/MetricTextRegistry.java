@@ -1,16 +1,16 @@
 package qingzhou.monitor;
 
+import qingzhou.common.HansHant;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
-
-import qingzhou.common.HansHant;
 
 /**
  * 指标展示文案的集中维护：第一层按 provider id 分组，第二层以指标 name 为键，与 Metric#name 一一对应；
  * 每个指标的显示名称与描述由 MetricText 承载，简体为默认，en 覆盖缺省时回退简体，zh_Hant 由简体逐字转换；
- * 动态指标（monitor_value、remote_*、tool_*）不在此表，由前端按 field_name/field/名称回退。
+ * 动态指标（monitor_value、tool_*）不在此表，由前端按 field_name/field/名称回退。
  */
-final class MetricTextRegistry {
+public final class MetricTextRegistry {
     // provider id -> 该来源的指标文案集合
     private static final Map<String, ProviderText> TEXTS = build();
 
@@ -20,7 +20,7 @@ final class MetricTextRegistry {
     /**
      * 取显示名称；未维护时返回空串，未提供对应语言时回退简体。
      */
-    static String findTitle(String providerId, String name, String lang) {
+    public static String findTitle(String providerId, String name, String lang) {
         MetricText text = findMetricText(providerId, name);
         if (text == null) return "";
         return select(text.title, text.enTitle, lang);
@@ -29,7 +29,7 @@ final class MetricTextRegistry {
     /**
      * 取描述；未维护时返回空串，未提供对应语言时回退简体。
      */
-    static String findHelp(String providerId, String name, String lang) {
+    public static String findHelp(String providerId, String name, String lang) {
         MetricText text = findMetricText(providerId, name);
         if (text == null) return "";
         return select(text.help, text.enHelp, lang);
@@ -50,7 +50,7 @@ final class MetricTextRegistry {
     /**
      * 全部 provider 的显示名称，供历史接口一次下发。
      */
-    static Map<String, String> providerTitles(String lang) {
+    public static Map<String, String> providerTitles(String lang) {
         Map<String, String> titles = new LinkedHashMap<>();
         for (Map.Entry<String, ProviderText> entry : TEXTS.entrySet()) {
             ProviderText provider = entry.getValue();
@@ -99,7 +99,8 @@ final class MetricTextRegistry {
                 new MetricText("entries", "存储键数", "存储当前持有的键数，按后端", "Entries", "Keys currently held by the store, by backend"),
                 new MetricText("instances", "存储实例数", "本进程创建的存储实例数，按后端", "Instances", "Store instances created in this process, by backend"),
                 new MetricText("temp_files", "临时文件数", "文件存储上被中断的原子写入遗留的文件数", "Temp Files", "Files left behind by interrupted atomic writes on file stores"),
-                new MetricText("scan_failures_total", "扫描失败总数", "本轮抓取中无法列出的文件存储目录数", "Scan Failures Total", "File store directories that could not be listed for this scrape"));
+                new MetricText("scan_failures_total", "扫描失败总数", "本轮抓取中无法列出的文件存储目录数", "Scan Failures Total", "File store directories that could not be listed for this scrape"),
+                new MetricText("sweep_failures_total", "清理失败总数", "文件存储 TTL 清理任务失败的次数，非零说明过期清理可能已停摆", "Sweep Failures Total", "Failed file-store TTL sweeps; non-zero means expired-file cleanup may have stalled"));
 
         put(texts, "mcp", "MCP 服务", "MCP Server",
                 new MetricText("worker_active", "活跃工作线程数", "当前正在执行工具调用的工作线程数", "Worker Active", "Worker threads currently executing tool calls"),
@@ -179,7 +180,9 @@ final class MetricTextRegistry {
         put(texts, "app", "应用监控", "App Monitor",
                 new MetricText("monitor_targets", "监控目标数", "本轮抓取到的本地应用监控目标数", "Monitor Targets", "Local application monitoring targets fetched in this scrape"),
                 new MetricText("monitor_errors_total", "监控错误总数", "失败的监控采集数，按阶段", "Monitor Errors Total", "Monitoring collections that failed, by stage"),
-                new MetricText("monitor_target_failures", "目标失败次数", "各目标连续失败的监控采集次数", "Monitor Target Failures", "Consecutive failed monitoring collections, by target"));
+                new MetricText("monitor_target_failures", "目标失败次数", "各目标连续失败的监控采集次数", "Monitor Target Failures", "Consecutive failed monitoring collections, by target"),
+                new MetricText("monitor_age_seconds", "监控数据年龄", "距上次发布本地应用监控快照的秒数", "Monitor Age Seconds", "Seconds since the local application monitoring snapshot was last published"),
+                new MetricText("monitor_collect_timeouts_total", "监控采集超时总数", "超出单轮预算未完成而放弃的监控采集数", "Monitor Collect Timeouts Total", "Monitoring collections abandoned because they exceeded the round budget"));
 
         put(texts, "registry", "注册中心", "Registry",
                 new MetricText("remote_instances", "远程实例数", "当前已注册的远程实例数", "Remote Instances", "Remote instances currently registered"),
@@ -193,6 +196,11 @@ final class MetricTextRegistry {
                 new MetricText("invoke_temp_files", "调用临时文件数", "调用上传临时目录中遗留的文件数", "Invoke Temp Files", "Files left in the invoke upload temp directory"),
                 new MetricText("invoke_expired_cleaned_total", "过期调用清理总数", "TTL 清理器移除的过期调用上传文件数", "Invoke Expired Cleaned Total", "Expired invoke upload files removed by the TTL cleaner"),
                 new MetricText("invoke_rejected_total", "调用拒绝总数", "进入应用前被拒绝的调用请求数", "Invoke Rejected Total", "Invoke requests rejected before the application"));
+
+        put(texts, "shell", "命令终端", "WebShell",
+                new MetricText("shell_requests_total", "终端请求总数", "实例中心只读命令终端的请求数，按结果（ok/denied/rejected/error）", "Shell Requests Total", "Requests to the instance-center read-only terminal, by result (ok/denied/rejected/error)"),
+                new MetricText("shell_exec_total", "命令执行总数", "只读命令的执行数，按结果（ok/timeout/not_found/error）", "Shell Exec Total", "Read-only command executions, by result (ok/timeout/not_found/error)"),
+                new MetricText("shell_busy_total", "执行器繁忙总数", "因并发许可耗尽而被拒绝的只读命令执行数", "Shell Busy Total", "Read-only command executions rejected because the concurrency permits were exhausted"));
 
         return texts;
     }

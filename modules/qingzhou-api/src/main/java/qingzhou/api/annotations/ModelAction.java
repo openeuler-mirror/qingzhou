@@ -9,9 +9,9 @@ import java.lang.annotation.*;
  *       {@link qingzhou.api.ModelBase#getCurrentRequest()} 有值。若 {@link #code()} 与内置动作同名，
  *       替换该内置动作的实现与元数据，执行逻辑改为本方法；与已有自定义动作的 code 重名会导致应用构建失败。</li>
  *   <li>标注在类上：只覆盖内置动作的展示与权限元数据（图标、名称、排序、显示条件、确认文案等），
- *       不改动执行逻辑；{@link #code()} 必须对应模块已具备的内置动作，否则应用构建失败。</li>
+ *       不改动执行逻辑；{@link #code()} 必须对应模型已具备的内置动作，否则应用构建失败。</li>
  * </ul>
- * 内置动作由模块实现 {@code qingzhou.api.action} 下的能力接口自动生成，无需再写注解。
+ * 内置动作由模型实现 {@code qingzhou.api.action} 下的能力接口自动生成，无需再写注解。
  * <p>
  * 除 {@link #roles()} 参与后端鉴权外，其余属性只影响界面渲染。
  */

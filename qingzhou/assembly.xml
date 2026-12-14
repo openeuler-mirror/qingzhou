@@ -124,7 +124,9 @@
             <includes>
                 <include>${project.groupId}:qingzhou-api</include>
                 <include>${project.groupId}:qingzhou-dto</include>
+                <include>${project.groupId}:qingzhou-docs</include>
                 <include>${project.groupId}:qingzhou-registry</include>
+                <include>${project.groupId}:qingzhou-shell</include>
                 <include>${project.groupId}:qingzhou-audit</include>
                 <include>${project.groupId}:qingzhou-agent</include>
                 <include>${project.groupId}:qingzhou-web</include>
@@ -144,7 +146,6 @@
                 <include>${project.groupId}:qingzhou-ai-memory</include>
                 <include>${project.groupId}:qingzhou-ai-skill-health-check</include>
                 <include>${project.groupId}:qingzhou-ai-skill-mcp-connector</include>
-                <include>${project.groupId}:qingzhou-ai-skill-platform-knowledge</include>
                 <include>${project.groupId}:qingzhou-ai-skill-registry</include>
             </includes>
             <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>

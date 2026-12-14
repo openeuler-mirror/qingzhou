@@ -74,8 +74,13 @@ qingzhou-monitor.retention_hours=采集历史保留时长，单位小时，默�
 qingzhou-registry.health_check_interval_seconds=注册中心检测远端实例状态的周期，单位秒，默认 6
 qingzhou-registry.expire_timeout_seconds=远端实例失联判定阈值，单位秒，默认 12，应明显大于 agent 的心跳周期
 qingzhou-registry.trust_advertised_host=是否采信 agent 自报的对外地址，默认 false；仅反代/NAT 部署开启，开启后持域密钥者可把注册中心流量导向任意内网 host:port（SSRF），谨慎启用
-qingzhou-registry.shell_roles=允许使用实例中心 WebShell（只读命令终端）的角色，逗号分隔；默认空表示功能关闭（全员 403），* 表示任意已认证用户；建议仅对 admin 开放
-# 实例中心 WebShell 自定义只读命令：在 instances/<实例>/conf/shell-commands.conf 每行一条「命令 参数...」，'#' 注释；保存后重新打开终端即生效，危险命令执行前会被统一拒绝
+
+# docs
+qingzhou-docs.doc_max_bytes=单篇平台文档的字节上限，超出则跳过该文档，默认 1048576（1MB），范围 1~10485760
+qingzhou-docs.summary_chars=AI 文档清单中每篇文档注入的摘要字符数，默认 300，范围 50~2000；超出部分由 AI 按需调用读取工具获取
+
+# shell
+qingzhou-shell.shell_roles=允许使用实例中心 WebShell（只读命令终端）的角色，逗号分隔；留空表示功能关闭（全员 403），* 表示任意已认证用户
 
 # agent
 qingzhou-agent.url=注册中心访问地址列表，逗号分隔；每轮心跳向所有中心各发一次注册/续期，任一中心失败只告警并继续其余中心；尾部拼上 /registry/register 作为注册接口，启用 agent 时必填；中心配置非 / 的 context_path 时须自带该前缀（如 https://中心:7900/qingzhou）
@@ -148,7 +153,13 @@ qingzhou-ai-mcp-server.worker_queue=MCP 工具执行等待队列容量，范围 
 qingzhou-ai-mcp-server.queue_timeout_seconds=MCP 任务在队列中的最长等待时间，单位秒，范围 1~600，默认 60，超时不再执行
 
 # store
-qingzhou-store.store=KV 存储后端，仅支持 file（文件存储）与 memory（内存存储），其他值在激活期报错，默认 memory
+qingzhou-store.store=KV 存储后端，支持 memory（内存存储）、file（文件存储）与 redis（Redis 存储），其他值在激活期报错，默认 memory
+qingzhou-store.redis_host=Redis 主机地址，仅 store=redis 时生效，默认 127.0.0.1
+qingzhou-store.redis_port=Redis 端口，范围 1~65535，仅 store=redis 时生效，默认 6379
+qingzhou-store.redis_timeout_seconds=Redis 连接与读取超时，单位秒，范围 1~300，仅 store=redis 时生效，默认 2
+qingzhou-store.redis_password=Redis 认证密码，仅 store=redis 时生效，默认空（不认证）
+qingzhou-store.redis_db=Redis 库编号，范围 0~15，仅 store=redis 时生效，默认 0
+qingzhou-store.sweep_interval_seconds=进程内缓存过期清扫间隔，单位秒，最小 1，默认 30；仅 memory/file 后端生效，redis 由 PEXPIRE 自行过期
 
 # ai-memory
 qingzhou-ai-memory.max_bytes=会话数据总量上限，单位字节，超出时先淘汰归档会话，默认 200MB
@@ -168,9 +179,6 @@ qingzhou-ai-memory.history_max_messages=注入模型的历史消息条数上限�
 
 # ai-skill-registry
 qingzhou-ai-skill-registry.doc_max_bytes=技能包 SKILL.md 的字节上限，超出则跳过该技能包，默认 98304（96KB），范围 1024~1048576
-
-# ai-skill-platform-knowledge
-qingzhou-ai-skill-platform-knowledge.doc_max_bytes=知识库单实例文档总字节上限，默认 1048576（1MB），范围 1~10485760
 
 # ai-skill-mcp-connector
 qingzhou-ai-skill-mcp-connector.read_timeout_seconds=单次 MCP 请求的读取超时，单位秒，范围 1~600，默认 60，超时按工具调用失败处理

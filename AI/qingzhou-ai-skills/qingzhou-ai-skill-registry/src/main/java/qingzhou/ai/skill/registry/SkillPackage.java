@@ -9,6 +9,7 @@ import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import qingzhou.ai.PagedTextReader;
 import qingzhou.ai.SkillService;
 import qingzhou.ai.ToolService;
 
@@ -136,17 +137,7 @@ final class SkillPackage implements SkillService {
         if (content == null) {
             throw new IllegalArgumentException("unknown file: " + args.get(PARAMETER_PATH));
         }
-
-        int offset = args.get(PARAMETER_OFFSET) == null ? 0 : Integer.parseInt(args.get(PARAMETER_OFFSET).toString().trim());
-        if (offset < 0 || offset >= content.length()) {
-            throw new IllegalArgumentException("offset must be in [0, " + content.length() + "): " + offset);
-        }
-
-        int end = Math.min(content.length(), offset + READ_PAGE_CHARS);
-        String page = content.substring(offset, end);
-        return end < content.length()
-                ? page + "\n\n[已返回字符 " + offset + "~" + end + "，共 " + content.length() + "，续读请传 " + PARAMETER_OFFSET + "=" + end + "]"
-                : page;
+        return PagedTextReader.readPage(content, args.get(PARAMETER_OFFSET), READ_PAGE_CHARS, PARAMETER_OFFSET);
     }
 
     // 读到 limit 字节仍未结束时返回 null，防止压缩包内声明的大小与实际内容不符

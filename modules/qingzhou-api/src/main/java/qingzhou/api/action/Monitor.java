@@ -10,7 +10,7 @@ import java.util.Map;
  */
 public interface Monitor {
     /**
-     * @param id 被监视对象标识，无对象级区分的模块可忽略
+     * @param id 被监视对象标识，无对象级区分的模型可忽略
      * @return key 为 {@code @ModelField.code}，非监视字段会被丢弃
      */
     Map<String, String> monitor(String id) throws Exception;

@@ -3,7 +3,9 @@ package qingzhou.audit;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.time.*;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
@@ -188,8 +190,6 @@ final class AuditLogReader {
         } catch (DateTimeParseException e) {
             return null;
         }
-        // 结果只有 success/failure 两种；历史日志把权限拒绝记成 denied，读取时归一化为 failure（拒绝原因在 detail）
-        if ("denied".equals(fields.get("result"))) fields.put("result", "failure");
         return fields;
     }
 

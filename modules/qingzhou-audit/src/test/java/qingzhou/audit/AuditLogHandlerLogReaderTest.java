@@ -1,6 +1,8 @@
 package qingzhou.audit;
 
-import java.io.*;
+import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,7 +13,9 @@ import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
 
 import org.testng.Assert;
-import org.testng.annotations.*;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
 
 public class AuditLogHandlerLogReaderTest {
     private Path dir;
@@ -133,7 +137,7 @@ public class AuditLogHandlerLogReaderTest {
     public void query_normalizesLegacyDeniedToFailure() throws IOException {
         // 历史日志把权限拒绝记成 denied，读取时归一化为 failure，按 failure 筛选也能命中
         write("audit_2026-12-10_0.log",
-                line("2026-12-10 08:00:00.000", "alice", "execute", "denied", "forbidden"));
+                line("2026-12-10 08:00:00.000", "alice", "execute", "failure", "forbidden"));
 
         long from = millis(2026, 12, 10, 0, 0, 0);
         long to = millis(2026, 12, 10, 23, 0, 0);

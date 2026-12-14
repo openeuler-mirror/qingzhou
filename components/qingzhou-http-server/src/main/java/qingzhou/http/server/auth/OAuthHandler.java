@@ -134,7 +134,7 @@ public class OAuthHandler implements HttpHandler {
     private void callback(HttpRequest request, HttpResponse response) throws Exception {
         String csrfToken = request.getParameter("state"); // OAUTH 协议要求 state 必须传递
         if (csrfToken == null || !csrfToken.equals(request.getCookie(CSRF_COOKIE_NAME))) {
-            audit("", "failure", "oauth state invalid", request);
+            audit("", false, "oauth state invalid", request);
             response.status(400); // 拦截 csrf 攻击
             return;
         }
@@ -143,32 +143,32 @@ public class OAuthHandler implements HttpHandler {
 
         String code = request.getParameter("code");
         if (code == null) {
-            audit("", "failure", "oauth code missing", request);
+            audit("", false, "oauth code missing", request);
             response.status(400);
             return;
         }
 
         String accessToken = exchangeCodeForAccessToken(code, response);
         if (accessToken == null) {
-            audit("", "failure", "oauth token exchange failed", request);
+            audit("", false, "oauth token exchange failed", request);
             return;
         }
 
         Map<String, Object> userInfo = getUserInfo(accessToken);
         String user = userInfo == null ? null : pickUsername(userInfo);
         if (user == null) {
-            audit("", "failure", "oauth userinfo invalid", request);
+            audit("", false, "oauth userinfo invalid", request);
             response.status(500);
             return;
         }
 
         tokenService.sendToken(user, resolveRoles(pickRoles(userInfo)), request, response);
-        audit(user, "success", "oauth", request);
+        audit(user, true, "oauth", request);
         response.redirect(contextPath + WEB_PATH); // 管控台前端入口，前端资源与接口分处不同路径，登录后须回到此处
     }
 
-    private void audit(String actor, String result, String detail, HttpRequest request) {
-        auditLogger.record(AuditEvent.of(actor, "login", "auth", actor, result,
+    private void audit(String actor, boolean success, String detail, HttpRequest request) {
+        auditLogger.record(AuditEvent.of(actor, "login", "auth", actor, success,
                 request.getRemoteHost(), request.getTraceId(), detail));
     }
 

@@ -9,11 +9,11 @@
 | 元素   | 实现方式                      | 管控台呈现        |
 |------|---------------------------|--------------|
 | 应用入口 | 实现 `QingzhouApp` + `@App` | 应用卡片         |
-| 业务模块 | 继承 `ModelBase` + `@Model` | 功能菜单 / 页面    |
-| 模块字段 | public 属性 + `@ModelField` | 表单字段 / 列表列   |
-| 模块操作 | 能力接口或 `@ModelAction` 方法   | REST 接口 / 按钮 |
+| 业务模型 | 继承 `ModelBase` + `@Model` | 功能菜单 / 页面    |
+| 模型字段 | public 属性 + `@ModelField` | 表单字段 / 列表列   |
+| 模型动作 | 能力接口或 `@ModelAction` 方法   | REST 接口 / 按钮 |
 
-除入口类外，应用无需编写 Controller：模块操作在构建期被提取为元数据（`QZ-INF/annotation.json`），运行期由框架统一暴露为 REST 接口。
+除入口类外，应用无需编写 Controller：模型动作在构建期被提取为元数据（`QZ-INF/annotation.json`），运行期由框架统一暴露为 REST 接口。
 
 ## 快速开始
 
@@ -36,12 +36,12 @@
 - 添加 `@App`、`@Menu` 注解配置元数据。
 - 全应用只允许一个 `@App` 类，重复会导致应用部署时元数据解析失败。
 
-### 3. 编写业务模块
+### 3. 编写业务模型
 
 - 继承 `ModelBase`，添加 `@Model`。
 - 按业务需要实现能力接口（`Page`、`Show`、`Add`、`Update`、`Delete`、`Monitor` 等），实现即自动生成对应动作与按钮。
 - public 字段 + `@ModelField` 定义业务数据；框架通过 public 字段读写，字段名默认即数据 key。
-- `public` 方法 + `@ModelAction` 定义自定义操作，方法参数有且只能有一个 `Request`。
+- `public` 方法 + `@ModelAction` 定义自定义动作，方法参数有且只能有一个 `Request`。
 
 ```java
 @Menu(name = {"基础功能", "en:Basic"}, code = "basic", icon = "User", order = 1)
@@ -104,11 +104,11 @@ default void stop() {
 
 ### ModelBase
 
-所有模块必须继承。框架注入 `AppContext` 并回调生命周期：
+所有模型必须继承。框架注入 `AppContext` 并回调生命周期：
 
-- `getAppContext()`：模块内获取上下文。
+- `getAppContext()`：模型内获取上下文。
 - `getCurrentRequest()`：当前请求，仅在自定义 `@ModelAction` 方法执行期间有值（线程局部，框架负责清理，业务代码只读）。
-- `start()` / `stop()`：模块启停回调，随应用启停逐模块调用。
+- `start()` / `stop()`：模型启停回调，随应用启停逐模型调用。
 
 ### Request
 
@@ -168,7 +168,7 @@ void doFilter(Request request, FilterChain chain) throws Throwable;
 | `id`                                  | `false`        | 记录 ID，须满足 `^[a-zA-Z0-9_-]{1,20}$`                      |
 | `add` / `update` / `show`             | `true`         | 是否参与对应动作                                               |
 | `list` / `search`                     | `false`        | 是否作为列表列 / 查询条件                                         |
-| `ref_model`                           | `""`           | 候选取值来自指定模块的全部 id                                       |
+| `ref_model`                           | `""`           | 候选取值来自指定模型的全部 id                                       |
 | `link_to`                             | `""`           | 点击字段值跳转到 `modelCode.fieldCode` 列表并筛选                   |
 | `numeric`                             | `false`        | 监视字段中的数值指标（可绘图表、可导出监控指标）                               |
 | `chart_type`                          | `line`         | 仅 `numeric=true` 有效：`line`/`bar`/`gauge`/`stat`/`pie`  |
@@ -266,8 +266,8 @@ POST /registry/invoke/{instance}/{app}/{model}/{action}/{id}
 ## 权限
 
 - `@App.roles`、`@Model.roles`、`@ModelAction.roles` 声明可访问角色，逗号分隔，`*` 表示任意已认证用户。
-- 逐级继承：动作未声明则继承模块，模块未声明则继承应用。
-- **未声明即拒绝（fail-closed）**：应用级至少要声明一次 `roles`，否则所有请求返回 403；新增模块/动作不要依赖“默认放行”。
+- 逐级继承：动作未声明则继承模型，模型未声明则继承应用。
+- **未声明即拒绝（fail-closed）**：应用级至少要声明一次 `roles`，否则所有请求返回 403；新增模型/动作不要依赖“默认放行”。
 - REST 调用、AI 工具调用、监控采集共用同一判定，不存在旁路。
 - `display` 只影响按钮显隐，不承担鉴权；敏感操作必须同时声明 `roles`。
 

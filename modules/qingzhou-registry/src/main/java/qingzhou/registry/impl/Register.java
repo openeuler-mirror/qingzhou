@@ -90,6 +90,11 @@ public class Register implements HttpHandler {
 
         // 已存在只续期、不覆盖：即使同域成员冒名续期也已被上面的每实例密钥解密拦截
         if (exists != null) {
+            // 续期顺带刷新回连地址：agent 侧 IP 变化（DHCP/NAT 重绑）不触发重注册，
+            // 不刷新则中心一直回连旧地址。信任自报地址时保持注册值，续期报文不携带自报地址
+            if (!trustAdvertisedHost) {
+                exists.setHost(httpRequest.getRemoteHost());
+            }
             exists.refreshTime();
             monitor.recordRenewed();
             httpResponse.status(304);

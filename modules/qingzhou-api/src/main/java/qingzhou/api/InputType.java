@@ -55,7 +55,7 @@ public enum InputType {
      */
     sortable_checkbox,
     /**
-     * 下拉单选，可配合 {@code ref_model} 从其他模块动态取候选。
+     * 下拉单选，可配合 {@code ref_model} 从其他模型动态取候选。
      */
     select,
     /**

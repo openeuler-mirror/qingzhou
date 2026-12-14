@@ -78,7 +78,7 @@ public class InstanceReconciler {
             stopGone(detected);
             startAdded(detected);
 
-            // 全部实例消失且已停止干净时补占位：仅注册应用元数据，不执行应用与模块的 start
+            // 全部实例消失且已停止干净时补占位：仅注册应用元数据，不执行应用与模型的 start
             if (detected.isEmpty() && running.isEmpty() && !isPlaceholderRunning) startPlaceholder();
 
             // 刷新已运行实例的 PID：进程重启时 PID 变但路径不变，不重装 bundle，应用按次读取即拿到新 PID

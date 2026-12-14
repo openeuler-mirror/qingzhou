@@ -208,6 +208,35 @@ public class RegisterTest {
     }
 
     @Test
+    public void renewal_refreshesCallbackHostFromConnectionSource() throws Exception {
+        InstanceInfo registered = registerNewInstance();
+        Assert.assertEquals(registered.getHost(), REMOTE_HOST);
+
+        // DHCP/NAT 重绑后源地址变化：续期须刷新回连地址，否则中心一直回连旧地址
+        CapturedResponse response = handleFrom("10.0.0.9", registered.getId(),
+                renewalBody(registered.getId(), registered.getInstanceSecret()));
+
+        Assert.assertEquals(response.status, 304);
+        Assert.assertEquals(registered.getHost(), "10.0.0.9");
+    }
+
+    @Test
+    public void renewal_withTrustedAdvertisedHost_keepsRegisteredHost() throws Exception {
+        register.start(Collections.singletonMap("trust_advertised_host", "true"));
+        InstanceInfo agentSide = newInstanceInfo(); // 自报地址 agent.local
+        Assert.assertEquals(handle(null, firstRegistrationBody(agentSide)).status, 200);
+        InstanceInfo registered = registry.getRemoteInstance(agentSide.getId());
+        Assert.assertEquals(registered.getHost(), "agent.local");
+
+        // 信任自报地址时 TCP 对端恒为代理地址：续期不得用连接源覆盖注册值
+        CapturedResponse response = handleFrom("10.0.0.9", registered.getId(),
+                renewalBody(registered.getId(), registered.getInstanceSecret()));
+
+        Assert.assertEquals(response.status, 304);
+        Assert.assertEquals(registered.getHost(), "agent.local");
+    }
+
+    @Test
     public void renewal_withTamperedInstanceId_isRejected() throws Exception {
         InstanceInfo registered = registerNewInstance();
 
@@ -296,8 +325,12 @@ public class RegisterTest {
     }
 
     private CapturedResponse handle(String instanceId, byte[] body) throws Exception {
+        return handleFrom(REMOTE_HOST, instanceId, body);
+    }
+
+    private CapturedResponse handleFrom(String remoteHost, String instanceId, byte[] body) throws Exception {
         CapturedResponse response = new CapturedResponse();
-        register.handle(request(instanceId, body), response);
+        register.handle(request(remoteHost, instanceId, body), response);
         return response;
     }
 
@@ -321,7 +354,7 @@ public class RegisterTest {
         return new String(instanceId, StandardCharsets.UTF_8);
     }
 
-    private static HttpRequest request(String instanceId, byte[] body) {
+    private static HttpRequest request(String remoteHost, String instanceId, byte[] body) {
         Map<String, String> parameters = new HashMap<>();
         parameters.put(Constants.REMOTE_PARAMETER_DOMAIN_ID, DOMAIN);
         if (instanceId != null) parameters.put(Constants.REMOTE_PARAMETER_INSTANCE_ID, instanceId);
@@ -331,7 +364,7 @@ public class RegisterTest {
                     String name = method.getName();
                     if ("getParameter".equals(name)) return parameters.get((String) args[0]);
                     if ("getBody".equals(name)) return body;
-                    if ("getRemoteHost".equals(name)) return REMOTE_HOST;
+                    if ("getRemoteHost".equals(name)) return remoteHost;
                     return method.getReturnType() == boolean.class ? Boolean.FALSE : null;
                 });
     }

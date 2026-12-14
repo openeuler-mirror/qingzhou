@@ -10,12 +10,14 @@ import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
+import qingzhou.store.impl.file.FileStore;
+
 /**
  * 存储规模口径的唯一写入口：MemoryStore/MemoryCache 无容量上限、FileStore 的临时文件在进程崩溃后无人回收，
  * 二者都只随时间单向前进，条目数因此是唯一可用于告警的表征。sweep 失败单独计数：
  * 周期任务一旦抛出会被调度器取消，必须有指标能暴露"TTL 清理已停摆"。
  */
-final class StoreMetrics {
+public final class StoreMetrics {
     private static final AtomicLong MEMORY_ENTRIES = new AtomicLong();
     private static final AtomicLong SCAN_FAILURES = new AtomicLong();
     private static final AtomicLong SWEEP_FAILURES = new AtomicLong();
@@ -26,15 +28,15 @@ final class StoreMetrics {
     private StoreMetrics() {
     }
 
-    static void memoryEntryAdded() {
+    public static void memoryEntryAdded() {
         MEMORY_ENTRIES.incrementAndGet();
     }
 
-    static void memoryEntryRemoved() {
+    public static void memoryEntryRemoved() {
         MEMORY_ENTRIES.decrementAndGet();
     }
 
-    static void fileStoreOpened(FileStore store) {
+    public static void fileStoreOpened(FileStore store) {
         FILE_STORES.add(store);
     }
 
@@ -69,7 +71,7 @@ final class StoreMetrics {
             stores = FILE_STORES.toArray(new FileStore[0]);
         }
         for (FileStore store : stores) {
-            Path dir = store.dir;
+            Path dir = store.dir();
             if (!Files.isDirectory(dir)) continue;
             try (Stream<Path> files = Files.list(dir)) {
                 Iterator<Path> iterator = files.iterator();

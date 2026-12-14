@@ -5,7 +5,7 @@ import java.util.Map;
 /**
  * 新增记录的能力，对应内置动作 {@code add}（表单提交）。
  * <p>
- * 模块实现本接口即自动获得该动作及其按钮、图标、权限元数据，无需再写 {@code @ModelAction}。
+ * 模型实现本接口即自动获得该动作及其按钮、图标、权限元数据，无需再写 {@code @ModelAction}。
  */
 public interface Add {
     /**

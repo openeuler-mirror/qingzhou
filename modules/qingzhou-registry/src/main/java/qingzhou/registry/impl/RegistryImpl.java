@@ -14,13 +14,14 @@ import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.client.HttpClient;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
+import qingzhou.monitor.api.Metric;
+import qingzhou.monitor.api.MetricProvider;
 import qingzhou.registry.*;
 import qingzhou.registry.web.Invoke;
 
-@Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE)
-public class RegistryImpl implements Registry {
-    private static final String LOCAL_INSTANCE_ID = Constants.LOCAL_INSTANCE_ID;
-
+@Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
+        property = MetricProvider.PROVIDER_ID + "=" + Constants.METRIC_PROVIDER_ID)
+public class RegistryImpl implements Registry, MetricProvider {
     @Reference
     private ConfigurationAdmin configAdmin;
     @Reference
@@ -35,6 +36,8 @@ public class RegistryImpl implements Registry {
     Path uploadBase;
     private String qzVersion;
     private InstanceInfo localInstanceInfo;
+    // 本地实例懒加载锁：私有命名锁，不用 this（公开对象监视器），避免外部 synchronized 本实例干扰懒加载
+    private final Object localInstanceLock = new Object();
     // 单调递增的数据版本：用计数器而非毫秒墙钟，避免同一毫秒内的多次变更互相覆盖
     private final AtomicLong registryDataVersion = new AtomicLong(System.currentTimeMillis());
 
@@ -95,7 +98,7 @@ public class RegistryImpl implements Registry {
         if (instanceId == null) {
             return null;
         }
-        if (instanceId.equals(LOCAL_INSTANCE_ID)) {
+        if (instanceId.equals(Constants.LOCAL_INSTANCE_ID)) {
             return getLocalApp(appCode);
         } else {
             return getRemoteApp(instanceId, appCode);
@@ -103,43 +106,45 @@ public class RegistryImpl implements Registry {
     }
 
     @Override
-    public synchronized InstanceInfo getLocalInstance() {
-        if (localInstanceInfo == null) {
-            localInstanceInfo = new InstanceInfo() {
-                @Override
-                public List<AppMeta> getAppMetas() {
-                    // synchronizedMap 的集合视图遍历须持锁，否则应用动态上下线时会抛 ConcurrentModificationException
-                    synchronized (localApps) {
-                        return localApps.values().stream().map(AppStub::getAppMeta).collect(Collectors.toList());
-                    }
-                }
-            };
-            localInstanceInfo.setId(LOCAL_INSTANCE_ID);
-            localInstanceInfo.setPlatformVersion(qzVersion);
-            localInstanceInfo.fillSystemInfo();
-            localInstanceInfo.setHost("localhost");
-
-            // 实例端口
-            try {
-                Dictionary<String, Object> httpServerConfig = configAdmin.getConfiguration("qingzhou-http-server", null).getProperties();
-                if (httpServerConfig == null) { // 配置缺失不阻断实例列表：端口留空由调用方按未就绪处理
-                    logger.warn("missing configuration: qingzhou-http-server");
-                } else {
-                    Object port = httpServerConfig.get("port");
-                    if (port != null) {
-                        try {
-                            localInstanceInfo.setPort(Integer.parseInt(String.valueOf(port)));
-                        } catch (NumberFormatException e) {
-                            // 端口缺失/非法不阻断实例列表：端口留默认值由调用方按未就绪处理
-                            logger.warn("illegal qingzhou-http-server port: " + port);
+    public InstanceInfo getLocalInstance() {
+        synchronized (localInstanceLock) {
+            if (localInstanceInfo == null) {
+                localInstanceInfo = new InstanceInfo() {
+                    @Override
+                    public List<AppMeta> getAppMetas() {
+                        // synchronizedMap 的集合视图遍历须持锁，否则应用动态上下线时会抛 ConcurrentModificationException
+                        synchronized (localApps) {
+                            return localApps.values().stream().map(AppStub::getAppMeta).collect(Collectors.toList());
                         }
                     }
+                };
+                localInstanceInfo.setId(Constants.LOCAL_INSTANCE_ID);
+                localInstanceInfo.setPlatformVersion(qzVersion);
+                localInstanceInfo.fillSystemInfo();
+                localInstanceInfo.setHost("localhost");
+
+                // 实例端口
+                try {
+                    Dictionary<String, Object> httpServerConfig = configAdmin.getConfiguration("qingzhou-http-server", null).getProperties();
+                    if (httpServerConfig == null) { // 配置缺失不阻断实例列表：端口留空由调用方按未就绪处理
+                        logger.warn("missing configuration: qingzhou-http-server");
+                    } else {
+                        Object port = httpServerConfig.get("port");
+                        if (port != null) {
+                            try {
+                                localInstanceInfo.setPort(Integer.parseInt(String.valueOf(port)));
+                            } catch (NumberFormatException e) {
+                                // 端口缺失/非法不阻断实例列表：端口留默认值由调用方按未就绪处理
+                                logger.warn("illegal qingzhou-http-server port: " + port);
+                            }
+                        }
+                    }
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
                 }
-            } catch (IOException e) {
-                throw new RuntimeException(e);
             }
+            return localInstanceInfo;
         }
-        return localInstanceInfo;
     }
 
     @Override
@@ -216,5 +221,13 @@ public class RegistryImpl implements Registry {
         synchronized (offlineInstances) {
             return new ArrayList<>(offlineInstances.values());
         }
+    }
+
+    @Override
+    public Set<Metric> collectMetrics() {
+        Set<Metric> metrics = new HashSet<>();
+        metrics.add(Metric.of("remote_instances", getAllRemoteInstances().size(), Metric.Type.GAUGE));
+        metrics.add(Metric.of("local_apps", getAllLocalApps().size(), Metric.Type.GAUGE));
+        return metrics;
     }
 }

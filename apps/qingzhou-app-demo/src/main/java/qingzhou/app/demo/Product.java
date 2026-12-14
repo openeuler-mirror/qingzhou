@@ -128,7 +128,7 @@ public class Product extends AbstractCrudModel implements Page, Show, Add, Updat
         request.getResponse().contentType("text/markdown").data("## 产品管理使用说明\n\n"
                 + "- 工具栏按钮支持批量删除\n"
                 + "- 行内按钮随 `status` 变化：`onsale` 可下架，`offshelf` 可上架\n\n"
-                + "> 本模块数据仅用于演示，重启后恢复初始值。");
+                + "> 本模型数据仅用于演示，重启后恢复初始值。");
     }
 
     /**
