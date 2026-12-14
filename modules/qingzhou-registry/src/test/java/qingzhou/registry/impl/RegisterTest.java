@@ -82,6 +82,7 @@ public class RegisterTest {
     @BeforeMethod
     public void newRegistry() throws Exception {
         registry = new RegistryImpl();
+        setField(registry, "logger", newLoggerStub()); // 注册落表即记日志，未激活的实例须补齐该协作者
         register = new Register();
         setField(register, "logger", newLoggerStub());
         setField(register, "registry", registry);
@@ -185,7 +186,6 @@ public class RegisterTest {
         setField(registry, "httpClient", httpClientStub(requestedUrl));
         setField(registry, "json", json);
         setField(registry, "agentDomainService", agentDomainService);
-        setField(registry, "logger", newLoggerStub());
 
         registry.getRemoteApp(instanceId, "app-one").invokeApp(new RequestImpl());
 

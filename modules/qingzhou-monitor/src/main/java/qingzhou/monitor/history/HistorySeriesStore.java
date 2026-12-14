@@ -1,10 +1,10 @@
 package qingzhou.monitor.history;
 
+import java.util.*;
+
 import qingzhou.monitor.MetricTextRegistry;
 import qingzhou.monitor.SeriesNaming;
 import qingzhou.monitor.api.Metric;
-
-import java.util.*;
 
 /**
  * 采集结果的内存留存：每个序列一段定长环形缓冲，按保留时长与序列数上限淘汰。
@@ -227,21 +227,27 @@ final class HistorySeriesStore {
         }
 
         /**
-         * 二分定位窗口两端（点按写入时间单调递增）：first 取第一个时间戳不小于 time 的逻辑下标，
-         * 全部更早时为 size；last 取最后一个时间戳不大于 time 的逻辑下标，全部更晚时为 -1。
-         * last 不写成 first(time + 1)：时间戳来自外部输入，可能已是 Long.MAX_VALUE。
+         * 窗口起点的二分：返回第一个时间戳不小于 time 的逻辑下标，即下界（lower bound）。
+         * 前提：逻辑下标递增对应时间戳单调不减——add 只写比已有点更新的时间，同一时间点不会写入两个点。
+         * 全部点都早于 time 时返回 size，此时调用方拿到的窗口为空，无需另外的空判分支。
+         * 返回 size 而非 size - 1 也是为了让 lastIndexAtOrBefore 的哨兵 -1 与之配对：first > last 即窗口内无点。
          */
         int firstIndexAtOrAfter(long time) {
             int low = 0;
             int high = size;
             while (low < high) {
                 int mid = (low + high) >>> 1;
+                // timeAt(mid) 越界会静默读到被覆盖的旧值，故 high 初值取 size、循环内 mid 恒小于 size
                 if (timeAt(mid) < time) low = mid + 1;
                 else high = mid;
             }
             return low;
         }
 
+        /**
+         * 窗口终点的二分：返回最后一个时间戳不大于 time 的逻辑下标，即上界；全部点都晚于 time 时返回 -1。
+         * 不写成 firstIndexAtOrAfter(time + 1) - 1：time 来自外部输入，可能已是 Long.MAX_VALUE，加一会溢出成负数。
+         */
         int lastIndexAtOrBefore(long time) {
             int low = 0;
             int high = size;
@@ -250,6 +256,7 @@ final class HistorySeriesStore {
                 if (timeAt(mid) <= time) low = mid + 1;
                 else high = mid;
             }
+            // 循环结束时 low 是第一个时间戳大于 time 的下标，前一位即答案
             return low - 1;
         }
     }

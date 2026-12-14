@@ -170,7 +170,7 @@ public class Heartbeat implements MetricProvider {
             }
 
             registeredCount.incrementAndGet();
-            logger.info(agentInstanceManager.getCachedInstance().getAppMetas().size() + " apps registered");
+            logger.info(agentInstanceManager.getCachedInstance().getAppMetas().size() + " apps registered, server: " + url);
             return SendResult.REGISTERED;
         } catch (ConnectException e) {
             connectFailures.incrementAndGet();

@@ -206,10 +206,6 @@ public class Register implements HttpHandler {
         instanceInfo.setId(instanceId);
         instanceInfo.setHost(host);
         registry.addRemoteInstance(instanceInfo);
-        for (AppMeta appMeta : instanceInfo.getAppMetas()) {
-            logger.info(String.format("registration, instance: %s, app: %s", instanceInfo.getId(),
-                    Logs.sanitize(appMeta.getApp().code, MAX_LOGGED_FIELD_CHARS)));
-        }
     }
 
     // 图标随报文上传、之后原样回传给客户端：解密只保证完整性，须在边界按应用侧同一上限校验。
