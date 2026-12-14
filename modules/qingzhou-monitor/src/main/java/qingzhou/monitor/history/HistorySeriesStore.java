@@ -18,6 +18,9 @@ final class HistorySeriesStore {
     private static final int MAX_POINTS = 300;
     // 缓冲冗余量：写满后仍按保留时长淘汰，边界上的点不会被立刻覆盖
     private static final int EXTRA_CAPACITY = 16;
+    // 全部序列的点数预算：单点占 16 字节（long + double），此上限对应约 366MB 的最坏占用。
+    // 保留时长与采集间隔由各自配置项定界，组合起来（如 72h/5s）能到 GB 级，须在分配前拦下
+    private static final long MAX_TOTAL_POINTS = 24_000_000L;
 
     // 访问序：appendPoint 的 get 会把序列移到表尾，表头即最久未更新的序列，evictOldest 据此 O(1) 淘汰
     private final Map<String, Series> series = new LinkedHashMap<>(16, 0.75f,
@@ -33,11 +36,21 @@ final class HistorySeriesStore {
      * 按采集间隔与保留时长重置缓冲；序列在首次出现时按此容量分配。
      */
     synchronized void reset(long retentionMillis, long intervalMillis) {
+        // 容量由保留时长与采集间隔推出，单个配置项各自有界、组合起来没有，超出总点数预算时直接失败（激活即报错）
+        int capacity = (int) (retentionMillis / intervalMillis) + EXTRA_CAPACITY;
+        long totalPoints = (long) capacity * MAX_SERIES;
+        if (totalPoints > MAX_TOTAL_POINTS) {
+            throw new IllegalArgumentException("history retention too large: " + capacity + " points/series x "
+                    + MAX_SERIES + " series = " + totalPoints + " points ("
+                    + totalPoints * (Long.BYTES + Double.BYTES) / (1024 * 1024) + " MB), limit "
+                    + MAX_TOTAL_POINTS + " points");
+        }
+
         series.clear();
         lastAppendAt = 0;
 
         this.retentionMillis = retentionMillis;
-        this.capacity = (int) (retentionMillis / intervalMillis) + EXTRA_CAPACITY;
+        this.capacity = capacity;
     }
 
     synchronized void clear() {
@@ -47,9 +60,16 @@ final class HistorySeriesStore {
 
     synchronized void append(long at, Map<String, Set<Metric>> byProvider) {
         lastAppendAt = at;
+        Set<String> seenKeys = new HashSet<>();
         for (Map.Entry<String, Set<Metric>> entry : byProvider.entrySet()) {
+            String providerId = entry.getKey();
             for (Metric metric : entry.getValue()) {
-                appendPoint(entry.getKey(), metric, at);
+                // 序列口径见 SeriesNaming；标签名合法性在文本渲染边界一次性校验，留存层不重复做
+                String key = SeriesNaming.seriesKey(providerId, metric);
+                // 同一轮内同一序列重复上报是编程错误：会在同一时间戳写出两个点、值互相覆盖。
+                // /metrics 在渲染边界直接抛错，这里同口径抛出，避免两条通道对同一输入给出不同结果
+                if (!seenKeys.add(key)) throw new IllegalStateException("duplicate metric series: " + key);
+                appendPoint(key, providerId, metric, at);
             }
         }
         // 已消失的序列（应用卸载、远程实例下线）超过保留时长后移除，长期运行不会越积越多
@@ -73,9 +93,7 @@ final class HistorySeriesStore {
         return report;
     }
 
-    private void appendPoint(String providerId, Metric metric, long at) {
-        // 序列口径见 SeriesNaming；标签名合法性在文本渲染边界一次性校验，留存层不重复做
-        String key = SeriesNaming.seriesKey(providerId, metric);
+    private void appendPoint(String key, String providerId, Metric metric, long at) {
         Series item = series.get(key); // get 会把序列移到表尾，表头即最久未更新的序列，evictOldest 据此 O(1) 淘汰
         if (item == null) {
             // 容量已满时先腾出最久没有更新的序列；现有序列都还在更新则放弃新序列，避免同一批序列轮流被挤出
@@ -102,33 +120,30 @@ final class HistorySeriesStore {
      * 序列在 [from, to] 内的点，抽稀后不超过 MAX_POINTS 个；范围内无点时返回 null。
      */
     private static Map<String, Object> range(Series item, long from, long to, String lang) {
-        int first = -1;
-        int last = -1;
-        for (int i = 0; i < item.size; i++) {
-            long time = item.timeAt(i);
-            if (time < from) continue;
-            if (time > to) break;
-            if (first < 0) first = i;
-            last = i;
-        }
-        if (first < 0) return null;
+        // 窗口两端由 Series 二分定位；窗口内无点时 first 越过 last
+        int first = item.firstIndexAtOrAfter(from);
+        int last = item.lastIndexAtOrBefore(to);
+        if (first > last) return null;
 
         // 目标点数：不足上限时全量返回，超过时固定为 MAX_POINTS，末点占用其中最后一格。
         // 不用整数步长，避免点数刚跨过 MAX_POINTS 整数倍时步长跳档、输出骤降（如 301 个点只出 151 个）。
-        int size = Math.min(last - first + 1, MAX_POINTS);
-        long[] times = new long[size];
-        double[] values = new double[size];
+        int pointCount = Math.min(last - first + 1, MAX_POINTS);
+        long[] times = new long[pointCount];
+        double[] values = new double[pointCount];
+        // pointCount 不超过窗口点数，故 step >= 1：round 结果严格递增，且取不到 last（末点单独锚定）。
+        // 这是下面 i 不越界的唯一前提——Series.timeAt 越界不报错，会静默读到被覆盖的旧值。
+        // pointCount == 1 时循环不执行，step 不会被读取，因此不需要为分母为 0 再写判定。
+        double step = (double) (last - first) / (pointCount - 1);
         // 按下标均分取点：times 存的是真实时间戳，横轴按时间渲染，下标间隔不齐不会让曲线失真；
         // 采集丢轮导致时间间隔不均时，按时间均分反而会把输出点浪费在稀疏段，密集段细节丢得更多（实测保真度更差）。
-        double step = size > 1 ? (double) (last - first) / (size - 1) : 0;
-        for (int k = 0; k < size - 1; k++) {
+        for (int k = 0; k < pointCount - 1; k++) {
             int i = first + (int) Math.round(k * step);
             times[k] = item.timeAt(i);
             values[k] = item.valueAt(i);
         }
         // 末点必留，保证曲线右端不丢
-        times[size - 1] = item.timeAt(last);
-        values[size - 1] = item.valueAt(last);
+        times[pointCount - 1] = item.timeAt(last);
+        values[pointCount - 1] = item.valueAt(last);
         // 数组已按精确点数填满，无需再拷贝裁剪
         Map<String, Object> entry = describe(item, "times", times, lang);
         entry.put("values", values);
@@ -209,6 +224,33 @@ final class HistorySeriesStore {
         // 与 timeAt 同一映射，保证数值与时间戳一一对应
         double valueAt(int index) {
             return values[(head + index) % times.length];
+        }
+
+        /**
+         * 二分定位窗口两端（点按写入时间单调递增）：first 取第一个时间戳不小于 time 的逻辑下标，
+         * 全部更早时为 size；last 取最后一个时间戳不大于 time 的逻辑下标，全部更晚时为 -1。
+         * last 不写成 first(time + 1)：时间戳来自外部输入，可能已是 Long.MAX_VALUE。
+         */
+        int firstIndexAtOrAfter(long time) {
+            int low = 0;
+            int high = size;
+            while (low < high) {
+                int mid = (low + high) >>> 1;
+                if (timeAt(mid) < time) low = mid + 1;
+                else high = mid;
+            }
+            return low;
+        }
+
+        int lastIndexAtOrBefore(long time) {
+            int low = 0;
+            int high = size;
+            while (low < high) {
+                int mid = (low + high) >>> 1;
+                if (timeAt(mid) <= time) low = mid + 1;
+                else high = mid;
+            }
+            return low - 1;
         }
     }
 }

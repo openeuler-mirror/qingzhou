@@ -152,7 +152,8 @@ public class HistoryMetricsCollector {
             // 不强行中断：等它自行返回；running 标记保证同一来源不会叠加采集
             failed.put(id, "timeout");
         } catch (ExecutionException e) {
-            failed.put(id, String.valueOf(e.getCause()));
+            // 异常文本可能带路径、连接串等内部信息，只回固定类别；详情只进服务端日志
+            failed.put(id, "error");
             logger.warn("failed to collect metrics of provider " + id + ": " + e.getCause());
         }
 
