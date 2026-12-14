@@ -18,7 +18,7 @@
                         <manifestEntries>
                             <Qingzhou-Detection-Enabled>true</Qingzhou-Detection-Enabled>
                             <Qingzhou-Detection-Feature-Files>
-                                conf/application.properties,bin/startup.sh,bin/startup.cmd
+                                target/nacos-server.jar,conf/nacos-logback.xml
                             </Qingzhou-Detection-Feature-Files>
                             <Qingzhou-Detection-Env-Vars>NACOS_HOME</Qingzhou-Detection-Env-Vars>
                             <Qingzhou-Detection-Scan-Roots>
