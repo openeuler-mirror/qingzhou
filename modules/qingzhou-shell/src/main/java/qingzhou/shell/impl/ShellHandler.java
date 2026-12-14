@@ -34,6 +34,9 @@ import qingzhou.shell.impl.ShellCommand.Os;
                 MetricProvider.PROVIDER_ID + "=" + ShellService.METRIC_PROVIDER_ID})
 public class ShellHandler implements HttpHandler, MetricProvider {
     private static final int MAX_BODY_BYTES = 4096;
+    // 本 bundle 挂载在 /shell 下：getPath() 已剥离全局 context_path，但保留 bundle 前缀（如 /shell/<instanceId>），
+    // 需再剥掉 /shell/ 才是实例编号；口径与 StaticResource 剥 /web 前缀一致
+    private static final String PATH_PREFIX = "/shell/";
 
     @Reference
     private Json json;
@@ -66,7 +69,7 @@ public class ShellHandler implements HttpHandler, MetricProvider {
 
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) {
-        String instanceId = httpRequest.getPath();
+        String instanceId = instanceId(httpRequest);
         Map<?, ?> body = instanceId == null ? null : parseBody(httpRequest);
         if (body == null) {
             httpResponse.status(400).finish();
@@ -178,6 +181,17 @@ public class ShellHandler implements HttpHandler, MetricProvider {
     private static String commandOf(Map<?, ?> body) {
         Object command = body.get("command");
         return command instanceof String ? (String) command : null;
+    }
+
+    private static String instanceId(HttpRequest httpRequest) {
+        return instanceIdOf(httpRequest.getPath());
+    }
+
+    // 剥掉 /shell/ 前缀得到实例编号：null/越界/含多余路径段时返回 null（由调用方按 400 处理）
+    static String instanceIdOf(String path) {
+        if (path == null || !path.startsWith(PATH_PREFIX)) return null;
+        String rest = path.substring(PATH_PREFIX.length());
+        return rest.isEmpty() || rest.contains("/") ? null : rest;
     }
 
     @Override
