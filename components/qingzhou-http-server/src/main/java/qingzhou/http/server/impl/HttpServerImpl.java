@@ -147,18 +147,28 @@ public class HttpServerImpl implements HttpServer {
     // 两类资源独立收尾：服务端关闭失败也必须继续回收 EventLoop
     private void disposeResources() {
         try {
-            if (disposableServer != null) disposableServer.disposeNow(Duration.ofSeconds(30));
+            if (disposableServer != null) {
+                try {
+                    // 在途请求宽限 5s 即可：SSE 等长连接不会自行收尾，长等只会拖慢退出；
+                    // 超时 disposeNow 会抛异常，捕获记日志，不中断后续组件停止
+                    disposableServer.disposeNow(Duration.ofSeconds(5));
+                } catch (Exception e) {
+                    logger.warn("http server dispose did not finish in 5s, in-flight requests are cut off: " + e.getMessage());
+                }
+            }
         } finally {
             disposableServer = null;
             if (loopResources != null) {
                 try {
-                    loopResources.disposeLater()
-                            .timeout(Duration.ofSeconds(10))
+                    // 显式缩短静默期（默认 2s）与超时（默认 15s）：此时监听端口与存量连接已关闭，
+                    // 剩余仅收尾任务，长静默期只会拖慢退出；即便超时，守护线程也不阻塞 JVM 退出
+                    loopResources.disposeLater(Duration.ofMillis(200), Duration.ofSeconds(2))
+                            .timeout(Duration.ofSeconds(3))
                             .onErrorResume(ex -> {
                                 logger.error("failed to close loop resources:", ex);
                                 return Mono.empty();
                             })
-                            .block(Duration.ofSeconds(15));
+                            .block(Duration.ofSeconds(5));
                 } finally {
                     loopResources = null;
                 }
