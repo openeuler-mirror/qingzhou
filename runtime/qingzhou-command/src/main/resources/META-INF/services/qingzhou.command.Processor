@@ -1,4 +1,5 @@
 qingzhou.command.cmd.StartArg
+qingzhou.command.cmd.Stop
 qingzhou.command.cmd.init.Init
 qingzhou.command.cmd.Encrypt
 qingzhou.command.cmd.Token
