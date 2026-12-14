@@ -26,21 +26,21 @@ public class StopTest {
     @Test
     public void cmdlineBelongs_requiresBothMarkers() {
         String dir = "/opt/qingzhou/instances/default";
-        Assert.assertTrue(Stop.cmdlineBelongs("java -Dqingzhou.instance=" + dir + " qingzhou.engine.QingzhouMain", dir));
-        Assert.assertFalse(Stop.cmdlineBelongs("java qingzhou.engine.QingzhouMain", dir));
-        Assert.assertFalse(Stop.cmdlineBelongs("java -Dqingzhou.instance=" + dir + " some.OtherMain", dir));
-        Assert.assertFalse(Stop.cmdlineBelongs(null, dir));
+        Assert.assertTrue(StopPlatform.cmdlineBelongs("java -Dqingzhou.instance=" + dir + " qingzhou.engine.QingzhouMain", dir));
+        Assert.assertFalse(StopPlatform.cmdlineBelongs("java qingzhou.engine.QingzhouMain", dir));
+        Assert.assertFalse(StopPlatform.cmdlineBelongs("java -Dqingzhou.instance=" + dir + " some.OtherMain", dir));
+        Assert.assertFalse(StopPlatform.cmdlineBelongs(null, dir));
     }
 
     @Test
     public void tasklistContainsPid_matchesImageLineOnly() {
         String output = "java.exe                     1234 Console                    1     12,345 K\r\n";
-        Assert.assertTrue(Stop.tasklistContainsPid(output, "1234"));
-        Assert.assertFalse(Stop.tasklistContainsPid(output, "123"));
-        Assert.assertFalse(Stop.tasklistContainsPid(output, "12345"));
+        Assert.assertTrue(WindowsStopPlatform.tasklistContainsPid(output, "1234"));
+        Assert.assertFalse(WindowsStopPlatform.tasklistContainsPid(output, "123"));
+        Assert.assertFalse(WindowsStopPlatform.tasklistContainsPid(output, "12345"));
         // 无任务时的提示行（随系统语言变化）不得误判为存活
-        Assert.assertFalse(Stop.tasklistContainsPid("INFO: There are no running tasks.\r\n", "1234"));
-        Assert.assertFalse(Stop.tasklistContainsPid("信息: 没有运行的任务匹配指定标准。\r\n", "1234"));
+        Assert.assertFalse(WindowsStopPlatform.tasklistContainsPid("INFO: There are no running tasks.\r\n", "1234"));
+        Assert.assertFalse(WindowsStopPlatform.tasklistContainsPid("信息: 没有运行的任务匹配指定标准。\r\n", "1234"));
     }
 
     // ---------- 集成测试 ----------
