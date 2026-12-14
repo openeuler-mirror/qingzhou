@@ -35,12 +35,13 @@ public interface Request {
 
     /**
      * 指定本次请求信任的服务端证书。
-     * 指定后以所给证书为信任锚校验服务端证书，并校验主机名；未指定时使用 JVM 默认 CA 信任库。
+     * 正常校验时，非空证书集是本次请求唯一的信任来源，仍校验主机名。
+     * 未指定或传入空数组时，使用 JVM 默认信任来源及实例配置的附加证书。
      */
     Request trustedCertificates(X509Certificate... certificates);
 
     /**
-     * 信任所有证书且不校验主机名。存在中间人攻击风险，仅限测试或自签名内网场景。
+     * 跳过证书和主机名校验，存在中间人攻击风险，默认禁用。自签证书可通过实例 PEM 或 trustedCertificates 指定。
      */
     Request trustAllCertificates();
 

@@ -61,7 +61,10 @@ qingzhou-http-server.auth_oauth_roles=OAuth 登录用户授予的角色列表，
 qingzhou-http-server.auth_oauth_roles_fallback=用户信息未带角色时是否改授予 auth_oauth_roles 的全部角色，默认 false 表示不授予任何角色；开启后等同放行外部认证用户的角色，须谨慎
 
 # http-client
-qingzhou-http-client.allow_ssl_trust_all=是否信任所有 TLS 证书且跳过主机名校验，默认 false；仅受控环境使用，置 true 时注册中心到 agent 链路可被中间人攻击
+qingzhou-http-client.allow_ssl_trust_all=是否允许请求显式调用 trustAllCertificates() 跳过证书和主机名校验，默认 false。跳过校验有中间人攻击风险。注册、心跳、远程应用调用、文件传输、指标采集和远程 Shell 使用 HTTPS 时均校验证书及主机名。
+qingzhou-http-client.ssl_trusted_certificates_path=追加到 JVM 默认信任来源的 PEM 文件，包含一张或多张 X.509 公有证书。支持绝对路径或相对实例目录的路径，留空沿用 JVM 默认信任。文件缺失、不可读、为空或格式错误时 HTTP 客户端激活失败。修改后重启实例。
+# 追加信任适用于本实例共享 HTTP 客户端的所有默认 HTTPS 请求。正常校验时，请求显式指定的非空证书集优先且仅信任该集合。
+# 配置 PEM 后，客户端使用独立 SSLContext，支持通过 javax.net.ssl.keyStore 配置的客户端身份，无法自动继承程序自定义的 SSLContext。
 
 # crypto
 qingzhou-crypto.global_cipher_key_name=平台全局对称密钥在 secret-key-readme.properties 中的键名，缺省 global；init 与 encrypt 按同一键名读写
