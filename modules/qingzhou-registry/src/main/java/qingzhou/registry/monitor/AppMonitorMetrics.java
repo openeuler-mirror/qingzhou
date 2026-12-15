@@ -42,8 +42,8 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
 
     // 采集失败按阶段计数：抓取是只读观测面，单目标失败不得打断整次抓取，失败以 counter 暴露而非静默
     private final Map<String, AtomicLong> errors = new ConcurrentHashMap<>();
-    // 单目标连续失败次数：总失败数看不出「某个应用已长期采不到」，恢复即清零
-    private final Map<String, AtomicLong> targetFailures = new ConcurrentHashMap<>();
+    // 仅轮询线程读写，超时任务的迟到结果不能覆盖新一轮的连续失败次数。
+    private final Map<String, Long> targetFailures = new HashMap<>();
 
     @Activate
     public void activate() {
@@ -100,7 +100,6 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
             failed("response", target);
             return Collections.emptySet();
         }
-        targetFailures.remove(target.toString()); // 恢复即清零：连续失败次数只在目标持续故障时增长
         Object data = response.getData();
         if (!(data instanceof Map)) return Collections.emptySet(); // 应用未提供监视数据
 
@@ -119,12 +118,21 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
     }
 
     @Override
+    void onCollected(Target target) {
+        if (target.isFailed) {
+            targetFailures.merge(target.toString(), 1L, Long::sum);
+        } else {
+            targetFailures.remove(target.toString());
+        }
+    }
+
+    @Override
     protected Set<Metric> additionalMetrics(int targetCount) {
         Set<Metric> metrics = new HashSet<>();
         metrics.add(Metric.of("monitor_targets", targetCount, Metric.Type.GAUGE));
         errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
                 Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
-        targetFailures.forEach((target, count) -> metrics.add(Metric.of("monitor_target_failures", count.get(),
+        targetFailures.forEach((target, count) -> metrics.add(Metric.of("monitor_target_failures", count,
                 Metric.Type.GAUGE, Collections.singletonMap("target", target))));
         return metrics;
     }
@@ -166,13 +174,14 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
 
     private void failed(String stage, Target target) {
         errors.computeIfAbsent(stage, key -> new AtomicLong()).incrementAndGet();
-        targetFailures.computeIfAbsent(target.toString(), key -> new AtomicLong()).incrementAndGet();
+        target.isFailed = true;
     }
 
     static final class Target {
         private final String app;
         private final Model model;
         private final AppStub stub;
+        private boolean isFailed;
 
         private Target(String app, Model model, AppStub stub) {
             this.app = app;

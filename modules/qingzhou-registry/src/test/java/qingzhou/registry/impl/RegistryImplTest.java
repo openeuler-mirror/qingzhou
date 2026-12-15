@@ -3,16 +3,23 @@ package qingzhou.registry.impl;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import qingzhou.api.AppContext;
+import qingzhou.api.FieldType;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.meta.*;
 import qingzhou.logger.Logger;
+import qingzhou.monitor.api.Metric;
 import qingzhou.registry.*;
+import qingzhou.registry.monitor.AppMonitorMetrics;
 
 public class RegistryImplTest {
     private static final String APP_CODE_1 = "app-one";
@@ -83,6 +90,111 @@ public class RegistryImplTest {
         RegistryImpl registry = newRegistry();
 
         Assert.assertNull(registry.getLocalApp(APP_CODE_1));
+    }
+
+    @Test(timeOut = 75_000)
+    public void monitor_lateResultsDoNotOverwriteNextRound() throws InterruptedException {
+        RegistryImpl registry = newRegistry();
+        CompletableFuture<Void> release = new CompletableFuture<>();
+        CountDownLatch lateValue = new CountDownLatch(1);
+        Map<String, AtomicInteger> calls = new HashMap<>();
+        StubLocalApp stub = new StubLocalApp(APP_CODE_1) {
+            @Override
+            public void invokeApp(RequestImpl request) {
+                String model = request.getModel();
+                int round = calls.get(model).incrementAndGet();
+                if (round == 1 && model.startsWith("late")) {
+                    release.join();
+                    if ("lateException".equals(model)) throw new IllegalStateException("late error");
+                    if ("lateSuccess".equals(model)) {
+                        request.getResponse().setSuccess(true);
+                        request.getResponse().setData(Collections.singletonMap("value", 99));
+                        return;
+                    }
+                }
+                // recovery 首轮失败，第二轮成功但无数值，也必须清除历史次数。
+                request.getResponse().setSuccess(round == 2
+                        && !"steady".equals(model) && !"lateSuccess".equals(model));
+            }
+        };
+        for (String code : Arrays.asList("steady", "lateSuccess", "lateException", "lateResponse", "recovery")) {
+            calls.put(code, new AtomicInteger());
+            Model model = new Model();
+            model.code = code;
+            ModelAction action = new ModelAction();
+            action.code = Constants.ACTION_CODE_MONITOR;
+            model.actions.add(action);
+            ModelField field = new ModelField();
+            field.code = "value";
+            field.field_type = FieldType.monitor;
+            model.fields.add(field);
+            stub.getAppMeta().getApp().models.add(model);
+        }
+        registry.bindApp(stub);
+        AppMonitorMetrics monitor = new AppMonitorMetrics();
+        setField(monitor, "registry", registry);
+        setField(monitor, "logger", newLoggerStub());
+        setField(monitor, "i18nService", (I18nService) (text, lang, args) -> {
+            lateValue.countDown();
+            return "value";
+        });
+        monitor.activate();
+        try {
+            // 先确认 recovery 在首轮失败，才能验证无数值的成功响应清除了计数。
+            Map<String, Double> first = monitorFailures(awaitMonitorRound(monitor, 1));
+            Assert.assertEquals(first.size(), 2, first.toString());
+            Assert.assertEquals(first.get(APP_CODE_1 + "/recovery"), Double.valueOf(1));
+
+            // steady 每轮失败，等第二轮快照发布后再放开第一轮任务。
+            Map<String, Double> second = monitorFailures(awaitMonitorRound(monitor, 2));
+            Assert.assertEquals(second.size(), 2, second.toString());
+            Assert.assertEquals(second.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(1));
+            release.complete(null);
+            Assert.assertTrue(lateValue.await(10, TimeUnit.SECONDS), "旧调用尚未生成样本");
+            Set<Metric> third = awaitMonitorRound(monitor, 3);
+            Map<String, Double> failures = monitorFailures(third);
+            Assert.assertEquals(failures.size(), calls.size(), failures.toString());
+            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(2), failures.toString());
+            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateException"), Double.valueOf(1), failures.toString());
+            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateResponse"), Double.valueOf(1), failures.toString());
+            Assert.assertEquals(failures.get(APP_CODE_1 + "/recovery"), Double.valueOf(1), failures.toString());
+            Assert.assertTrue(third.stream().anyMatch(m -> "monitor_collect_timeouts_total".equals(m.getName())
+                    && m.getValue() == 3));
+            Assert.assertFalse(third.stream().anyMatch(m -> "monitor_value".equals(m.getName())));
+            Map<String, Double> errors = metricValuesByLabel(third, "monitor_errors_total", "stage");
+            Assert.assertEquals(errors.size(), 2, errors.toString());
+            Assert.assertEquals(errors.get("invoke"), Double.valueOf(1));
+            Assert.assertEquals(errors.get("response"), Double.valueOf(10));
+        } finally {
+            release.complete(null);
+            monitor.deactivate();
+        }
+    }
+
+    private static Set<Metric> awaitMonitorRound(AppMonitorMetrics monitor, int round) throws InterruptedException {
+        while (true) {
+            Set<Metric> snapshot = monitor.collectMetrics();
+            double steady = monitorFailures(snapshot).getOrDefault(APP_CODE_1 + "/steady", 0.0);
+            if (steady >= round) {
+                Assert.assertEquals(steady, (double) round);
+                return snapshot;
+            }
+            Thread.sleep(50);
+        }
+    }
+
+    private static Map<String, Double> monitorFailures(Set<Metric> snapshot) {
+        return metricValuesByLabel(snapshot, "monitor_target_failures", "target");
+    }
+
+    private static Map<String, Double> metricValuesByLabel(Set<Metric> snapshot, String name, String label) {
+        Map<String, Double> values = new HashMap<>();
+        for (Metric metric : snapshot) {
+            if (!name.equals(metric.getName())) continue;
+            String key = metric.getLabels().get(label);
+            Assert.assertNull(values.put(key, metric.getValue()), "重复指标 " + name + ": " + key);
+        }
+        return values;
     }
 
     // ===================== 远程实例注册与注销 =====================
@@ -415,7 +527,7 @@ public class RegistryImplTest {
                 });
     }
 
-    private static final class StubLocalApp implements AppStubLocal {
+    private static class StubLocalApp implements AppStubLocal {
         private final AppMeta appMeta;
 
         StubLocalApp(String appCode) {
