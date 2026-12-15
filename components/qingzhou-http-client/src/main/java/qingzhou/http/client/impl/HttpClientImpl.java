@@ -1,17 +1,20 @@
 package qingzhou.http.client.impl;
 
-import java.io.*;
-import java.net.*;
-import java.nio.charset.StandardCharsets;
-import java.util.*;
-import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicInteger;
-import javax.net.ssl.KeyManager;
-import javax.net.ssl.SSLSocketFactory;
-
 import org.osgi.service.component.annotations.*;
 import qingzhou.crypto.Crypto;
 import qingzhou.http.client.*;
+
+import javax.net.ssl.HttpsURLConnection;
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URLConnection;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Component(configurationPid = "qingzhou-http-client", configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class HttpClientImpl implements HttpClient {
@@ -22,7 +25,7 @@ public class HttpClientImpl implements HttpClient {
     private Crypto crypto;
 
     private boolean allowSslTrustAll;
-    private SSLSocketFactory defaultSslSocketFactory;
+    private ClientSsl ssl;
     private ExecutorService executor;
 
     @Activate
@@ -37,12 +40,8 @@ public class HttpClientImpl implements HttpClient {
             throw new IllegalArgumentException("qingzhou-http-client.allow_ssl_trust_all must be 'true' or 'false', got: " + trustAll);
         }
 
-        // 客户端身份在激活期由实例配置快照一次，配置级与请求级工厂共用，运行期不读 JVM 系统属性
-        KeyManager[] clientKeyManagers = CertificateTrust.clientKeyManagers(config.get("ssl_keystore_path"),
-                config.get("ssl_keystore_type"), config.get("ssl_keystore_password"), config.get("qingzhou.instance"), crypto);
-        ConnectionFactory.getInstance().setClientKeyManagers(clientKeyManagers);
-        defaultSslSocketFactory = CertificateTrust.load(config.get("ssl_trusted_certificates_path"), config.get("qingzhou.instance"), clientKeyManagers);
-        ConnectionFactory.getInstance().initStandardTrust();
+        // TLS 全部交由 ClientSsl：激活期一次性构建身份与各信任工厂，运行期按请求挂载校验策略
+        ssl = new ClientSsl(config, crypto);
 
         // 有界线程池：每个流式响应独占一个线程直至读毕，无上限会在海量并发流式响应时耗尽线程资源
         executor = new ThreadPoolExecutor(0, MAX_STREAM_THREADS, 60L, TimeUnit.SECONDS,
@@ -87,8 +86,10 @@ public class HttpClientImpl implements HttpClient {
             requestUrl = appendQuery(req.url, req.params);
         }
 
-        HttpURLConnection conn = ConnectionFactory.getInstance().getConnection(requestUrl, req.connectTimeout,
-                req.readTimeout, req.trustedCertificates, req.trustAll, defaultSslSocketFactory);
+        HttpURLConnection conn = Connections.open(requestUrl, req.connectTimeout, req.readTimeout);
+        if (conn instanceof HttpsURLConnection) {
+            ssl.configure((HttpsURLConnection) conn, req.trustedCertificates, req.trustAll);
+        }
 
         if (req.method != null) {
             conn.setRequestMethod(req.method.name());

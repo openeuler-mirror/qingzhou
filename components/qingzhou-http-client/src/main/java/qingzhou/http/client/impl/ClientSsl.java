@@ -1,29 +1,162 @@
 package qingzhou.http.client.impl;
 
-import java.io.*;
-import java.net.Socket;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
-import java.security.GeneralSecurityException;
-import java.security.KeyStore;
-import java.security.cert.*;
-import java.util.Arrays;
-import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import javax.net.ssl.*;
-
 import qingzhou.crypto.Cipher;
 import qingzhou.crypto.Crypto;
 
-final class CertificateTrust {
+import javax.net.ssl.*;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.security.SecureRandom;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+// 客户端 TLS 的唯一归属：激活期一次性构建客户端身份与各信任工厂，运行期按请求挂载校验策略，不回落 JVM 全局默认。
+final class ClientSsl {
+    // 缓存上限：客户端动态传入不同证书集时防止无界增长
+    private static final int MAX_TRUST_FACTORIES = 16;
     private static final Pattern PEM_CERTIFICATE = Pattern.compile(
             "-----BEGIN CERTIFICATE-----[\\s\\S]*?-----END CERTIFICATE-----");
 
-    private CertificateTrust() {
+    private final KeyManager[] clientKeyManagers;
+    private final SSLSocketFactory standardFactory;
+    private final HostnameVerifier standardVerifier;
+    // 配置级 PEM 叠加信任工厂，未配置时为 null
+    private final SSLSocketFactory configDefaultFactory;
+
+    // 自定义信任证书的 SSLSocketFactory 缓存（按证书集内容缓存）：高频内网调用避免每次重建 KeyStore/SSLContext
+    private final Map<List<X509Certificate>, SSLSocketFactory> trustFactories = new ConcurrentHashMap<>();
+    // 显式调用 trustAllCertificates 时使用：信任所有证书且不校验主机名
+    private volatile SSLSocketFactory trustAllFactory;
+    private volatile boolean trustAllWarned;
+
+    ClientSsl(Map<String, String> config, Crypto crypto) {
+        String instanceDir = config.get("qingzhou.instance");
+        // 客户端身份在激活期由实例配置快照一次，全工厂共用，运行期不读 JVM 系统属性
+        this.clientKeyManagers = clientKeyManagers(config.get("ssl_keystore_path"),
+                config.get("ssl_keystore_type"), config.get("ssl_keystore_password"), instanceDir, crypto);
+        // 标准校验组件激活期快照：各路径显式挂载，防运行期改写 JVM 全局默认在闸门关闭时静默降级
+        this.standardVerifier = HttpsURLConnection.getDefaultHostnameVerifier();
+        try {
+            this.standardFactory = newSocketFactory(standardTrustManagers());
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Cannot initialize standard TLS trust components", e);
+        }
+        this.configDefaultFactory = configDefaultFactory(config.get("ssl_trusted_certificates_path"), instanceDir);
     }
 
-    static SSLSocketFactory load(String trustedCertificatesPath, String instanceDir, KeyManager[] clientKeyManagers) {
+    // 每请求挂载 TLS 校验策略：trustAll / 请求级证书锁定 / 配置级叠加信任 / 标准校验。
+    void configure(HttpsURLConnection conn, X509Certificate[] trustedCertificates, boolean trustAll) throws GeneralSecurityException {
+        if (trustAll) {
+            // 信任所有证书且不校验主机名，存在中间人攻击风险，仅在受控环境使用
+            if (!trustAllWarned) {
+                trustAllWarned = true;
+                System.err.println("WARNING: trustAllCertificates is enabled, hostname verification is skipped (MITM risk). Use only in controlled environments.");
+            }
+            conn.setSSLSocketFactory(trustAllFactory());
+            conn.setHostnameVerifier((hostname, session) -> true);
+            return;
+        }
+
+        conn.setHostnameVerifier(standardVerifier);
+        if (trustedCertificates != null && trustedCertificates.length > 0) {
+            conn.setSSLSocketFactory(trustFactory(trustedCertificates));
+        } else if (configDefaultFactory != null) {
+            conn.setSSLSocketFactory(configDefaultFactory);
+        } else {
+            conn.setSSLSocketFactory(standardFactory);
+        }
+    }
+
+    // 全部 SSLSocketFactory 的唯一构建入口：统一挂载激活期快照的客户端身份，避免请求级路径丢失双向 TLS 身份。
+    private SSLSocketFactory newSocketFactory(TrustManager... trustManagers) throws GeneralSecurityException {
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(clientKeyManagers, trustManagers, new SecureRandom());
+        return sslContext.getSocketFactory();
+    }
+
+    private static TrustManager[] standardTrustManagers() throws GeneralSecurityException {
+        TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        factory.init((KeyStore) null); // JVM 默认信任源（含 javax.net.ssl.trustStore*）
+        return factory.getTrustManagers();
+    }
+
+    private SSLSocketFactory trustAllFactory() throws GeneralSecurityException {
+        if (trustAllFactory == null) {
+            synchronized (this) {
+                if (trustAllFactory == null) {
+                    X509TrustManager trustAll = new X509TrustManager() {
+                        @Override
+                        public void checkClientTrusted(X509Certificate[] x509Certificates, String s) {
+                        }
+
+                        @Override
+                        public void checkServerTrusted(X509Certificate[] x509Certificates, String s) {
+                        }
+
+                        @Override
+                        public X509Certificate[] getAcceptedIssuers() {
+                            return new X509Certificate[0];
+                        }
+                    };
+                    trustAllFactory = newSocketFactory(trustAll);
+                }
+            }
+        }
+        return trustAllFactory;
+    }
+
+    private SSLSocketFactory trustFactory(X509Certificate[] trustedCertificates) throws GeneralSecurityException {
+        List<X509Certificate> key = Arrays.asList(trustedCertificates);
+        SSLSocketFactory cached = trustFactories.get(key);
+        if (cached != null) return cached;
+
+        SSLSocketFactory factory = newSocketFactory(pinnedTrustManagers(trustedCertificates));
+        if (trustFactories.size() >= MAX_TRUST_FACTORIES) {
+            // 动态证书集场景防无界增长：按遍历序淘汰部分条目而非 clear 全表，避免在途连接的工厂集体失效重建
+            int remove = trustFactories.size() / 4;
+            for (List<X509Certificate> stale : trustFactories.keySet()) {
+                if (remove-- <= 0) break;
+                trustFactories.remove(stale);
+            }
+        }
+        SSLSocketFactory prev = trustFactories.putIfAbsent(key, factory);
+        return prev != null ? prev : factory;
+    }
+
+    private static TrustManager[] pinnedTrustManagers(X509Certificate[] certificates) throws GeneralSecurityException {
+        try {
+            KeyStore keyStore = KeyStore.getInstance(KeyStore.getDefaultType());
+            keyStore.load(null, null);
+            for (int i = 0; i < certificates.length; i++) {
+                keyStore.setCertificateEntry("trusted" + i, certificates[i]);
+            }
+            TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            factory.init(keyStore);
+            return factory.getTrustManagers();
+        } catch (IOException e) {
+            // 空流初始化内存密钥库不会发生 IO 错误，此处仅为满足受检异常契约
+            throw new GeneralSecurityException("Cannot build trust store from certificates", e);
+        }
+    }
+
+    private SSLSocketFactory configDefaultFactory(String trustedCertificatesPath, String instanceDir) {
         if (trustedCertificatesPath == null || trustedCertificatesPath.trim().isEmpty()) return null;
 
         try {
@@ -36,9 +169,7 @@ final class CertificateTrust {
             // JSSE 的 PKIX 校验要求至少一个信任锚。默认库为空时由手动证书承担校验。
             X509ExtendedTrustManager combined = defaults.getAcceptedIssuers().length == 0
                     ? additional : new CombinedTrustManager(defaults, additional);
-            SSLContext context = SSLContext.getInstance("TLS");
-            context.init(clientKeyManagers, new TrustManager[]{combined}, null);
-            return context.getSocketFactory();
+            return newSocketFactory(combined);
         } catch (IOException | GeneralSecurityException | InvalidPathException e) {
             throw new IllegalArgumentException("Cannot load qingzhou-http-client.ssl_trusted_certificates_path '"
                     + trustedCertificatesPath + "': " + e.getMessage(), e);
@@ -46,7 +177,7 @@ final class CertificateTrust {
     }
 
     // 客户端身份取自实例配置而非 JVM 系统属性：系统属性可被同容器应用改写或读取，配置在激活期快照后不受运行期污染。
-    static KeyManager[] clientKeyManagers(String keystorePath, String keystoreType, String keystorePassword, String instanceDir, Crypto crypto) {
+    private static KeyManager[] clientKeyManagers(String keystorePath, String keystoreType, String keystorePassword, String instanceDir, Crypto crypto) {
         if (keystorePath == null || keystorePath.trim().isEmpty()) return null;
 
         String type = keystoreType == null || keystoreType.trim().isEmpty()
