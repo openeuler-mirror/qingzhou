@@ -35,6 +35,7 @@ import qingzhou.json.impl.JsonImpl;
 import qingzhou.logger.Logger;
 import qingzhou.registry.AgentDomainService;
 import qingzhou.registry.Constants;
+import qingzhou.registry.SelfInstanceId;
 
 /**
  * 注册/续期链路：报文按 agent 侧的真实方式构造（首注册用域密钥、续期用每实例密钥），
@@ -82,6 +83,7 @@ public class RegisterTest {
     @BeforeMethod
     public void newRegistry() throws Exception {
         registry = new RegistryImpl();
+        setField(registry, "logger", newLoggerStub()); // 注册落表即记日志，未激活的实例须补齐该协作者
         register = new Register();
         setField(register, "logger", newLoggerStub());
         setField(register, "registry", registry);
@@ -185,7 +187,6 @@ public class RegisterTest {
         setField(registry, "httpClient", httpClientStub(requestedUrl));
         setField(registry, "json", json);
         setField(registry, "agentDomainService", agentDomainService);
-        setField(registry, "logger", newLoggerStub());
 
         registry.getRemoteApp(instanceId, "app-one").invokeApp(new RequestImpl());
 
@@ -316,6 +317,43 @@ public class RegisterTest {
         Assert.assertEquals(response.status, 200);
         Assert.assertEquals(registry.getAllRemoteInstances().size(), 1);
         Assert.assertEquals(registry.getRemoteInstance(first.getId()).getInstanceSecret(), second.getInstanceSecret());
+    }
+
+    @Test
+    public void selfRegistration_fullRegistration_staysOutOfRemoteTable() throws Exception {
+        InstanceInfo agentSide = newInstanceInfo();
+        agentSide.setId(SelfInstanceId.id()); // 进程自生成的真实自身份
+
+        CapturedResponse response = handle(null, firstRegistrationBody(agentSide));
+
+        Assert.assertEquals(response.status, 200);
+        Assert.assertEquals(registeredInstanceId(response.body), agentSide.getId());
+        // 本机实例以本地视图对外，不落远程表，否则同一实例与其应用都会重复出现
+        Assert.assertNull(registry.getRemoteInstance(agentSide.getId()));
+        Assert.assertTrue(registry.getAllRemoteInstances().isEmpty());
+    }
+
+    @Test
+    public void selfRegistration_renewal_returns304WithoutRemoteEntry() throws Exception {
+        String selfId = SelfInstanceId.id();
+
+        // 自续期在解密前短路：无需每实例密钥，也不得产生远程条目
+        CapturedResponse response = handle(selfId, renewalBody(selfId, UUID.randomUUID().toString()));
+
+        Assert.assertEquals(response.status, 304);
+        Assert.assertTrue(registry.getAllRemoteInstances().isEmpty());
+    }
+
+    @Test
+    public void selfRegistration_differentRemoteId_stillRegisters() throws Exception {
+        InstanceInfo remote = newInstanceInfo(); // 随机 id 必不同于进程自身份
+
+        CapturedResponse response = handle(null, firstRegistrationBody(remote));
+
+        // 精确身份匹配不得误伤远端注册
+        Assert.assertEquals(response.status, 200);
+        Assert.assertNotNull(registry.getRemoteInstance(remote.getId()));
+        Assert.assertEquals(registry.getAllRemoteInstances().size(), 1);
     }
 
     private InstanceInfo registerNewInstance() throws Exception {

@@ -6,7 +6,7 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.ai.ToolService;
 import qingzhou.json.Json;
-import qingzhou.registry.web.LedgerHandler;
+import qingzhou.registry.web.AssetLedgerHandler;
 import qingzhou.registry.web.WebParameters;
 
 @Component(property = {
@@ -23,10 +23,10 @@ public class AssetLedgerTool implements ToolService {
     @Reference
     private Json json;
     @Reference
-    private LedgerHandler ledgerHandler;
+    private AssetLedgerHandler assetLedgerHandler;
 
     @Override
     public String invoke(Map<String, Object> toolArgs) throws Exception {
-        return json.toJson(ledgerHandler.getFunction().apply(WebParameters.of(toolArgs)));
+        return json.toJson(assetLedgerHandler.getFunction().apply(WebParameters.of(toolArgs)));
     }
 }

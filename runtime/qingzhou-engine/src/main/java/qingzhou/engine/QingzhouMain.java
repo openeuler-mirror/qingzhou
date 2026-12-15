@@ -35,6 +35,24 @@ public class QingzhouMain {
         instanceDir = System.getProperty("qingzhou.instance");
         EnvCheck.checkRequiredConfigs(instanceDir);
 
+        // 实例守卫：文件锁防双启动，PID 文件供 stop 脚本寻址，信号文件供 Windows 优雅停止
+        if (!InstanceGuard.acquire(instanceDir)) {
+            System.err.println("Instance already running: " + instanceDir);
+            System.exit(1);
+        }
+        // 守卫就绪即注册钩子：启动中途失败也能清理 PID 与锁；框架尚未创建时按 null 跳过
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            InstanceReconciler.shutdown();
+            try {
+                if (osgiFramework != null) {
+                    osgiFramework.stop();
+                    osgiFramework.waitForStop(0);
+                }
+            } catch (Exception ignored) {
+            }
+            InstanceGuard.release();
+        }, QingzhouMain.class.getName() + "-ShutdownHook"));
+
         // 获取 FrameworkFactory
         Iterator<FrameworkFactory> factories = ServiceLoader.load(FrameworkFactory.class).iterator();
         if (!factories.hasNext()) throw new IllegalStateException("No OSGi framework found");
@@ -52,15 +70,6 @@ public class QingzhouMain {
 
         // 驱动应用
         new AppDeployer(instanceDir, libDir).deployApps();
-
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            InstanceReconciler.shutdown();
-            try {
-                osgiFramework.stop();
-                osgiFramework.waitForStop(0);
-            } catch (Exception ignored) {
-            }
-        }, QingzhouMain.class.getName() + "-ShutdownHook"));
     }
 
     static List<Bundle> installDirAndJars(File dir) throws BundleException {

@@ -1,10 +1,10 @@
 package qingzhou.monitor.history;
 
+import java.util.*;
+
 import qingzhou.monitor.MetricTextRegistry;
 import qingzhou.monitor.SeriesNaming;
 import qingzhou.monitor.api.Metric;
-
-import java.util.*;
 
 /**
  * 采集结果的内存留存：每个序列一段定长环形缓冲，按保留时长与序列数上限淘汰。
@@ -36,11 +36,12 @@ final class HistorySeriesStore {
      * 按采集间隔与保留时长重置缓冲；序列在首次出现时按此容量分配。
      */
     synchronized void reset(long retentionMillis, long intervalMillis) {
-        // 容量由保留时长与采集间隔推出，单个配置项各自有界、组合起来没有，超出总点数预算时直接失败（激活即报错）
-        int capacity = (int) (retentionMillis / intervalMillis) + EXTRA_CAPACITY;
-        long totalPoints = (long) capacity * MAX_SERIES;
+        // 容量由保留时长与采集间隔推出，单个配置项各自有界、组合起来没有，超出总点数预算时直接失败（激活即报错）。
+        // 全程用 long 算：先截断成 int 再判断，超限值会溢出成小正数（或 0）绕过检查
+        long pointsPerSeries = retentionMillis / intervalMillis + EXTRA_CAPACITY;
+        long totalPoints = pointsPerSeries * MAX_SERIES;
         if (totalPoints > MAX_TOTAL_POINTS) {
-            throw new IllegalArgumentException("history retention too large: " + capacity + " points/series x "
+            throw new IllegalArgumentException("history retention too large: " + pointsPerSeries + " points/series x "
                     + MAX_SERIES + " series = " + totalPoints + " points ("
                     + totalPoints * (Long.BYTES + Double.BYTES) / (1024 * 1024) + " MB), limit "
                     + MAX_TOTAL_POINTS + " points");
@@ -50,7 +51,7 @@ final class HistorySeriesStore {
         lastAppendAt = 0;
 
         this.retentionMillis = retentionMillis;
-        this.capacity = capacity;
+        this.capacity = (int) pointsPerSeries;
     }
 
     synchronized void clear() {
@@ -59,6 +60,9 @@ final class HistorySeriesStore {
     }
 
     synchronized void append(long at, Map<String, Set<Metric>> byProvider) {
+        // 时间戳取自系统时钟，回拨时它会倒退，破坏 Series 二分依赖的单调前提。
+        // 钳到上一轮的时间点：采集与留存都不中断，代价是回拨期间出现相同时间戳的点（非递减仍成立）
+        at = Math.max(at, lastAppendAt);
         lastAppendAt = at;
         Set<String> seenKeys = new HashSet<>();
         for (Map.Entry<String, Set<Metric>> entry : byProvider.entrySet()) {
@@ -227,21 +231,28 @@ final class HistorySeriesStore {
         }
 
         /**
-         * 二分定位窗口两端（点按写入时间单调递增）：first 取第一个时间戳不小于 time 的逻辑下标，
-         * 全部更早时为 size；last 取最后一个时间戳不大于 time 的逻辑下标，全部更晚时为 -1。
-         * last 不写成 first(time + 1)：时间戳来自外部输入，可能已是 Long.MAX_VALUE。
+         * 窗口起点的二分：返回第一个时间戳不小于 time 的逻辑下标，即下界（lower bound）。
+         * 前提：逻辑下标递增对应时间戳单调不减——append 把时间戳钳到上一轮之后才写入，
+         * 时钟回拨时可能出现相同时间戳的点，非递减即可，不需要严格递增。
+         * 全部点都早于 time 时返回 size，此时调用方拿到的窗口为空，无需另外的空判分支。
+         * 返回 size 而非 size - 1 也是为了让 lastIndexAtOrBefore 的哨兵 -1 与之配对：first > last 即窗口内无点。
          */
         int firstIndexAtOrAfter(long time) {
             int low = 0;
             int high = size;
             while (low < high) {
                 int mid = (low + high) >>> 1;
+                // timeAt(mid) 越界会静默读到被覆盖的旧值，故 high 初值取 size、循环内 mid 恒小于 size
                 if (timeAt(mid) < time) low = mid + 1;
                 else high = mid;
             }
             return low;
         }
 
+        /**
+         * 窗口终点的二分：返回最后一个时间戳不大于 time 的逻辑下标，即上界；全部点都晚于 time 时返回 -1。
+         * 不写成 firstIndexAtOrAfter(time + 1) - 1：time 来自外部输入，可能已是 Long.MAX_VALUE，加一会溢出成负数。
+         */
         int lastIndexAtOrBefore(long time) {
             int low = 0;
             int high = size;
@@ -250,6 +261,7 @@ final class HistorySeriesStore {
                 if (timeAt(mid) <= time) low = mid + 1;
                 else high = mid;
             }
+            // 循环结束时 low 是第一个时间戳大于 time 的下标，前一位即答案
             return low - 1;
         }
     }

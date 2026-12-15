@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 
 import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.annotations.*;
+import qingzhou.common.Logs;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.client.HttpClient;
@@ -56,14 +57,16 @@ public class RegistryImpl implements Registry, MetricProvider {
 
     @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
     public void bindApp(AppStubLocal appStub) {
-        bindApp0(appStub);
+        String appCode = bindApp0(appStub);
+        logger.info("bind app: " + appCode);
         registryDataVersion.incrementAndGet();
     }
 
-    private void bindApp0(AppStubLocal appStub) {
+    private String bindApp0(AppStubLocal appStub) {
         AppMeta appMeta = appStub.getAppMeta();
         String appCode = appMeta.getApp().code;
         localApps.put(appCode, appStub);
+        return appCode;
     }
 
     /**
@@ -77,15 +80,17 @@ public class RegistryImpl implements Registry, MetricProvider {
      * name candidate for the unbind method.
      */
     public void unbindApp(AppStubLocal appStub) {
-        unbindApp0(appStub);
+        String appCode = unbindApp0(appStub);
+        logger.info("unbind app: " + appCode);
         registryDataVersion.incrementAndGet();
     }
 
-    private void unbindApp0(AppStubLocal appStub) {
+    private String unbindApp0(AppStubLocal appStub) {
         AppMeta appMeta = appStub.getAppMeta();
         String appCode = appMeta.getApp().code;
         // 两参 remove：动态重绑时同 code 的新服务可能已覆盖，仅当仍是本服务时才移除
         localApps.remove(appCode, appStub);
+        return appCode;
     }
 
     @Override
@@ -192,8 +197,9 @@ public class RegistryImpl implements Registry, MetricProvider {
         // 若先 put 后填，新对象会短暂带着 lastRefreshTime=0 出现，被立即剔除（实例周期性抖动的根因之一）。
         // 重复注册同样要填：新对象的 lastRefreshTime 为 0，不填则重注册恢复路径必然被健康检查删除。
         instanceInfo.refreshTime();
-        remoteInstances.put(instanceInfo.getId(), instanceInfo);
+        InstanceInfo previous = remoteInstances.put(instanceInfo.getId(), instanceInfo);
         registryDataVersion.incrementAndGet();
+        logInstanceChange(previous == null ? "bind" : "update", instanceInfo);
 
         // 同一主机和端口的实例重新上线，之前留下的离线记录作废
         synchronized (offlineInstances) {
@@ -206,6 +212,7 @@ public class RegistryImpl implements Registry, MetricProvider {
         InstanceInfo removed = remoteInstances.remove(instanceId);
         registryDataVersion.incrementAndGet();
         if (removed == null) return;
+        logInstanceChange("unbind", removed);
 
         // 被移除的实例留一条离线记录供实例中心展示；下线时间取移除的时刻
         synchronized (offlineInstances) {
@@ -214,6 +221,14 @@ public class RegistryImpl implements Registry, MetricProvider {
                 offlineInstances.remove(offlineInstances.keySet().iterator().next());
             }
         }
+    }
+
+    private void logInstanceChange(String action, InstanceInfo instanceInfo) {
+        String appCodes = instanceInfo.getAppMetas().stream()
+                .map(appMeta -> appMeta.getApp().code).collect(Collectors.joining(","));
+        logger.info(String.format("%s instance: %s:%s, apps: %s", action,
+                Logs.sanitize(instanceInfo.getHost()), instanceInfo.getPort(),
+                appCodes.isEmpty() ? "-" : Logs.sanitize(appCodes)));
     }
 
     @Override

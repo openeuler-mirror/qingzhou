@@ -4,17 +4,14 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.component.annotations.ReferenceCardinality;
-import org.osgi.service.component.annotations.ReferencePolicy;
-import qingzhou.ai.Constants;
+import org.osgi.service.component.annotations.*;
 import qingzhou.ai.SkillService;
 import qingzhou.ai.ToolService;
+import qingzhou.registry.web.AssetLedgerHandler;
 
 /**
  * 「资产台账」技能：与控制台「资产台账」页同名，回答平台的实例和应用部署情况。
- * 页面接口与技能工具取同一份数据，见 {@link qingzhou.registry.web.LedgerHandler}。
+ * 页面接口与技能工具取同一份数据，见 {@link AssetLedgerHandler}。
  */
 @Component(property = {
         SkillService.SKILL_NAME + "=资产台账",
@@ -22,7 +19,7 @@ import qingzhou.ai.ToolService;
                 "包括实例地址、在线状态、系统信息，以及应用的名称、编码、标签、类型、运行状态和安装路径。" +
                 "当用户想了解有哪些实例和应用、应用在哪些实例上运行或未运行、哪些应用已部署但没有探测到程序时，使用本技能。"})
 public class AssetLedgerSkill implements SkillService {
-    public static final String TOOL_LABEL = Constants.TOOL_LABEL_ASSET_LEDGER;
+    public static final String TOOL_LABEL = "ASSET_LEDGER";
 
     private final Map<ToolService, Map<String, Object>> aiTools = new ConcurrentHashMap<>();
 
