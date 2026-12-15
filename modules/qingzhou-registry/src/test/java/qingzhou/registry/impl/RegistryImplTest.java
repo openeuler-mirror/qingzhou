@@ -9,10 +9,13 @@ import org.osgi.service.cm.ConfigurationAdmin;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import qingzhou.api.AppContext;
+import qingzhou.api.FieldType;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.meta.*;
 import qingzhou.logger.Logger;
+import qingzhou.monitor.api.Metric;
 import qingzhou.registry.*;
+import qingzhou.registry.monitor.AppMonitorMetrics;
 
 public class RegistryImplTest {
     private static final String APP_CODE_1 = "app-one";
@@ -58,6 +61,71 @@ public class RegistryImplTest {
         Assert.assertEquals(registry.getLocalApp(APP_CODE_1), second);
         Assert.assertNotSame(registry.getLocalApp(APP_CODE_1), first);
         Assert.assertEquals(registry.getAllLocalApps().size(), 1);
+    }
+
+    @Test(timeOut = 45_000)
+    public void rebindApp_monitorFailuresFollowCurrentInstance() throws InterruptedException {
+        RegistryImpl registry = newRegistry();
+        AppStubLocal old = failingMonitor(APP_CODE_1);
+        AppStubLocal removed = failingMonitor("removed");
+        registry.bindApp(old);
+        registry.bindApp(failingMonitor(APP_CODE_2));
+        registry.bindApp(removed);
+
+        AppMonitorMetrics monitor = new AppMonitorMetrics();
+        setField(monitor, "registry", registry);
+        setField(monitor, "logger", newLoggerStub());
+        monitor.activate();
+        try {
+            awaitResponseErrors(monitor, 3);
+            registry.bindApp(failingMonitor(APP_CODE_1));
+            registry.unbindApp(old);
+            registry.unbindApp(removed);
+
+            Map<String, Double> failures = new HashMap<>();
+            for (Metric metric : awaitResponseErrors(monitor, 5)) {
+                if ("monitor_target_failures".equals(metric.getName())) {
+                    Assert.assertNull(failures.put(metric.getLabels().get("target"), metric.getValue()));
+                }
+            }
+            Assert.assertEquals(failures.get(APP_CODE_1 + "/stats"), Double.valueOf(1));
+            Assert.assertEquals(failures.get(APP_CODE_2 + "/stats"), Double.valueOf(2));
+            Assert.assertEquals(failures.size(), 2);
+        } finally {
+            monitor.deactivate();
+        }
+    }
+
+    private static AppStubLocal failingMonitor(String appCode) {
+        StubLocalApp stub = new StubLocalApp(appCode) {
+            @Override
+            public void invokeApp(RequestImpl request) {
+                request.getResponse().setSuccess(false);
+            }
+        };
+        Model model = new Model();
+        model.code = "stats";
+        ModelAction action = new ModelAction();
+        action.code = Constants.ACTION_CODE_MONITOR;
+        model.actions.add(action);
+        ModelField field = new ModelField();
+        field.code = "value";
+        field.field_type = FieldType.monitor;
+        model.fields.add(field);
+        stub.getAppMeta().getApp().models.add(model);
+        return stub;
+    }
+
+    // 以快照中的阶段累计数判定轮次，避免按固定时间推测发布时机。
+    private static Set<Metric> awaitResponseErrors(AppMonitorMetrics monitor, int expected) throws InterruptedException {
+        while (true) {
+            Set<Metric> snapshot = monitor.collectMetrics();
+            for (Metric metric : snapshot) {
+                if ("monitor_errors_total".equals(metric.getName()) && "response".equals(metric.getLabels().get("stage"))
+                        && metric.getValue() >= expected) return snapshot;
+            }
+            Thread.sleep(50);
+        }
     }
 
     @Test
@@ -391,7 +459,7 @@ public class RegistryImplTest {
                 });
     }
 
-    private static final class StubLocalApp implements AppStubLocal {
+    private static class StubLocalApp implements AppStubLocal {
         private final AppMeta appMeta;
 
         StubLocalApp(String appCode) {

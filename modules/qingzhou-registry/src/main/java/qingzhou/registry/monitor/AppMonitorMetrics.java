@@ -42,8 +42,8 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
 
     // 采集失败按阶段计数：抓取是只读观测面，单目标失败不得打断整次抓取，失败以 counter 暴露而非静默
     private final Map<String, AtomicLong> errors = new ConcurrentHashMap<>();
-    // 单目标连续失败次数：总失败数看不出「某个应用已长期采不到」，恢复即清零
-    private final Map<String, AtomicLong> targetFailures = new ConcurrentHashMap<>();
+    // 仅轮询线程更新目标表。工作线程只修改本次采集持有的计数器，避免旧实例迟到时影响同名新实例。
+    private Map<String, Target> currentTargets = Collections.emptyMap();
 
     @Activate
     public void activate() {
@@ -63,6 +63,7 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
     @Override
     protected List<Target> targets() {
         List<Target> targets = new ArrayList<>();
+        Map<String, Target> nextTargets = new HashMap<>();
         for (String app : registry.getAllLocalApps()) {
             AppStub stub = registry.getLocalApp(app);
             if (stub == null) continue; // 并发契约：应用可能在枚举期间被卸载
@@ -73,10 +74,16 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
                 // TODO 分页模式（记录型）的模型暂不采集，直接跳过：记录型需按 id 逐条取数，分页实现评估后再开启
                 boolean isPageable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_PAGE.equals(action.code));
                 if (isMonitorable && !isPageable) {
-                    targets.add(new Target(app, model, stub));
+                    String key = targetKey(app, model);
+                    Target previous = currentTargets.get(key);
+                    AtomicLong failures = previous != null && previous.stub == stub ? previous.failures : new AtomicLong();
+                    Target target = new Target(app, model, stub, failures);
+                    nextTargets.put(key, target);
+                    targets.add(target);
                 }
             }
         }
+        currentTargets = nextTargets;
         return targets;
     }
 
@@ -100,7 +107,7 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
             failed("response", target);
             return Collections.emptySet();
         }
-        targetFailures.remove(target.toString()); // 恢复即清零：连续失败次数只在目标持续故障时增长
+        target.failures.set(0);
         Object data = response.getData();
         if (!(data instanceof Map)) return Collections.emptySet(); // 应用未提供监视数据
 
@@ -124,8 +131,13 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         metrics.add(Metric.of("monitor_targets", targetCount, Metric.Type.GAUGE));
         errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
                 Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
-        targetFailures.forEach((target, count) -> metrics.add(Metric.of("monitor_target_failures", count.get(),
-                Metric.Type.GAUGE, Collections.singletonMap("target", target))));
+        currentTargets.forEach((key, target) -> {
+            long failures = target.failures.get();
+            if (failures > 0) {
+                metrics.add(Metric.of("monitor_target_failures", failures,
+                        Metric.Type.GAUGE, Collections.singletonMap("target", key)));
+            }
+        });
         return metrics;
     }
 
@@ -166,23 +178,29 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
 
     private void failed(String stage, Target target) {
         errors.computeIfAbsent(stage, key -> new AtomicLong()).incrementAndGet();
-        targetFailures.computeIfAbsent(target.toString(), key -> new AtomicLong()).incrementAndGet();
+        target.failures.incrementAndGet();
+    }
+
+    private static String targetKey(String app, Model model) {
+        return app + "/" + model.code;
     }
 
     static final class Target {
         private final String app;
         private final Model model;
         private final AppStub stub;
+        private final AtomicLong failures;
 
-        private Target(String app, Model model, AppStub stub) {
+        private Target(String app, Model model, AppStub stub, AtomicLong failures) {
             this.app = app;
             this.model = model;
             this.stub = stub;
+            this.failures = failures;
         }
 
         @Override
         public String toString() {
-            return app + "/" + model.code;
+            return targetKey(app, model);
         }
     }
 }
