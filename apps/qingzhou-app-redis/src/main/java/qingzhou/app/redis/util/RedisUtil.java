@@ -28,7 +28,7 @@ public class RedisUtil {
 
     private JedisPool jedisPool;
     private JedisSentinelPool jedisSentinelPool;
-    private JedisCluster jedisCluster;
+    private volatile JedisCluster jedisCluster;
 
     private volatile boolean connected = false;
     private volatile String redisVersion;
@@ -38,8 +38,19 @@ public class RedisUtil {
     private volatile Map<String, String> cachedAggregatedInfo;
     private volatile long cachedAggregatedInfoTime = 0;
     private static final long MONITOR_CACHE_MS = 10_000;
-    private volatile Set<String> cachedMasterAddresses;
-    private long masterAddressesTime;
+    private volatile ClusterRoles cachedRoles;
+
+    private static final class ClusterRoles {
+        final Map<String, ConnectionPool> nodes;
+        final Set<String> masters;
+        final long readTime;
+
+        ClusterRoles(Map<String, ConnectionPool> nodes, Set<String> masters, long readTime) {
+            this.nodes = nodes;
+            this.masters = masters;
+            this.readTime = readTime;
+        }
+    }
 
     public void init(Properties props) {
         mode = props.getProperty("redis.mode", "standalone");
@@ -109,7 +120,7 @@ public class RedisUtil {
 
     private String getClusterVersion() {
         try {
-            Map<String, ConnectionPool> nodes = jedisCluster.getClusterNodes();
+            Map<String, ConnectionPool> nodes = executeWithCluster(JedisCluster::getClusterNodes);
             if (!nodes.isEmpty()) {
                 try (Jedis jedis = new Jedis(nodes.values().iterator().next().getResource())) {
                     String info = jedis.info("Server");
@@ -322,24 +333,21 @@ public class RedisUtil {
     }
 
 
+    private String nodeRole(Jedis jedis) {
+        return parseInfo("Replication", jedis.info("Replication")).getOrDefault("role", "unknown");
+    }
+
     public Map<String, String> nodeHealth() {
         Map<String, String> result = new LinkedHashMap<>();
         if (isCluster()) {
-            Map<String, ConnectionPool> nodes = jedisCluster.getClusterNodes();
+            Map<String, ConnectionPool> nodes = executeWithCluster(JedisCluster::getClusterNodes);
             for (Map.Entry<String, ConnectionPool> entry : nodes.entrySet()) {
                 String addr = entry.getKey();
                 try (Jedis jedis = new Jedis(entry.getValue().getResource())) {
                     long start = System.currentTimeMillis();
                     jedis.ping();
                     long latency = System.currentTimeMillis() - start;
-                    String info = jedis.info("Replication");
-                    String role = "unknown";
-                    for (String line : info.split("\r?\n")) {
-                        if (line.startsWith("role:")) {
-                            role = line.substring(5).trim();
-                            break;
-                        }
-                    }
+                    String role = nodeRole(jedis);
                     result.put(addr, addr + "|" + role + "|ok|" + latency + "ms");
                 } catch (Exception e) {
                     result.put(addr, addr + "|unknown|error|" + e.getMessage());
@@ -440,7 +448,7 @@ public class RedisUtil {
         if (now - lastHealthCheckTime > HEALTH_CHECK_INTERVAL) {
             try {
                 // 节点角色查询失败不代表集群连接已断开。
-                if (isCluster()) jedisCluster.ping();
+                if (isCluster()) executeWithCluster(JedisCluster::ping);
                 else execute(jedis -> jedis.ping());
                 lastHealthCheckTime = now;
                 return true;
@@ -484,10 +492,11 @@ public class RedisUtil {
 
 
     public <T> T executeWithCluster(Function<JedisCluster, T> function) {
-        if (jedisCluster == null) {
+        JedisCluster cluster = jedisCluster;
+        if (cluster == null) {
             throw new JedisException("Redis 集群连接未初始化");
         }
-        return function.apply(jedisCluster);
+        return function.apply(cluster);
     }
 
 
@@ -501,11 +510,8 @@ public class RedisUtil {
     }
 
     private void executeOnClusterNodes(Consumer<Jedis> consumer, boolean includeReplicas) {
-        if (jedisCluster == null) {
-            throw new JedisException("Redis 集群连接未初始化");
-        }
-        Set<String> masters = includeReplicas ? Collections.emptySet() : masterAddresses();
-        Map<String, ConnectionPool> clusterNodes = jedisCluster.getClusterNodes();
+        Map<String, ConnectionPool> clusterNodes = executeWithCluster(JedisCluster::getClusterNodes);
+        Set<String> masters = includeReplicas ? Collections.emptySet() : masterAddresses(clusterNodes);
         for (Map.Entry<String, ConnectionPool> entry : clusterNodes.entrySet()) {
             if (!includeReplicas && !masters.contains(entry.getKey())) continue;
             try (Jedis jedis = new Jedis(entry.getValue().getResource())) {
@@ -516,45 +522,53 @@ public class RedisUtil {
     }
 
 
-    // 主从切换不一定改变节点地址，每次遍历使用同一份有时限的角色快照。
-    private synchronized Set<String> masterAddresses() {
+    // 连接池变化立即刷新；地址不变的主从切换由缓存过期触发。网络请求不持有实例锁。
+    private Set<String> masterAddresses(Map<String, ConnectionPool> nodes) {
         long now = System.currentTimeMillis();
-        if (cachedMasterAddresses != null && now - masterAddressesTime < MONITOR_CACHE_MS) {
-            return cachedMasterAddresses;
+        ClusterRoles cached = cachedRoles;
+        if (cached != null && now - cached.readTime < MONITOR_CACHE_MS && cached.nodes.equals(nodes)) {
+            return cached.masters;
         }
 
-        Map<String, ConnectionPool> nodes = jedisCluster.getClusterNodes();
-        JedisException lastFailure = null;
+        Set<String> masters = new HashSet<>();
+        Set<String> unresolved = new HashSet<>(nodes.keySet());
         for (ConnectionPool pool : nodes.values()) {
             try (Jedis jedis = new Jedis(pool.getResource())) {
-                Set<String> masters = new HashSet<>();
                 for (String line : jedis.clusterNodes().split("\n")) {
                     String[] parts = line.split("\\s+");
-                    if (parts.length >= 3 && parts[2].contains("master")) {
-                        masters.add(parts[1].split("@")[0]);
-                    }
+                    if (parts.length < 3) continue;
+                    String address = parts[1].split("@", 2)[0];
+                    if (!nodes.containsKey(address)) continue;
+                    if (parts[2].contains("master")) masters.add(address);
+                    else if (!parts[2].contains("slave")) continue;
+                    unresolved.remove(address);
                 }
-                if (Collections.disjoint(masters, nodes.keySet())) continue;
-                cachedMasterAddresses = masters;
-                masterAddressesTime = now;
-                return masters;
+                break;
             } catch (JedisException e) {
-                lastFailure = e;
+                // 单个节点不可用时，尝试从其他节点读取拓扑。
+                continue;
             }
         }
-        throw new JedisException("无法获取 Redis 集群主节点信息", lastFailure);
+
+        // 拓扑不可读或通告地址与连接池不一致时，只对未识别的连接核实角色。
+        for (String address : unresolved) {
+            try (Jedis jedis = new Jedis(nodes.get(address).getResource())) {
+                String role = nodeRole(jedis);
+                if ("master".equals(role)) masters.add(address);
+                else if (!"slave".equals(role) && !"replica".equals(role)) {
+                    throw new JedisException("无法确认 Redis 集群节点角色");
+                }
+            }
+        }
+        if (masters.isEmpty()) throw new JedisException("集群无可用主节点");
+        cachedRoles = new ClusterRoles(nodes, masters, now);
+        return masters;
     }
 
 
     public <T> T executeOnFirstClusterNode(Function<Jedis, T> function) {
-        if (jedisCluster == null) {
-            throw new JedisException("Redis 集群连接未初始化");
-        }
-        Map<String, ConnectionPool> clusterNodes = jedisCluster.getClusterNodes();
-        if (clusterNodes.isEmpty()) {
-            throw new JedisException("集群无可用节点");
-        }
-        Set<String> masters = masterAddresses();
+        Map<String, ConnectionPool> clusterNodes = executeWithCluster(JedisCluster::getClusterNodes);
+        Set<String> masters = masterAddresses(clusterNodes);
         for (Map.Entry<String, ConnectionPool> entry : clusterNodes.entrySet()) {
             if (masters.contains(entry.getKey())) {
                 try (Jedis jedis = new Jedis(entry.getValue().getResource())) {
@@ -568,7 +582,7 @@ public class RedisUtil {
     public void close() {
         connected = false;
         redisVersion = null;
-        cachedMasterAddresses = null;
+        cachedRoles = null;
         cachedAggregatedInfo = null;
         cachedAggregatedInfoTime = 0;
         try {
@@ -585,11 +599,10 @@ public class RedisUtil {
             }
         } catch (Exception ignored) {
         }
+        JedisCluster cluster = jedisCluster;
+        jedisCluster = null;
         try {
-            if (jedisCluster != null) {
-                jedisCluster.close();
-                jedisCluster = null;
-            }
+            if (cluster != null) cluster.close();
         } catch (Exception ignored) {
         }
     }
