@@ -43,7 +43,8 @@
                         <Export-Package/>
                         <Import-Package>
                             qingzhou.monitor.api,qingzhou.http.server,
-                            qingzhou.common,qingzhou.json,qingzhou.logger
+                            qingzhou.common,qingzhou.json,qingzhou.logger,
+                            com.sun.management
                         </Import-Package>
                     </instructions>
                 </configuration>
