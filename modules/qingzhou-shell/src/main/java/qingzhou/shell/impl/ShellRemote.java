@@ -50,7 +50,6 @@ public class ShellRemote {
         byte[] aad = agentDomainService.aadForAgent(instance.getId(), ShellService.REMOTE_SHELL_URI);
         byte[] encrypted = cipher.encrypt(requestJson.getBytes(StandardCharsets.UTF_8), aad);
         Response response = httpClient.send(httpClient.buildRequest(url)
-                .trustAllCertificates() // 受控内网降级：跳过注册中心自签证书校验，需 allow_ssl_trust_all=true
                 .connectTimeout(TIMEOUT_MILLIS)
                 .readTimeout(TIMEOUT_MILLIS)
                 .method(HttpMethod.POST)

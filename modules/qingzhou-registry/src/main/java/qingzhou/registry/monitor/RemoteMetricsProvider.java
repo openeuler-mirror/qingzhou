@@ -109,7 +109,6 @@ public class RemoteMetricsProvider extends SnapshotPoller<String> implements Met
             // 端点要求非空请求体：全量快照无输入参数，发固定占位
             byte[] encrypted = cipher.encrypt("{}".getBytes(StandardCharsets.UTF_8), aad);
             Response response = httpClient.send(httpClient.buildRequest(url)
-                    .trustAllCertificates() // 受控内网降级：跳过注册中心自签证书校验，需 allow_ssl_trust_all=true
                     .connectTimeout(FETCH_TIMEOUT_MILLIS)
                     .readTimeout(FETCH_TIMEOUT_MILLIS)
                     .method(HttpMethod.POST)

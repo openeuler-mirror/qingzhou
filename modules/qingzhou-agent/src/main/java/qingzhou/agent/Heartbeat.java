@@ -143,7 +143,6 @@ public class Heartbeat implements MetricProvider {
                     + (payload.parameter.isEmpty() ? "" : "&" + payload.parameter);
             byte[] encrypted = payload.cipher.encrypt(payload.data.getBytes(StandardCharsets.UTF_8), payload.aad);
             Request request = httpClient.buildRequest(requestUrl)
-                    .trustAllCertificates() // 受控内网降级：跳过注册中心自签证书校验，需 allow_ssl_trust_all=true
                     .connectTimeout(REQUEST_TIMEOUT_MILLIS)
                     .readTimeout(REQUEST_TIMEOUT_MILLIS)
                     .method(HttpMethod.POST)
