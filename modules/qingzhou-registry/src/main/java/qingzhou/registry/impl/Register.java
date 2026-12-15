@@ -156,12 +156,13 @@ public class Register implements HttpHandler {
         }
     }
 
-    // 续期报文顺带上报 JVM 信息：只更新非空值，旧版本 agent 的续期报文不带这些字段，中心保持已有值
+    // 续期报文顺带上报进程、JVM 与实例目录：只更新非空值，旧版本 agent 的续期报文不带这些字段，中心保持已有值
     private static void refreshRuntimeInfo(InstanceInfo exists, InstanceInfo renewed) {
         if (renewed.getPid() > 0) exists.setPid(renewed.getPid());
         if (isNotEmpty(renewed.getJvmVendor())) exists.setJvmVendor(renewed.getJvmVendor());
         if (isNotEmpty(renewed.getJvmVersion())) exists.setJvmVersion(renewed.getJvmVersion());
         if (isNotEmpty(renewed.getJavaHome())) exists.setJavaHome(renewed.getJavaHome());
+        if (isNotEmpty(renewed.getHome())) exists.setHome(renewed.getHome());
     }
 
     private static boolean isNotEmpty(String value) {

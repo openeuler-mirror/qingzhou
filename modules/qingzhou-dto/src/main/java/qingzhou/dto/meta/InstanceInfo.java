@@ -36,11 +36,13 @@ public class InstanceInfo {
     private String jvmVendor = "";
     private String jvmVersion = "";
     private String javaHome = "";
+    // 实例目录（启动参数 qingzhou.instance）：实例的 apps、conf、data 都在其下，同样随注册上报、续期刷新
+    private String home = "";
 
     private final List<AppMeta> appMetas = new ArrayList<>();
 
     /**
-     * 读取本进程所在机器的系统信息：操作系统、CPU 核数、物理内存总量，以及进程号与 JVM 信息。
+     * 读取本进程所在机器的系统信息：操作系统、CPU 核数、物理内存总量，以及进程号、JVM 信息与实例目录。
      * 物理内存优先经 HotSpot 扩展接口读取，非 HotSpot 的 Linux 环境退读 /proc/meminfo，均拿不到时为 0。
      */
     public void fillSystemInfo() {
@@ -59,6 +61,7 @@ public class InstanceInfo {
         jvmVendor = System.getProperty("java.vendor", "");
         jvmVersion = System.getProperty("java.version", "");
         javaHome = System.getProperty("java.home", "");
+        home = System.getProperty("qingzhou.instance", "");
     }
 
     public String getId() {
@@ -191,6 +194,14 @@ public class InstanceInfo {
 
     public void setJavaHome(String javaHome) {
         this.javaHome = javaHome;
+    }
+
+    public String getHome() {
+        return home;
+    }
+
+    public void setHome(String home) {
+        this.home = home;
     }
 
     private static long getOsTotalMemoryBytes() {

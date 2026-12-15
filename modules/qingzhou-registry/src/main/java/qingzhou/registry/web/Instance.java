@@ -76,6 +76,7 @@ public class Instance extends AbstractMetaHandler {
         item.put("jvmVendor", info.getJvmVendor());
         item.put("jvmVersion", info.getJvmVersion());
         item.put("javaHome", info.getJavaHome());
+        item.put("home", info.getHome());
         return item;
     }
 
