@@ -11,8 +11,8 @@ import java.util.stream.Collectors;
  * 与"总闸未启用则后续参数全部无效"的契约一致。
  * <p>
  * 字段按消费方分组：目录探测的各类数据项由 {@link qingzhou.engine.detection.impl.InstallDirDetector}
- * 分发给各候选来源；进程产物探测只有开关一项，由
- * {@link qingzhou.engine.detection.impl.SpringBootDetector} 读取。
+ * 分发给各候选来源；进程产物探测由 {@link qingzhou.engine.detection.impl.SpringBootDetector} 读取
+ * （manifest 指纹与 jar 内条目前缀两种判据）。
  */
 public final class DetectionAttributes {
     private static final String KEY_PREFIX = "Qingzhou-Detection-";
@@ -26,6 +26,9 @@ public final class DetectionAttributes {
     private static final String PROCESS_JAR_SPRINGBOOT = KEY_PREFIX + "Process-Jar-SpringBoot";
     // 同名前缀的系统属性用于部署期追加排除项，与清单值合并
     private static final String PROCESS_JAR_SPRINGBOOT_EXCLUDE = KEY_PREFIX + "Process-Jar-SpringBoot-Exclude";
+    // 进程产物按 jar 内容识别（外壳是 Spring Boot、身份在内部依赖里的应用）：
+    // jar 内条目路径前缀（逗号分隔，命中任一即确认）；配了即启用该模式，无需另设开关
+    private static final String PROCESS_JAR_ENTRIES = KEY_PREFIX + "Process-Jar-Entries";
 
     private final List<String> featureFileNames;
     private final List<String> envVarNames;
@@ -34,6 +37,7 @@ public final class DetectionAttributes {
     private final Pattern processHomeRegex;
     private final boolean isProcessJarSpringBootEnabled;
     private final List<String> processJarSpringBootExcludes;
+    private final List<String> processJarEntries;
 
     /**
      * 总闸：单独供启动流程判定，不触发其余清单项的解析与校验。
@@ -56,6 +60,7 @@ public final class DetectionAttributes {
         processKeywords = splitCsv(headers.get(PROCESS_KEYWORDS));
         processHomeRegex = compileHomeRegex(headers.get(PROCESS_HOME_REGEX));
         isProcessJarSpringBootEnabled = readBoolean(headers.get(PROCESS_JAR_SPRINGBOOT));
+        processJarEntries = splitCsv(headers.get(PROCESS_JAR_ENTRIES));
 
         // 排除项与扫描根同一套合并口径：清单声明默认值，系统属性用于部署期追加，
         // 统一小写并校验为 jar 文件名（不含路径分隔符），避免"按路径子串"误伤用户自己的服务
@@ -104,6 +109,13 @@ public final class DetectionAttributes {
 
     public boolean isProcessJarSpringBootEnabled() {
         return isProcessJarSpringBootEnabled;
+    }
+
+    /**
+     * jar 内条目路径前缀（如 BOOT-INF/lib/ 下的容器或框架依赖名）；非空即启用 jar 内容模式。
+     */
+    public List<String> processJarEntries() {
+        return processJarEntries;
     }
 
     /**
