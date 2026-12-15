@@ -9,6 +9,7 @@ import redis.clients.jedis.*;
 import redis.clients.jedis.exceptions.JedisException;
 import redis.clients.jedis.params.ScanParams;
 import redis.clients.jedis.resps.ScanResult;
+import redis.clients.jedis.resps.Slowlog;
 
 public class RedisUtil {
 
@@ -42,12 +43,16 @@ public class RedisUtil {
 
     private static final class ClusterRoles {
         final Map<String, ConnectionPool> nodes;
-        final Set<String> masters;
+        final List<ConnectionPool> masters = new ArrayList<>();
+        final boolean isComplete;
         final long readTime;
 
-        ClusterRoles(Map<String, ConnectionPool> nodes, Set<String> masters, long readTime) {
+        ClusterRoles(Map<String, ConnectionPool> nodes, Set<String> masterAddresses, boolean isComplete, long readTime) {
             this.nodes = nodes;
-            this.masters = masters;
+            for (Map.Entry<String, ConnectionPool> entry : nodes.entrySet()) {
+                if (masterAddresses.contains(entry.getKey())) masters.add(entry.getValue());
+            }
+            this.isComplete = isComplete && !masters.isEmpty();
             this.readTime = readTime;
         }
     }
@@ -262,16 +267,17 @@ public class RedisUtil {
 
 
     public long latencyPing() {
-        long start = System.currentTimeMillis();
         try {
-            executeAny(jedis -> {
-                jedis.ping();
-                return null;
-            });
+            return executeAny(this::pingMillis);
         } catch (Exception e) {
             return -1;
         }
-        return System.currentTimeMillis() - start;
+    }
+
+    private long pingMillis(Jedis jedis) {
+        long start = System.nanoTime();
+        jedis.ping();
+        return (System.nanoTime() - start) / 1_000_000;
     }
 
 
@@ -299,6 +305,19 @@ public class RedisUtil {
         }
     }
 
+
+    /** 集群只统计主节点，采集不完整时不把部分结果当作总数。 */
+    public Long getSlowLogTotal() {
+        LongSummaryStatistics counts = new LongSummaryStatistics();
+        boolean isComplete = executeOnAllNodes(jedis -> counts.accept(jedis.slowlogLen()));
+        return isComplete && counts.getCount() > 0 ? counts.getSum() : null;
+    }
+
+    public void forEachSlowLog(Consumer<Slowlog> consumer) {
+        // SLOWLOG GET -1 读取节点当前保留的全部记录，逐节点聚合，避免累积整个集群的原始日志。
+        boolean isComplete = executeOnAllNodes(jedis -> jedis.slowlogGet(-1).forEach(consumer));
+        if (!isComplete) throw new JedisException("Redis 集群慢日志采集不完整");
+    }
 
     public String configGetValue(String key) {
         try {
@@ -344,9 +363,7 @@ public class RedisUtil {
             for (Map.Entry<String, ConnectionPool> entry : nodes.entrySet()) {
                 String addr = entry.getKey();
                 try (Jedis jedis = new Jedis(entry.getValue().getResource())) {
-                    long start = System.currentTimeMillis();
-                    jedis.ping();
-                    long latency = System.currentTimeMillis() - start;
+                    long latency = pingMillis(jedis);
                     String role = nodeRole(jedis);
                     result.put(addr, addr + "|" + role + "|ok|" + latency + "ms");
                 } catch (Exception e) {
@@ -472,15 +489,16 @@ public class RedisUtil {
         return isCluster() ? executeOnFirstClusterNode(function) : execute(function);
     }
 
-    private void executeOnAllNodes(Consumer<Jedis> consumer) {
+    private boolean executeOnAllNodes(Consumer<Jedis> consumer) {
         if (isCluster()) {
-            executeOnAllClusterNodes(consumer);
-        } else {
-            execute(jedis -> {
-                consumer.accept(jedis);
-                return null;
-            });
+            ClusterRoles roles = clusterRoles(true);
+            boolean isComplete = executeOnClusterNodes(consumer, roles.masters);
+            return isComplete && roles.isComplete;
         }
+        return execute(jedis -> {
+            consumer.accept(jedis);
+            return true;
+        });
     }
 
 
@@ -501,33 +519,43 @@ public class RedisUtil {
 
 
     public void executeOnAllClusterNodes(Consumer<Jedis> consumer) {
-        executeOnClusterNodes(consumer, false);
+        executeOnClusterNodes(consumer, clusterRoles(true).masters);
     }
 
-
-    public void executeOnAllClusterNodesIncludingReplicas(Consumer<Jedis> consumer) {
-        executeOnClusterNodes(consumer, true);
-    }
-
-    private void executeOnClusterNodes(Consumer<Jedis> consumer, boolean includeReplicas) {
-        Map<String, ConnectionPool> clusterNodes = executeWithCluster(JedisCluster::getClusterNodes);
-        Set<String> masters = includeReplicas ? Collections.emptySet() : masterAddresses(clusterNodes);
-        for (Map.Entry<String, ConnectionPool> entry : clusterNodes.entrySet()) {
-            if (!includeReplicas && !masters.contains(entry.getKey())) continue;
-            try (Jedis jedis = new Jedis(entry.getValue().getResource())) {
-                consumer.accept(jedis);
-            } catch (Exception ignored) {
-            }
+    // 写操作及其前置扫描必须先确认全部节点的角色，避免对部分主节点执行后误报成功。
+    public void executeOnAllMastersOrThrow(Consumer<Jedis> consumer) {
+        ClusterRoles roles = clusterRoles(false);
+        if (!roles.isComplete) throw new JedisException("无法确认全部 Redis 集群节点角色");
+        if (!executeOnClusterNodes(consumer, roles.masters)) {
+            throw new JedisException("Redis 集群部分主节点操作失败");
         }
     }
 
 
+    public void executeOnAllClusterNodesIncludingReplicas(Consumer<Jedis> consumer) {
+        executeOnClusterNodes(consumer, executeWithCluster(JedisCluster::getClusterNodes).values());
+    }
+
+    private boolean executeOnClusterNodes(Consumer<Jedis> consumer, Collection<ConnectionPool> pools) {
+        boolean isComplete = true;
+        for (ConnectionPool pool : pools) {
+            try (Jedis jedis = new Jedis(pool.getResource())) {
+                consumer.accept(jedis);
+            } catch (Exception ignored) {
+                isComplete = false;
+            }
+        }
+        return isComplete;
+    }
+
+
     // 连接池变化立即刷新；地址不变的主从切换由缓存过期触发。网络请求不持有实例锁。
-    private Set<String> masterAddresses(Map<String, ConnectionPool> nodes) {
+    private ClusterRoles clusterRoles(boolean allowCached) {
+        Map<String, ConnectionPool> nodes = executeWithCluster(JedisCluster::getClusterNodes);
         long now = System.currentTimeMillis();
         ClusterRoles cached = cachedRoles;
-        if (cached != null && now - cached.readTime < MONITOR_CACHE_MS && cached.nodes.equals(nodes)) {
-            return cached.masters;
+        if (allowCached && cached != null && now - cached.readTime < MONITOR_CACHE_MS && cached.nodes.equals(nodes)) {
+            return cached;
         }
 
         Set<String> masters = new HashSet<>();
@@ -551,32 +579,28 @@ public class RedisUtil {
         }
 
         // 拓扑不可读或通告地址与连接池不一致时，只对未识别的连接核实角色。
+        boolean isComplete = true;
         for (String address : unresolved) {
             try (Jedis jedis = new Jedis(nodes.get(address).getResource())) {
                 String role = nodeRole(jedis);
                 if ("master".equals(role)) masters.add(address);
-                else if (!"slave".equals(role) && !"replica".equals(role)) {
-                    throw new JedisException("无法确认 Redis 集群节点角色");
-                }
+                else if (!"slave".equals(role) && !"replica".equals(role)) isComplete = false;
+            } catch (JedisException e) {
+                isComplete = false;
             }
         }
-        if (masters.isEmpty()) throw new JedisException("集群无可用主节点");
-        cachedRoles = new ClusterRoles(nodes, masters, now);
-        return masters;
+        ClusterRoles roles = new ClusterRoles(nodes, masters, isComplete, now);
+        cachedRoles = roles.isComplete ? roles : null;
+        return roles;
     }
 
 
     public <T> T executeOnFirstClusterNode(Function<Jedis, T> function) {
-        Map<String, ConnectionPool> clusterNodes = executeWithCluster(JedisCluster::getClusterNodes);
-        Set<String> masters = masterAddresses(clusterNodes);
-        for (Map.Entry<String, ConnectionPool> entry : clusterNodes.entrySet()) {
-            if (masters.contains(entry.getKey())) {
-                try (Jedis jedis = new Jedis(entry.getValue().getResource())) {
-                    return function.apply(jedis);
-                }
-            }
+        List<ConnectionPool> masters = clusterRoles(true).masters;
+        if (masters.isEmpty()) throw new JedisException("集群无可用主节点");
+        try (Jedis jedis = new Jedis(masters.get(0).getResource())) {
+            return function.apply(jedis);
         }
-        throw new JedisException("集群无可用主节点");
     }
 
     public void close() {
@@ -633,18 +657,19 @@ public class RedisUtil {
         if (cached != null && now - cachedAggregatedInfoTime < MONITOR_CACHE_MS) {
             return cached;
         }
-        Map<String, String> fresh = computeAggregatedInfo();
-        cachedAggregatedInfo = fresh;
-        cachedAggregatedInfoTime = now;
+        Map<String, String> fresh = new LinkedHashMap<>();
+        if (computeAggregatedInfo(fresh)) {
+            cachedAggregatedInfo = fresh;
+            cachedAggregatedInfoTime = now;
+        }
         return fresh;
     }
 
-    private Map<String, String> computeAggregatedInfo() {
-        Map<String, String> aggregated = new LinkedHashMap<>();
+    private boolean computeAggregatedInfo(Map<String, String> aggregated) {
         if (isCluster()) {
-            executeOnAllClusterNodes(jedis -> {
+            boolean isComplete = executeOnAllNodes(jedis -> {
+                String info = jedis.info();
                 try {
-                    String info = jedis.info();
                     Map<String, String> serverInfo = parseInfo("Server", info);
                     Map<String, String> clientsInfo = parseInfo("Clients", info);
                     Map<String, String> memoryInfo = parseInfo("Memory", info);
@@ -730,6 +755,7 @@ public class RedisUtil {
             aggregated.putIfAbsent("evicted_keys", "0");
             aggregated.putIfAbsent("keyspace_hits", "0");
             aggregated.putIfAbsent("keyspace_misses", "0");
+            return isComplete;
         } else {
             return execute(jedis -> {
                 String info = jedis.info();
@@ -764,10 +790,9 @@ public class RedisUtil {
                 aggregated.put("evicted_keys", statsInfo.getOrDefault("evicted_keys", "0"));
                 aggregated.put("keyspace_hits", String.valueOf(hitVal));
                 aggregated.put("keyspace_misses", String.valueOf(missVal));
-                return aggregated;
+                return true;
             });
         }
-        return aggregated;
     }
 
     public static String formatBytes(long bytes) {

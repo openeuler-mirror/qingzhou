@@ -25,7 +25,7 @@ public class AppAudit extends RedisModelBase implements Page, Show {
     public String timestamp;
     @ModelField(list = true, show = true, search = true, name = {"操作人", "en:Operator"}, info = {"操作人标识", "en:Operator identifier"})
     public String operator;
-    @ModelField(list = true, show = true, search = true, options = {"add", "update", "delete", "execute", "switch", "confirm"}, input_type = InputType.select, name = {"操作类型", "en:Operation Type"}, info = {"操作类型", "en:Type of operation"})
+    @ModelField(list = true, show = true, search = true, options = {"add", "update", "delete", "execute", "switch", "confirm", "clearSlowLog"}, input_type = InputType.select, name = {"操作类型", "en:Operation Type"}, info = {"操作类型", "en:Type of operation"})
     public String operationType;
     @ModelField(list = true, show = true, name = {"目标类型", "en:Target Type"}, info = {"被操作模型或资源", "en:Target model or resource"})
     public String targetType;

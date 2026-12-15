@@ -800,7 +800,7 @@ public class KeyBrowser extends RedisModelBase implements Page, Add, Delete, Sho
             int nodeCount = Math.max(1, util.executeWithCluster(JedisCluster::getClusterNodes).size());
             int perNodeLimit = Math.max(1000, MAX_SCAN_COUNT / nodeCount);
             final int limit = perNodeLimit;
-            util.executeOnAllClusterNodes(jedis -> scanKeys(jedis, pattern, keySet, limit));
+            util.executeOnAllMastersOrThrow(jedis -> scanKeys(jedis, pattern, keySet, limit));
         } else {
             util.execute(jedis -> {
                 scanKeys(jedis, pattern, keySet, MAX_SCAN_COUNT);

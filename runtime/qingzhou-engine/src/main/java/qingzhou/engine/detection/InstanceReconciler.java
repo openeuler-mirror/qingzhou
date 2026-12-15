@@ -1,11 +1,10 @@
 package qingzhou.engine.detection;
 
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.*;
 
 import org.osgi.framework.*;
+import qingzhou.engine.Log;
 import qingzhou.engine.detection.impl.InstallDirDetector;
 import qingzhou.engine.detection.impl.SpringBootDetector;
 
@@ -15,7 +14,6 @@ import qingzhou.engine.detection.impl.SpringBootDetector;
  */
 public class InstanceReconciler {
     private static final String RECONCILER_NAME = "qz-detector";
-    private static final DateTimeFormatter LOG_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     // 所有 bundle 的探测任务共用单线程，任务间天然串行：共享的进程快照因此无需加锁
     private static final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, RECONCILER_NAME);
@@ -89,7 +87,7 @@ public class InstanceReconciler {
             }
         } catch (Exception e) {
             // 捕获并打印，保证任务不被取消；引导模块先于日志体系启动，只能直写 stderr
-            logWarn(RECONCILER_NAME + " task error: " + e.getMessage());
+            Log.warn(RECONCILER_NAME + " task error: " + e.getMessage());
         }
     }
 
@@ -101,7 +99,7 @@ public class InstanceReconciler {
                 running.remove(path);
             } catch (BundleException e) {
                 // 停止失败保留 running，下一拍重试；其余实例不受影响
-                logWarn("App " + symbolicName + " failed to stop, path: " + path + " : " + e.getMessage());
+                Log.warn("App " + symbolicName + " failed to stop, path: " + path + " : " + e.getMessage());
             }
         }
     }
@@ -132,7 +130,7 @@ public class InstanceReconciler {
             running.put(path, seq);
         } catch (Exception e) {
             // 执行器已清理半成品，下一拍按新序号重试
-            logWarn("App " + symbolicName + " failed to start, path: " + path + " : " + e.getMessage());
+            Log.warn("App " + symbolicName + " failed to start, path: " + path + " : " + e.getMessage());
         }
     }
 
@@ -141,7 +139,7 @@ public class InstanceReconciler {
             bundleInstances.start(0, null, null);
             isPlaceholderRunning = true;
         } catch (Exception e) {
-            logWarn("App " + symbolicName + " failed to start placeholder: " + e.getMessage());
+            Log.warn("App " + symbolicName + " failed to start placeholder: " + e.getMessage());
         }
     }
 
@@ -152,12 +150,8 @@ public class InstanceReconciler {
             return true;
         } catch (BundleException e) {
             // 停止失败留到下一拍重试，本拍不让真实实例与占位并存
-            logWarn("App " + symbolicName + " failed to stop placeholder: " + e.getMessage());
+            Log.warn("App " + symbolicName + " failed to stop placeholder: " + e.getMessage());
             return false;
         }
-    }
-    
-    private static void logWarn(String message) {
-        System.err.println(LocalDateTime.now().format(LOG_TIME_FORMAT) + " [WARN] " + message);
     }
 }
