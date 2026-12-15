@@ -71,7 +71,8 @@ public class AuthManager {
 
     private void audit(String detail, HttpRequest httpRequest) {
         auditLogger.record(AuditEvent.of("", "authenticate", "auth", "", false,
-                httpRequest.getRemoteHost(), httpRequest.getTraceId(), detail));
+                httpRequest.getRemoteHost(), httpRequest.getTraceId(), detail,
+                httpRequest.getHeader("User-Agent")));
     }
 
     // 误锁会把同 IP 下全部正常用户挡在门外，锁定水位须可观测；指标出口在 impl 包，故须公开

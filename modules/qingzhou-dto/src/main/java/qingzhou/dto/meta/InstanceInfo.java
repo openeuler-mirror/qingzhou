@@ -30,11 +30,18 @@ public class InstanceInfo {
     private String os = "";
     private int cpuCores;
     private long totalMemoryBytes;
+    // 实例所在进程的 JVM 信息：同样在注册时读取并随注册报文上报，续期心跳会刷新
+    private long pid;
+    private String jvmVendor = "";
+    private String jvmVersion = "";
+    private String javaHome = "";
+    // 实例目录（启动参数 qingzhou.instance）：实例的 apps、conf、data 都在其下，同样随注册上报、续期刷新
+    private String home = "";
 
     private final List<AppMeta> appMetas = new ArrayList<>();
 
     /**
-     * 读取本进程所在机器的系统信息：操作系统、CPU 核数、物理内存总量。
+     * 读取本进程所在机器的系统信息：操作系统、CPU 核数、物理内存总量，以及进程号、JVM 信息与实例目录。
      * 物理内存总量经 OsMemory 读取（含平台兜底），仍拿不到时上报 0，由前端按未知处理。
      */
     public void fillSystemInfo() {
@@ -42,6 +49,19 @@ public class InstanceInfo {
         cpuCores = Runtime.getRuntime().availableProcessors();
         long total = OsMemory.totalBytes();
         totalMemoryBytes = total > 0 ? total : 0;
+
+        // JDK 8 没有 ProcessHandle：进程号取运行时名称 "<pid>@<主机名>" 里 @ 之前的部分
+        String runtimeName = ManagementFactory.getRuntimeMXBean().getName();
+        int at = runtimeName.indexOf('@');
+        try {
+            pid = Long.parseLong(at < 0 ? runtimeName : runtimeName.substring(0, at));
+        } catch (NumberFormatException ignored) {
+            // 运行时没按该约定给出名称：进程号未知，保持 0，由前端按未知处理
+        }
+        jvmVendor = System.getProperty("java.vendor", "");
+        jvmVersion = System.getProperty("java.version", "");
+        javaHome = System.getProperty("java.home", "");
+        home = System.getProperty("qingzhou.instance", "");
     }
 
     public String getId() {

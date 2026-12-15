@@ -27,7 +27,7 @@ public class HistoryMetricsCollectorTest {
     public void history_beforeFirstCollect_isEmpty() throws Exception {
         HistoryMetricsCollector collector = newCollector();
         try {
-            Map<String, Object> body = collector.history(0, System.currentTimeMillis() + 1000, "zh");
+            Map<String, Object> body = collector.history(0, System.currentTimeMillis() + 1000, "zh", true);
             Assert.assertEquals(body.get("collectedAt"), 0L);
             Assert.assertTrue(((List<?>) body.get("current")).isEmpty());
             Assert.assertTrue(((List<?>) body.get("series")).isEmpty());
@@ -43,13 +43,27 @@ public class HistoryMetricsCollectorTest {
         try {
             bind(collector, new StubProvider(metrics("value_a", 42)), "src");
             invokeCollect(collector);
-            Map<String, Object> body = collector.history(0, System.currentTimeMillis() + 1000, "zh");
+            Map<String, Object> body = collector.history(0, System.currentTimeMillis() + 1000, "zh", true);
             Assert.assertTrue((Long) body.get("collectedAt") > 0);
             Assert.assertTrue((Long) body.get("durationMillis") >= 0);
             // 快照发布时留存必须已写入：current 非空即证明 append 先于快照可见
             Assert.assertEquals(((List<?>) body.get("current")).size(), 1, "current 不得为空");
             Assert.assertFalse(((List<?>) body.get("series")).isEmpty());
             Assert.assertTrue(((Map<?, ?>) body.get("failedProviders")).isEmpty());
+        } finally {
+            shutdown(collector);
+        }
+    }
+
+    @Test
+    public void history_withoutHistory_returnsCurrentOnly() throws Exception {
+        HistoryMetricsCollector collector = newCollector();
+        try {
+            bind(collector, new StubProvider(metrics("value_a", 42)), "src");
+            invokeCollect(collector);
+            Map<String, Object> body = collector.history(0, System.currentTimeMillis() + 1000, "zh", false);
+            Assert.assertEquals(((List<?>) body.get("current")).size(), 1);
+            Assert.assertTrue(((List<?>) body.get("series")).isEmpty());
         } finally {
             shutdown(collector);
         }
@@ -65,7 +79,7 @@ public class HistoryMetricsCollectorTest {
             bind(collector, other, "dup"); // 同 id 的不同实例：防叠只针对正在采集的那一个
             runningSet(collector).add(busy); // 模拟上一轮超时残留
             invokeCollect(collector);
-            Map<String, Object> body = collector.history(0, System.currentTimeMillis() + 1000, "zh");
+            Map<String, Object> body = collector.history(0, System.currentTimeMillis() + 1000, "zh", true);
             Assert.assertEquals(((Map<?, ?>) body.get("failedProviders")).get("dup"), "busy");
             List<?> current = (List<?>) body.get("current");
             Assert.assertEquals(current.size(), 1, "同 id 的另一实例不得被误判 busy");
@@ -81,7 +95,7 @@ public class HistoryMetricsCollectorTest {
         bind(collector, new StubProvider(metrics("value_a", 42)), "src");
         invokeCollect(collector);
         collector.stop();
-        Map<String, Object> body = collector.history(0, System.currentTimeMillis() + 1000, "zh");
+        Map<String, Object> body = collector.history(0, System.currentTimeMillis() + 1000, "zh", true);
         Assert.assertEquals(body.get("collectedAt"), 0L);
         Assert.assertTrue(((List<?>) body.get("current")).isEmpty());
         Assert.assertTrue(((List<?>) body.get("series")).isEmpty());

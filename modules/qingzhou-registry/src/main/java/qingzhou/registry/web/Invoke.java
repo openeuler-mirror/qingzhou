@@ -165,7 +165,8 @@ public class Invoke implements HttpHandler, MetricProvider {
             }
         }
         auditLogger.record(AuditEvent.of(httpRequest.getPrincipal(), request.getAction(), "model", targetId,
-                success, httpRequest.getRemoteHost(), httpRequest.getTraceId(), detail));
+                success, httpRequest.getRemoteHost(), httpRequest.getTraceId(), detail,
+                httpRequest.getHeader("User-Agent")));
     }
 
     // 聚合与流式共用的请求准备：校验路由/应用/权限；错误分支须提前收尾，流式链路不能等到 onComplete

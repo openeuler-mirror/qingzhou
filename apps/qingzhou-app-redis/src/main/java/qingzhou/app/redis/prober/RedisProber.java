@@ -21,6 +21,8 @@ public class RedisProber {
 
     private static final boolean IS_WINDOWS = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win");
     private static final int CONNECT_TIMEOUT = 2000;
+    /** 与 MANIFEST Qingzhou-Detection-Feature-Files 对齐：用于判定安装目录特征文件是否仍在。 */
+    private static final String[] FEATURE_FILES = {"redis-server", "src/redis-server", "redis-server.exe"};
 
     private final AppContext appContext;
     private final Map<String, String> credentials;
@@ -62,7 +64,94 @@ public class RedisProber {
             }
             nodes.add(node);
         }
+
+        // 特征文件仍在但无匹配进程：安装存在、当前未运行；特征文件也不在则返回空（未发现）
+        if (nodes.isEmpty() && featureFileExists(anchor)) {
+            return new Result(notRunningInstances(anchor), null);
+        }
         return aggregate(nodes);
+    }
+
+    private static boolean featureFileExists(String anchor) {
+        for (String rel : FEATURE_FILES) {
+            File feature = new File(anchor, rel.replace('/', File.separatorChar));
+            if (feature.isFile()) return true;
+        }
+        return false;
+    }
+
+    private Map<String, Map<String, String>> notRunningInstances(String anchor) {
+        Map<String, Map<String, String>> instances = new LinkedHashMap<>();
+
+        // 哨兵形态：sentinel.conf 存在时，按 monitor 行还原被监控 master（当前未运行）
+        Conf sentinelConf = readConfFile(new File(anchor, "sentinel.conf"));
+        if (sentinelConf != null && !sentinelConf.sentinelMonitors.isEmpty()) {
+            for (Map.Entry<String, String> m : sentinelConf.sentinelMonitors.entrySet()) {
+                String name = m.getKey();
+                String[] hp = m.getValue().split(":");
+                Map<String, String> master = new LinkedHashMap<>();
+                master.put("id", "sentinel:" + name);
+                master.put("name", name + " [哨兵·未运行]");
+                master.put("topology", "sentinel");
+                master.put("role", "master");
+                master.put("mode", "sentinel");
+                master.put("sentinelMaster", name);
+                master.put("host", hp[0]);
+                master.put("port", hp.length > 1 ? hp[1] : "6379");
+                master.put("password", "");
+                master.put("database", "0");
+                master.put("sentinelNodes", "");
+                master.put("nodes", "");
+                master.put("status", "未运行");
+                master.put("detectedPath", anchor);
+                master.put("pid", "");
+                master.put("version", "");
+                instances.put(master.get("id"), master);
+            }
+            if (!instances.isEmpty()) return instances;
+        }
+
+        // 单机/主从/集群：按 redis.conf 静态推断形态
+        Conf conf = readConfFile(new File(anchor, "redis.conf"));
+        if (conf == null) conf = new Conf("");
+        String topology = "standalone";
+        String role = "master";
+        String mode = "standalone";
+        String nodes = "";
+        if (conf.clusterEnabled) {
+            topology = "cluster";
+            role = "node";
+            mode = "cluster";
+        } else if (conf.replicaHost != null) {
+            topology = "replication";
+            role = "replica";
+            nodes = "master: " + conf.replicaHost + ":" + conf.replicaPort;
+        }
+        Map<String, String> cfg = new LinkedHashMap<>();
+        cfg.put("id", "notrunning");
+        cfg.put("name", anchor + " [未运行]");
+        cfg.put("topology", topology);
+        cfg.put("role", role);
+        cfg.put("host", resolveHost(conf));
+        cfg.put("serverIp", serverIp());
+        cfg.put("port", String.valueOf(conf.port));
+        cfg.put("password", "");
+        cfg.put("database", "0");
+        cfg.put("detectedPath", anchor);
+        cfg.put("pid", "");
+        cfg.put("version", "");
+        cfg.put("status", "未运行");
+        cfg.put("mode", mode);
+        cfg.put("nodes", nodes);
+        instances.put("notrunning", cfg);
+        return instances;
+    }
+
+    private static Conf readConfFile(File file) {
+        if (file == null || !file.isFile()) return null;
+        Conf conf = new Conf("");
+        conf.readConf(file, 0);
+        return conf;
     }
 
     // ---------- 进程枚举 ----------
@@ -180,7 +269,11 @@ public class RedisProber {
         String password = "";
         boolean sentinel;
         private boolean explicitPort;
+        String replicaHost;
+        String replicaPort;
+        boolean clusterEnabled;
         final Map<String, String> sentinelAuthPass = new LinkedHashMap<>();
+        final Map<String, String> sentinelMonitors = new LinkedHashMap<>();
 
         Conf(String args) {
             String confPath = null;
@@ -274,9 +367,22 @@ public class RedisProber {
                         host = value;
                     } else if ("requirepass".equalsIgnoreCase(key)) {
                         password = value;
+                    } else if ("replicaof".equalsIgnoreCase(key) || "slaveof".equalsIgnoreCase(key)) {
+                        String[] parts = value.split("\\s+");
+                        if (parts.length >= 2) {
+                            replicaHost = parts[0];
+                            replicaPort = parts[1];
+                        }
+                    } else if ("cluster-enabled".equalsIgnoreCase(key)) {
+                        clusterEnabled = "yes".equalsIgnoreCase(value);
                     } else if ("sentinel".equalsIgnoreCase(key)
                             && "monitor".equalsIgnoreCase(firstToken(value))) {
                         sentinel = true;
+                        String rest = value.substring(firstToken(value).length()).trim();
+                        String[] parts = rest.split("\\s+");
+                        if (parts.length >= 3) {
+                            sentinelMonitors.put(parts[0], parts[1] + ":" + parts[2]);
+                        }
                     } else if ("sentinel".equalsIgnoreCase(key)
                             && "auth-pass".equalsIgnoreCase(firstToken(value))) {
                         String rest = value.substring(firstToken(value).length()).trim();

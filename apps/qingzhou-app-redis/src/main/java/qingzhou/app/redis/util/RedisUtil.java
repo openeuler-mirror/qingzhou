@@ -567,7 +567,8 @@ public class RedisUtil {
         for (ConnectionPool pool : pools) {
             try (Jedis jedis = new Jedis(pool.getResource())) {
                 consumer.accept(jedis);
-            } catch (Exception ignored) {
+            } catch (JedisException ignored) {
+                // 仅连接/命令失败视为该节点采集不完整；consumer 自身的编程异常向上抛，避免被误报成节点失败
                 isComplete = false;
             }
         }

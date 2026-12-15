@@ -165,7 +165,8 @@ public class ShellHandler implements HttpHandler, MetricProvider {
         String commandText = command == null || command.isEmpty() ? "-" : command;
         String detailText = "command=" + commandText + (detail == null || detail.isEmpty() ? "" : " " + detail);
         auditLogger.record(AuditEvent.of(httpRequest.getPrincipal(), "shell", "instance",
-                instanceId, success, httpRequest.getRemoteHost(), httpRequest.getTraceId(), detailText));
+                instanceId, success, httpRequest.getRemoteHost(), httpRequest.getTraceId(), detailText,
+                httpRequest.getHeader("User-Agent")));
     }
 
     private Map<?, ?> parseBody(HttpRequest httpRequest) {

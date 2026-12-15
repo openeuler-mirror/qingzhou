@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 
@@ -18,9 +19,14 @@ import qingzhou.engine.detection.ProcessSnapshot;
 /**
  * 进程类探测器：以进程命令行 + 产物自证，不自建候选来源，也不经特征文件。
  * <p>
- * 零侵入——只扫描命令行与读本地 jar 的 manifest，不 attach。判据：命令行含 {@code -jar <path>}，
- * 且该 jar/war 的 manifest 含 {@code Spring-Boot-Version} 或 {@code Main-Class} 以
- * {@code org.springframework.boot.loader.} 开头（Spring Boot 打包插件写入的强指纹）。
+ * 零侵入——只扫描命令行与读本地 jar，不 attach。判据：命令行含 {@code -jar <path>}，再按模式二选一：
+ * <ul>
+ * <li>Spring Boot 模式（{@code Process-Jar-SpringBoot}）：jar 的 manifest 含 {@code Spring-Boot-Version}
+ * 或 {@code Main-Class} 以 {@code org.springframework.boot.loader.} 开头（Spring Boot 打包插件写入的强指纹）；</li>
+ * <li>jar 内容模式（{@code Process-Jar-Entries}）：jar 内存在任一配置前缀的条目。
+ * 用于"外壳是 Spring Boot、身份在内部依赖里"的应用：manifest 指纹与普通 Spring Boot 无异、
+ * jar 名不可预知，唯一可靠判据是 BOOT-INF/lib 下的特征依赖。</li>
+ * </ul>
  * <p>
  * 实例 key 为 jar 的规范路径（同一 jar 重启后路径不变，PID 变化不重装实例）；监视凭据为 PID。
  * 同一 jar 多进程会各产一条，去重由调用方按 path 先到先得。
@@ -30,12 +36,17 @@ public class SpringBootDetector implements InstanceDetector {
     private static final long CWD_LOOKUP_TIMEOUT_MILLIS = 5_000;
 
     private final boolean isEnabled;
+    // jar 内容模式：前缀非空即生效，优先于 Spring Boot 模式
+    private final boolean isJarEntriesMode;
+    private final List<String> entryPrefixes;
     private final List<String> excludes;
     private final ProcessSnapshot processSnapshot;
     private final DetectionFacts facts;
 
     public SpringBootDetector(DetectionAttributes attributes, ProcessSnapshot processSnapshot, DetectionFacts facts) {
         isEnabled = attributes.isProcessJarSpringBootEnabled();
+        entryPrefixes = attributes.processJarEntries();
+        isJarEntriesMode = !entryPrefixes.isEmpty();
         excludes = attributes.processJarSpringBootExcludes();
         this.processSnapshot = processSnapshot;
         this.facts = facts;
@@ -43,7 +54,7 @@ public class SpringBootDetector implements InstanceDetector {
 
     @Override
     public List<DetectedInstance> detect() {
-        if (!isEnabled) return Collections.emptyList();
+        if (!isEnabled && !isJarEntriesMode) return Collections.emptyList();
 
         List<ProcessSnapshot.ProcessInfo> infos;
         try {
@@ -64,9 +75,14 @@ public class SpringBootDetector implements InstanceDetector {
             File jarFile = resolveJarFile(jarArg, info.pid);
             if (jarFile == null) continue;
 
-            if (isExcluded(jarFile)) continue;
+            // 排除名单只约束 Spring Boot 模式：jar 内容模式认的是容器依赖，与文件名无关
+            if (!isJarEntriesMode && isExcluded(jarFile)) continue;
 
-            if (!facts.jarVerdict(jarFile, this::isSpringBootJar)) continue;
+            // tag 区分判定规则：多个应用共享事实缓存，同一 jar 在不同模式下的结论不得互相串味
+            boolean hit = isJarEntriesMode
+                    ? facts.jarVerdict("jar-entries:" + String.join(",", entryPrefixes), jarFile, this::hasEntry)
+                    : facts.jarVerdict("springboot", jarFile, this::isSpringBootJar);
+            if (!hit) continue;
 
             detected.add(new DetectedInstance(jarFile, info.pid));
         }
@@ -99,6 +115,23 @@ public class SpringBootDetector implements InstanceDetector {
         String name = jarFile.getName().toLowerCase(Locale.ROOT);
         for (String exclude : excludes) {
             if (name.equals(exclude) || name.startsWith(exclude + "-") || name.startsWith(exclude + ".")) return true;
+        }
+        return false;
+    }
+
+    // jar 内容模式：存在任一配置前缀的条目即命中（前缀由应用清单声明，如 BOOT-INF/lib/ 下的特征依赖名）
+    private boolean hasEntry(File jarFile) {
+        if (!jarFile.isFile()) return false;
+        try (JarFile jar = new JarFile(jarFile)) {
+            Enumeration<JarEntry> entries = jar.entries();
+            while (entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                for (String prefix : entryPrefixes) {
+                    if (name.startsWith(prefix)) return true;
+                }
+            }
+        } catch (Exception e) {
+            // 非 jar / 损坏 / 无权限：静默跳过，不当作命中
         }
         return false;
     }

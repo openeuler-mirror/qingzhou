@@ -99,6 +99,7 @@ public class Register implements HttpHandler {
             if (!trustAdvertisedHost) {
                 exists.setHost(httpRequest.getRemoteHost());
             }
+            refreshRuntimeInfo(exists, parseInstance(requestData));
             exists.refreshTime();
             monitor.recordRenewed();
             httpResponse.status(304);
@@ -153,6 +154,19 @@ public class Register implements HttpHandler {
             // 解密后报文的解析异常不得外泄：Jackson 异常消息携带报文原文（含 instanceSecret），只记类型
             throw new RegistrationException(400, "invalid_payload", "invalid registration payload: " + e.getClass().getSimpleName());
         }
+    }
+
+    // 续期报文顺带上报进程、JVM 与实例目录：只更新非空值，旧版本 agent 的续期报文不带这些字段，中心保持已有值
+    private static void refreshRuntimeInfo(InstanceInfo exists, InstanceInfo renewed) {
+        if (renewed.getPid() > 0) exists.setPid(renewed.getPid());
+        if (isNotEmpty(renewed.getJvmVendor())) exists.setJvmVendor(renewed.getJvmVendor());
+        if (isNotEmpty(renewed.getJvmVersion())) exists.setJvmVersion(renewed.getJvmVersion());
+        if (isNotEmpty(renewed.getJavaHome())) exists.setJavaHome(renewed.getJavaHome());
+        if (isNotEmpty(renewed.getHome())) exists.setHome(renewed.getHome());
+    }
+
+    private static boolean isNotEmpty(String value) {
+        return value != null && !value.isEmpty();
     }
 
     // 注册报文来自不可信请求：解密/解析只保证完整性与结构，字段语义须在落表前逐项校验并 fail-closed

@@ -68,11 +68,12 @@ public final class DetectionFacts {
     }
 
     /**
-     * jar 判定按"路径 + 长度 + 修改时间"缓存：同名 jar 被替换后键即变化，不必等缓存过期。
-     * 判定规则仍由调用方给出，缓存不认识 Spring Boot。
+     * jar 判定按"tag + 路径 + 长度 + 修改时间"缓存：同名 jar 被替换后键即变化，不必等缓存过期。
+     * 判定规则仍由调用方给出，缓存不认识 Spring Boot；tag 区分判定规则——
+     * 多个应用共享本缓存，同一 jar 在不同规则下的结论不得互相串味。
      */
-    public boolean jarVerdict(File jarFile, Predicate<File> verdict) {
-        String key = jarFile.getAbsolutePath() + '|' + jarFile.length() + '|' + jarFile.lastModified();
+    public boolean jarVerdict(String tag, File jarFile, Predicate<File> verdict) {
+        String key = tag + '|' + jarFile.getAbsolutePath() + '|' + jarFile.length() + '|' + jarFile.lastModified();
         return lookup(jarVerdicts, key, () -> verdict.test(jarFile)).value;
     }
 
