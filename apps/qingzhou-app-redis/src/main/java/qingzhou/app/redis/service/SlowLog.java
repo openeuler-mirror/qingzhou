@@ -3,6 +3,7 @@ package qingzhou.app.redis.service;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
+import qingzhou.api.Request;
 import qingzhou.api.action.Delete;
 import qingzhou.api.action.Page;
 import qingzhou.api.annotations.Model;
@@ -15,7 +16,7 @@ import redis.clients.jedis.resps.Slowlog;
 @Model(code = "slowLog", icon = "Clock", menu = "redis-monitor", order = 4, roles = "viewer,operator,admin",
         name = {"慢查询日志", "en:Slow Log"},
         info = {"查看 Redis 慢查询日志，用于排查性能问题。", "en:View Redis slow query logs for performance diagnosis."})
-@ModelAction(code = "delete", list_head = true, icon = "Delete", name = {"清空", "en:Clear"}, confirm = {"确认清空慢查询日志？", "en:Confirm clearing the slow log?"}, roles = "operator,admin")
+@ModelAction(code = "delete", roles = "operator,admin")
 public class SlowLog extends RedisModelBase implements Page, Delete {
 
     @ModelField(id = true, list = true, show = true, readonly = true, name = {"日志 ID", "en:Log ID"},
@@ -132,9 +133,18 @@ public class SlowLog extends RedisModelBase implements Page, Delete {
         return false;
     }
 
+    @ModelAction(list_head = true, icon = "Delete", name = {"清空", "en:Clear"}, roles = "operator,admin",
+            confirm = {"确认清空慢查询日志？", "en:Confirm clearing the slow log?"})
+    public void clearSlowLog(Request request) {
+        resetSlowLog();
+    }
 
     @Override
     public void delete(String id) throws Exception {
+        resetSlowLog();
+    }
+
+    private void resetSlowLog() {
         if (getRedisUtil().isCluster()) {
             getRedisUtil().executeOnAllClusterNodes(jedis -> jedis.slowlogReset());
         } else {

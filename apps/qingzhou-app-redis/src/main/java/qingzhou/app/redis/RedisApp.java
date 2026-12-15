@@ -253,7 +253,7 @@ public class RedisApp implements QingzhouApp {
     }
 
     private boolean isWriteAction(String action) {
-        return "add".equals(action) || "update".equals(action) || "delete".equals(action)
+        return "add".equals(action) || "update".equals(action) || "delete".equals(action) || "clearSlowLog".equals(action)
                 || "execute".equals(action) || "switch".equals(action) || "confirm".equals(action)
                 || "namespace".equals(action) || "batchDelete".equals(action) || "kill".equals(action)
                 || "apply".equals(action) || "promoteToMaster".equals(action) || "failover".equals(action)
@@ -261,7 +261,7 @@ public class RedisApp implements QingzhouApp {
     }
 
     private static boolean isDangerousAction(String action) {
-        return "delete".equals(action) || "batchDelete".equals(action)
+        return "delete".equals(action) || "batchDelete".equals(action) || "clearSlowLog".equals(action)
                 || "promoteToMaster".equals(action) || "failover".equals(action) || "clusterFailover".equals(action)
                 || "kill".equals(action) || "apply".equals(action);
     }
