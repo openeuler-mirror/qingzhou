@@ -65,7 +65,7 @@ qingzhou-http-client.allow_ssl_trust_all=是否允许请求显式调用 trustAll
 qingzhou-http-client.ssl_trusted_certificates_path=追加到 JVM 默认信任来源的 PEM 文件，包含一张或多张 X.509 公有证书。支持绝对路径或相对实例目录的路径，留空沿用 JVM 默认信任。
 qingzhou-http-client.ssl_keystore_path=双向 TLS 客户端身份密钥库文件，支持绝对路径或相对实例目录的路径，留空表示不启用客户端身份。
 qingzhou-http-client.ssl_keystore_type=客户端密钥库类型，默认 PKCS12，仅支持 PKCS12 或 JKS。
-qingzhou-http-client.ssl_keystore_password=客户端密钥库口令（明文，兼容 plain: 前缀），配置 ssl_keystore_path 时必填；同一口令用于加载密钥库与解锁私钥，不落日志。
+qingzhou-http-client.ssl_keystore_password=客户端密钥库口令，plain: 前缀表示明文，否则按密文解密；配置 ssl_keystore_path 时必填；同一口令用于加载密钥库与解锁私钥，不落日志。
 # 配置 PEM 或客户端密钥库后，客户端使用独立 SSLContext，无法自动继承程序自定义的 SSLContext；客户端身份仅由上述 ssl_keystore_* 配置承载。
 
 # crypto

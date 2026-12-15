@@ -4,10 +4,13 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import javax.net.ssl.HostnameVerifier;
@@ -26,6 +29,7 @@ import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import org.testng.Assert;
 import org.testng.annotations.Test;
+import qingzhou.crypto.impl.CryptoImpl;
 import qingzhou.http.client.HttpClient;
 import qingzhou.http.client.HttpMethod;
 import qingzhou.http.client.Response;
@@ -171,6 +175,35 @@ public class ConnectionFactoryTest {
             Assert.assertEquals(response.getStatus(), 200);
             Assert.assertEquals(new String(response.getBody(), StandardCharsets.UTF_8), "mtls-ok");
         });
+    }
+
+    @Test
+    public void encryptedKeystorePassword_mtlsServer_presentsClientIdentity() throws Exception {
+        Path instanceDir = Files.createTempDirectory("qingzhou-http-client-test");
+        try {
+            Path conf = Files.createDirectories(instanceDir.resolve("conf"));
+            // 全零密钥仅测试用：长度满足 256 位校验
+            String key = Base64.getEncoder().encodeToString(new byte[32]);
+            Files.write(conf.resolve("secret-key.properties"), ("global=" + key + "\n").getBytes(StandardCharsets.UTF_8));
+            CryptoImpl crypto = new CryptoImpl();
+            crypto.init(Collections.singletonMap("qingzhou.instance", instanceDir.toString()));
+
+            Map<String, String> identity = mtlsClientIdentity();
+            identity.put("ssl_keystore_password", crypto.getGlobalCipher().encrypt(KEYSTORE_PASSWORD));
+            withMtlsServer((mismatchHost, port) -> {
+                HttpClient client = HttpClientImplTest.buildHttpClientImpl(identity, crypto);
+                Response response = client.send(client.buildRequest(url(MATCH_HOST, port))
+                        .method(HttpMethod.GET)
+                        .trustedCertificates(certificate(MTLS_KEYSTORE)));
+
+                Assert.assertEquals(response.getStatus(), 200);
+                Assert.assertEquals(new String(response.getBody(), StandardCharsets.UTF_8), "mtls-ok");
+            });
+        } finally {
+            Files.deleteIfExists(instanceDir.resolve("conf").resolve("secret-key.properties"));
+            Files.deleteIfExists(instanceDir.resolve("conf"));
+            Files.deleteIfExists(instanceDir);
+        }
     }
 
     @Test

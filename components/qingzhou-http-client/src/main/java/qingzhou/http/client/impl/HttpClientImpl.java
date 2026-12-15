@@ -10,12 +10,16 @@ import javax.net.ssl.KeyManager;
 import javax.net.ssl.SSLSocketFactory;
 
 import org.osgi.service.component.annotations.*;
+import qingzhou.crypto.Crypto;
 import qingzhou.http.client.*;
 
 @Component(configurationPid = "qingzhou-http-client", configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class HttpClientImpl implements HttpClient {
     // 并发流式响应线程上限：超出后直接拒绝（快速失败），避免线程无限增长
     private static final int MAX_STREAM_THREADS = 200;
+
+    @Reference
+    private Crypto crypto;
 
     private boolean allowSslTrustAll;
     private SSLSocketFactory defaultSslSocketFactory;
@@ -35,7 +39,7 @@ public class HttpClientImpl implements HttpClient {
 
         // 客户端身份在激活期由实例配置快照一次，配置级与请求级工厂共用，运行期不读 JVM 系统属性
         KeyManager[] clientKeyManagers = CertificateTrust.clientKeyManagers(config.get("ssl_keystore_path"),
-                config.get("ssl_keystore_type"), config.get("ssl_keystore_password"), config.get("qingzhou.instance"));
+                config.get("ssl_keystore_type"), config.get("ssl_keystore_password"), config.get("qingzhou.instance"), crypto);
         ConnectionFactory.getInstance().setClientKeyManagers(clientKeyManagers);
         defaultSslSocketFactory = CertificateTrust.load(config.get("ssl_trusted_certificates_path"), config.get("qingzhou.instance"), clientKeyManagers);
         ConnectionFactory.getInstance().initStandardTrust();

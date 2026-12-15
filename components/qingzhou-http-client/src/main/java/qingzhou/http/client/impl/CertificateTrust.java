@@ -13,6 +13,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.net.ssl.*;
 
+import qingzhou.crypto.Cipher;
+import qingzhou.crypto.Crypto;
+
 final class CertificateTrust {
     private static final Pattern PEM_CERTIFICATE = Pattern.compile(
             "-----BEGIN CERTIFICATE-----[\\s\\S]*?-----END CERTIFICATE-----");
@@ -43,7 +46,7 @@ final class CertificateTrust {
     }
 
     // 客户端身份取自实例配置而非 JVM 系统属性：系统属性可被同容器应用改写或读取，配置在激活期快照后不受运行期污染。
-    static KeyManager[] clientKeyManagers(String keystorePath, String keystoreType, String keystorePassword, String instanceDir) {
+    static KeyManager[] clientKeyManagers(String keystorePath, String keystoreType, String keystorePassword, String instanceDir, Crypto crypto) {
         if (keystorePath == null || keystorePath.trim().isEmpty()) return null;
 
         String type = keystoreType == null || keystoreType.trim().isEmpty()
@@ -54,10 +57,8 @@ final class CertificateTrust {
         if (keystorePassword == null || keystorePassword.trim().isEmpty()) {
             throw new IllegalArgumentException("qingzhou-http-client.ssl_keystore_password is required when ssl_keystore_path is set");
         }
-        // 明文口令；兼容平台 plain: 前缀标记。口令数组用毕清零，不落日志
-        String passwordText = keystorePassword.trim();
-        if (passwordText.startsWith("plain:")) passwordText = passwordText.substring("plain:".length());
-        char[] password = passwordText.toCharArray();
+        // 口令数组用毕清零，不落日志
+        char[] password = resolvePassword(keystorePassword, crypto);
 
         Path path = Paths.get(keystorePath.trim());
         if (!path.isAbsolute()) path = Paths.get(instanceDir).resolve(path);
@@ -72,6 +73,17 @@ final class CertificateTrust {
         } finally {
             Arrays.fill(password, '\0');
         }
+    }
+
+    // 与 server 侧一致：plain: 前缀显式声明明文（不触达全局密钥文件），否则按密文解密
+    private static char[] resolvePassword(String configured, Crypto crypto) {
+        String text = configured.trim();
+        if (text.startsWith(Cipher.PLAIN_PREFIX_MARKER)) {
+            text = text.substring(Cipher.PLAIN_PREFIX_MARKER.length());
+        } else {
+            text = crypto.getGlobalCipher().tryDecrypt(text, "qingzhou-http-client.ssl_keystore_password");
+        }
+        return text.toCharArray();
     }
 
     private static KeyStore loadCertificates(Path path) throws IOException, GeneralSecurityException {
