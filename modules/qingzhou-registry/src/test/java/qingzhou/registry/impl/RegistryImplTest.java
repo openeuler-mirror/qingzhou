@@ -3,6 +3,11 @@ package qingzhou.registry.impl;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
@@ -66,63 +71,140 @@ public class RegistryImplTest {
     @Test(timeOut = 45_000)
     public void rebindApp_monitorFailuresFollowCurrentInstance() throws InterruptedException {
         RegistryImpl registry = newRegistry();
-        AppStubLocal old = failingMonitor(APP_CODE_1);
-        AppStubLocal removed = failingMonitor("removed");
+        AppStubLocal old = failingMonitor(APP_CODE_1, "stats");
+        AppStubLocal removed = failingMonitor("removed", "stats");
+        AtomicBoolean isRecovered = new AtomicBoolean();
         registry.bindApp(old);
-        registry.bindApp(failingMonitor(APP_CODE_2));
+        registry.bindApp(monitoredApp(APP_CODE_2, request -> request.getResponse().setSuccess(
+                "recovery".equals(request.getModel()) && isRecovered.get()), "stats", "recovery"));
         registry.bindApp(removed);
 
-        AppMonitorMetrics monitor = new AppMonitorMetrics();
-        setField(monitor, "registry", registry);
-        setField(monitor, "logger", newLoggerStub());
+        AppMonitorMetrics monitor = newAppMonitor(registry, newLoggerStub());
         monitor.activate();
         try {
-            awaitResponseErrors(monitor, 3);
-            registry.bindApp(failingMonitor(APP_CODE_1));
+            Map<String, Double> first = targetFailures(awaitSnapshot(monitor, "monitor_errors_total", 4));
+            Assert.assertEquals(first.size(), 4);
+            Assert.assertEquals(first.get(APP_CODE_2 + "/recovery"), Double.valueOf(1));
+            isRecovered.set(true);
+            registry.bindApp(failingMonitor(APP_CODE_1, "stats"));
             registry.unbindApp(old);
             registry.unbindApp(removed);
 
-            Map<String, Double> failures = new HashMap<>();
-            for (Metric metric : awaitResponseErrors(monitor, 5)) {
-                if ("monitor_target_failures".equals(metric.getName())) {
-                    Assert.assertNull(failures.put(metric.getLabels().get("target"), metric.getValue()));
-                }
-            }
+            Map<String, Double> failures = targetFailures(awaitSnapshot(monitor, "monitor_errors_total", 6));
             Assert.assertEquals(failures.get(APP_CODE_1 + "/stats"), Double.valueOf(1));
             Assert.assertEquals(failures.get(APP_CODE_2 + "/stats"), Double.valueOf(2));
+            Assert.assertFalse(failures.containsKey(APP_CODE_2 + "/recovery"));
+            Assert.assertFalse(failures.containsKey("removed/stats"));
             Assert.assertEquals(failures.size(), 2);
         } finally {
             monitor.deactivate();
         }
     }
 
-    private static AppStubLocal failingMonitor(String appCode) {
+    @Test(timeOut = 75_000)
+    public void rebindApp_lateResultsDoNotChangeNewInstanceFailures() throws InterruptedException {
+        RegistryImpl registry = newRegistry();
+        CompletableFuture<Void> releaseOld = new CompletableFuture<>();
+        CountDownLatch oldResults = new CountDownLatch(2);
+        String delayedError = "late failure from the old instance";
+        String[] models = {"lateSuccess", "lateFailure"};
+        AppStubLocal old = monitoredApp(APP_CODE_1, request -> {
+            releaseOld.join();
+            if ("lateFailure".equals(request.getModel())) throw new IllegalStateException(delayedError);
+            request.getResponse().setSuccess(true);
+            request.getResponse().setData(Collections.singletonMap("value", 99));
+        }, models);
+        registry.bindApp(old);
+        // 旧调用分别在计数递增后记录异常、在清零后生成样本。仅放开旧调用不能证明这两步已执行。
+        AppMonitorMetrics monitor = newAppMonitor(registry, newLoggerStub(warning -> {
+            if (warning.contains(delayedError)) oldResults.countDown();
+        }));
+        setField(monitor, "i18nService", (I18nService) (text, lang, args) -> {
+            oldResults.countDown();
+            return "value";
+        });
+        monitor.activate();
+        try {
+            awaitSnapshot(monitor, "monitor_collect_timeouts_total", 2);
+            registry.bindApp(failingMonitor(APP_CODE_1, models));
+            registry.unbindApp(old);
+
+            // 等新实例的首轮失败已经发布，再让旧调用分别成功和失败。
+            assertBothFailed(awaitSnapshot(monitor, "monitor_errors_total", 2), 1);
+            releaseOld.complete(null);
+            Assert.assertTrue(oldResults.await(10, TimeUnit.SECONDS), "旧实例的成功或失败未处理完成");
+            Set<Metric> snapshot = awaitSnapshot(monitor, "monitor_errors_total", 4);
+            Assert.assertTrue(snapshot.stream().anyMatch(metric -> "monitor_errors_total".equals(metric.getName())
+                    && "invoke".equals(metric.getLabels().get("stage")) && metric.getValue() == 1));
+            assertBothFailed(snapshot, 2);
+        } finally {
+            releaseOld.complete(null);
+            monitor.deactivate();
+        }
+    }
+
+    private static AppMonitorMetrics newAppMonitor(Registry registry, Logger logger) {
+        AppMonitorMetrics monitor = new AppMonitorMetrics();
+        setField(monitor, "registry", registry);
+        setField(monitor, "logger", logger);
+        return monitor;
+    }
+
+    private static AppStubLocal failingMonitor(String appCode, String... models) {
+        return monitoredApp(appCode, request -> request.getResponse().setSuccess(false), models);
+    }
+
+    private static AppStubLocal monitoredApp(String appCode, Consumer<RequestImpl> monitor, String... models) {
         StubLocalApp stub = new StubLocalApp(appCode) {
             @Override
             public void invokeApp(RequestImpl request) {
-                request.getResponse().setSuccess(false);
+                monitor.accept(request);
             }
         };
-        Model model = new Model();
-        model.code = "stats";
-        ModelAction action = new ModelAction();
-        action.code = Constants.ACTION_CODE_MONITOR;
-        model.actions.add(action);
-        ModelField field = new ModelField();
-        field.code = "value";
-        field.field_type = FieldType.monitor;
-        model.fields.add(field);
-        stub.getAppMeta().getApp().models.add(model);
+        for (String code : models) {
+            Model model = new Model();
+            model.code = code;
+            ModelAction action = new ModelAction();
+            action.code = Constants.ACTION_CODE_MONITOR;
+            model.actions.add(action);
+            ModelField field = new ModelField();
+            field.code = "value";
+            field.field_type = FieldType.monitor;
+            model.fields.add(field);
+            stub.getAppMeta().getApp().models.add(model);
+        }
         return stub;
     }
 
-    // 以快照中的阶段累计数判定轮次，避免按固定时间推测发布时机。
-    private static Set<Metric> awaitResponseErrors(AppMonitorMetrics monitor, int expected) throws InterruptedException {
+    private static void assertBothFailed(Set<Metric> snapshot, double expected) {
+        Map<String, Double> failures = targetFailures(snapshot);
+        Assert.assertEquals(failures.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(expected), failures.toString());
+        Assert.assertEquals(failures.get(APP_CODE_1 + "/lateFailure"), Double.valueOf(expected), failures.toString());
+        Assert.assertEquals(failures.size(), 2);
+        Assert.assertFalse(snapshot.stream().anyMatch(metric -> "monitor_value".equals(metric.getName())));
+    }
+
+    private static Map<String, Double> targetFailures(Set<Metric> snapshot) {
+        Map<String, Double> failures = new HashMap<>();
+        for (Metric metric : snapshot) {
+            if ("monitor_target_failures".equals(metric.getName())) {
+                Assert.assertNull(failures.put(metric.getLabels().get("target"), metric.getValue()));
+            }
+        }
+        return failures;
+    }
+
+    // 等待指定的错误或超时计数，等待上限由各用例的 timeOut 控制。
+    private static Set<Metric> awaitSnapshot(AppMonitorMetrics monitor, String name, int expected)
+            throws InterruptedException {
         while (true) {
             Set<Metric> snapshot = monitor.collectMetrics();
             for (Metric metric : snapshot) {
-                if ("monitor_errors_total".equals(metric.getName()) && "response".equals(metric.getLabels().get("stage"))
-                        && metric.getValue() >= expected) return snapshot;
+                if (!name.equals(metric.getName())) continue;
+                if ("monitor_errors_total".equals(name) && !"response".equals(metric.getLabels().get("stage"))) continue;
+                if (metric.getValue() < expected) continue;
+                Assert.assertEquals(metric.getValue(), (double) expected, name);
+                return snapshot;
             }
             Thread.sleep(50);
         }
@@ -413,10 +495,15 @@ public class RegistryImplTest {
     }
 
     private static Logger newLoggerStub() {
+        return newLoggerStub(warning -> {});
+    }
+
+    private static Logger newLoggerStub(Consumer<String> onWarning) {
         return (Logger) Proxy.newProxyInstance(
                 RegistryImplTest.class.getClassLoader(),
                 new Class<?>[]{Logger.class},
                 (proxy, method, args) -> {
+                    if ("warn".equals(method.getName())) onWarning.accept((String) args[0]);
                     Class<?> rt = method.getReturnType();
                     if (rt == boolean.class) return false;
                     return null;

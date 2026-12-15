@@ -1,5 +1,6 @@
 package qingzhou.registry.monitor;
 
+import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -42,8 +43,8 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
 
     // 采集失败按阶段计数：抓取是只读观测面，单目标失败不得打断整次抓取，失败以 counter 暴露而非静默
     private final Map<String, AtomicLong> errors = new ConcurrentHashMap<>();
-    // 仅轮询线程更新目标表。工作线程只修改本次采集持有的计数器，避免旧实例迟到时影响同名新实例。
-    private Map<String, Target> currentTargets = Collections.emptyMap();
+    // 仅轮询线程更新此表。工作线程只修改本次采集持有的计数器，避免旧实例迟到时影响同名新实例。
+    private Map<String, FailureState> failuresByTarget = Collections.emptyMap();
 
     @Activate
     public void activate() {
@@ -63,7 +64,7 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
     @Override
     protected List<Target> targets() {
         List<Target> targets = new ArrayList<>();
-        Map<String, Target> nextTargets = new HashMap<>();
+        Map<String, FailureState> currentFailures = new HashMap<>();
         for (String app : registry.getAllLocalApps()) {
             AppStub stub = registry.getLocalApp(app);
             if (stub == null) continue; // 并发契约：应用可能在枚举期间被卸载
@@ -75,15 +76,16 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
                 boolean isPageable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_PAGE.equals(action.code));
                 if (isMonitorable && !isPageable) {
                     String key = targetKey(app, model);
-                    Target previous = currentTargets.get(key);
-                    AtomicLong failures = previous != null && previous.stub == stub ? previous.failures : new AtomicLong();
-                    Target target = new Target(app, model, stub, failures);
-                    nextTargets.put(key, target);
-                    targets.add(target);
+                    FailureState state = failuresByTarget.get(key);
+                    if (state == null || state.stub.get() != stub) {
+                        state = new FailureState(stub);
+                    }
+                    currentFailures.put(key, state);
+                    targets.add(new Target(app, model, stub, state.count));
                 }
             }
         }
-        currentTargets = nextTargets;
+        failuresByTarget = currentFailures;
         return targets;
     }
 
@@ -131,8 +133,8 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         metrics.add(Metric.of("monitor_targets", targetCount, Metric.Type.GAUGE));
         errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
                 Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
-        currentTargets.forEach((key, target) -> {
-            long failures = target.failures.get();
+        failuresByTarget.forEach((key, state) -> {
+            long failures = state.count.get();
             if (failures > 0) {
                 metrics.add(Metric.of("monitor_target_failures", failures,
                         Metric.Type.GAUGE, Collections.singletonMap("target", key)));
@@ -183,6 +185,16 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
 
     private static String targetKey(String app, Model model) {
         return app + "/" + model.code;
+    }
+
+    private static final class FailureState {
+        // 跨轮只需比对实例身份。停用时若仍有调用阻塞，不能通过计数表留住其他已卸载的应用。
+        private final WeakReference<AppStub> stub;
+        private final AtomicLong count = new AtomicLong();
+
+        private FailureState(AppStub stub) {
+            this.stub = new WeakReference<>(stub);
+        }
     }
 
     static final class Target {
