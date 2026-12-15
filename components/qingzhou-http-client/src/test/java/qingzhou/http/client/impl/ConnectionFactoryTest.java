@@ -8,11 +8,16 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsParameters;
@@ -195,6 +200,56 @@ public class ConnectionFactoryTest {
             restoreProperty("javax.net.ssl.keyStoreType", oldType);
             restoreProperty("javax.net.ssl.keyStorePassword", oldPassword);
         }
+    }
+
+    @Test
+    public void pollutedGlobalDefaults_defaultAndPinnedPaths_stillVerify() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl(); // 先激活：快照干净的全局默认值
+            SSLSocketFactory oldFactory = HttpsURLConnection.getDefaultSSLSocketFactory();
+            HostnameVerifier oldVerifier = HttpsURLConnection.getDefaultHostnameVerifier();
+            try {
+                HttpsURLConnection.setDefaultSSLSocketFactory(globalTrustAllFactory());
+                HttpsURLConnection.setDefaultHostnameVerifier((hostname, session) -> true);
+
+                try {
+                    client.send(client.buildRequest(url(MATCH_HOST, port)).method(HttpMethod.GET));
+                    Assert.fail("全局默认被污染后，默认路径仍应按标准信任源校验，自签服务端请求应当失败");
+                } catch (Exception e) {
+                    Assert.assertTrue(isHandshakeFailure(e), "期望握手失败，实际异常：" + e);
+                }
+
+                try {
+                    client.send(client.buildRequest(url(mismatchHost, port)).method(HttpMethod.GET)
+                            .trustedCertificates(certificate(SERVER_KEYSTORE)));
+                    Assert.fail("全局主机名校验器被污染后，证书锁定路径仍应校验主机名，请求应当失败");
+                } catch (Exception e) {
+                    Assert.assertTrue(isHandshakeFailure(e), "期望主机名校验失败，实际异常：" + e);
+                }
+            } finally {
+                HttpsURLConnection.setDefaultSSLSocketFactory(oldFactory);
+                HttpsURLConnection.setDefaultHostnameVerifier(oldVerifier);
+            }
+        });
+    }
+
+    private static SSLSocketFactory globalTrustAllFactory() throws Exception {
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(null, new TrustManager[]{new X509TrustManager() {
+            @Override
+            public void checkClientTrusted(X509Certificate[] chain, String authType) {
+            }
+
+            @Override
+            public void checkServerTrusted(X509Certificate[] chain, String authType) {
+            }
+
+            @Override
+            public X509Certificate[] getAcceptedIssuers() {
+                return new X509Certificate[0];
+            }
+        }}, null);
+        return sslContext.getSocketFactory();
     }
 
     private static SSLContext mtlsSslContext() throws Exception {

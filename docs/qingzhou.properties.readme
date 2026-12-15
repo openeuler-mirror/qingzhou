@@ -62,7 +62,7 @@ qingzhou-http-server.auth_oauth_roles_fallback=用户信息未带角色时是否
 
 # http-client
 qingzhou-http-client.allow_ssl_trust_all=是否允许请求显式调用 trustAllCertificates() 跳过证书和主机名校验，默认 false。跳过校验有中间人攻击风险。注册、心跳、远程应用调用、文件传输、指标采集和远程 Shell 使用 HTTPS 时均校验证书及主机名。关闭仅阻止新构建的请求，已构建未发送的请求和在途连接仍按原授权执行。
-qingzhou-http-client.ssl_trusted_certificates_path=追加到 JVM 默认信任来源的 PEM 文件，包含一张或多张 X.509 公有证书。支持绝对路径或相对实例目录的路径，留空沿用 JVM 默认信任。文件缺失、不可读、为空或格式错误时 HTTP 客户端激活失败。修改后重启实例。实例级为叠加信任（默认 CA 仍生效），只放全实例公认的基础 CA；应用各自的证书需求用请求级 trustedCertificates(...)（替换语义：仅信任传入证书，仍校验主机名），避免放大其他应用的信任面。
+qingzhou-http-client.ssl_trusted_certificates_path=追加到 JVM 默认信任来源的 PEM 文件，包含一张或多张 X.509 公有证书。支持绝对路径或相对实例目录的路径，留空沿用 JVM 默认信任。文件缺失、不可读、为空或格式错误时 HTTP 客户端激活失败。修改后重启实例。实例级为叠加信任（默认 CA 仍生效），只放全实例公认的基础 CA；应用各自的证书需求用请求级 trustedCertificates(...)（替换语义：仅信任传入证书，仍校验主机名），避免放大其他应用的信任面。各校验路径的信任源与主机名校验器在激活期快照，运行期改写 JVM 全局 TLS 默认值不影响轻舟。
 # 追加信任适用于本实例共享 HTTP 客户端的所有默认 HTTPS 请求。正常校验时，请求显式指定的非空证书集优先且仅信任该集合。
 # 配置 PEM 后，客户端使用独立 SSLContext，支持通过 javax.net.ssl.keyStore 配置的客户端身份，无法自动继承程序自定义的 SSLContext。
 

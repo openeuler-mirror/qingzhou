@@ -1,8 +1,7 @@
 package qingzhou.http.client.impl;
 
 import java.net.*;
-import java.security.KeyStore;
-import java.security.SecureRandom;
+import java.security.*;
 import java.security.cert.X509Certificate;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,6 +22,20 @@ class ConnectionFactory {
     // 自定义信任证书的 SSLSocketFactory 缓存（按证书集内容缓存）：高频内网调用避免每次重建 KeyStore/SSLContext
     private final Map<List<X509Certificate>, SSLSocketFactory> trustFactories = new ConcurrentHashMap<>();
     private volatile boolean trustAllWarned;
+    // 激活期快照的标准校验组件：各路径显式挂载，不回落 JVM 全局静态默认值，防任意代码改写全局默认在闸门关闭时静默降级
+    private volatile SSLSocketFactory standardFactory;
+    private volatile HostnameVerifier standardVerifier;
+
+    void initStandardTrust() {
+        try {
+            TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            factory.init((KeyStore) null); // JVM 默认信任源（含 javax.net.ssl.trustStore*）
+            standardFactory = newSocketFactory(factory.getTrustManagers());
+            standardVerifier = HttpsURLConnection.getDefaultHostnameVerifier();
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Cannot initialize standard TLS trust components", e);
+        }
+    }
 
     HttpURLConnection getConnection(String url, int connectTimeout, int readTimeout, X509Certificate[] trustedCertificates,
                                     boolean trustAll, SSLSocketFactory defaultSslSocketFactory) throws Exception {
@@ -56,12 +69,17 @@ class ConnectionFactory {
             }
             httpsConn.setSSLSocketFactory(getTrustAllFactory());
             httpsConn.setHostnameVerifier((hostname, session) -> true);
-        } else if (trustedCertificates != null && trustedCertificates.length > 0) {
+            return;
+        }
+
+        httpsConn.setHostnameVerifier(standardVerifier);
+        if (trustedCertificates != null && trustedCertificates.length > 0) {
             httpsConn.setSSLSocketFactory(getTrustFactory(trustedCertificates));
         } else if (defaultSslSocketFactory != null) {
             httpsConn.setSSLSocketFactory(defaultSslSocketFactory);
+        } else {
+            httpsConn.setSSLSocketFactory(standardFactory);
         }
-        // 其余情况使用 JVM 默认 CA 信任库校验
     }
 
     private SSLSocketFactory getTrustAllFactory() throws Exception {
@@ -115,7 +133,7 @@ class ConnectionFactory {
         return prev != null ? prev : factory;
     }
 
-    private SSLSocketFactory newSocketFactory(TrustManager... trustManagers) throws Exception {
+    private SSLSocketFactory newSocketFactory(TrustManager... trustManagers) throws GeneralSecurityException {
         SSLContext sslContext = SSLContext.getInstance("TLS");
         // 与配置级路径共用同一客户端身份来源，否则请求级证书/trustAll 路径会丢失双向 TLS 身份
         sslContext.init(CertificateTrust.clientKeyManagers(), trustManagers, new SecureRandom());

@@ -33,6 +33,7 @@ public class HttpClientImpl implements HttpClient {
         }
 
         defaultSslSocketFactory = CertificateTrust.load(config.get("ssl_trusted_certificates_path"), config.get("qingzhou.instance"));
+        ConnectionFactory.getInstance().initStandardTrust();
 
         // 有界线程池：每个流式响应独占一个线程直至读毕，无上限会在海量并发流式响应时耗尽线程资源
         executor = new ThreadPoolExecutor(0, MAX_STREAM_THREADS, 60L, TimeUnit.SECONDS,
