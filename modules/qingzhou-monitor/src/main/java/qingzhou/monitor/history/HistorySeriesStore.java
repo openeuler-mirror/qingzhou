@@ -84,13 +84,15 @@ final class HistorySeriesStore {
     /**
      * 最近一次 append 时间点的当前值，以及各序列在 [from, to] 内抽稀后的历史。
      * 时间点以本 store 自身为准：与调用方的状态快照同锁读取时不会错轮。
+     * withHistory 为 false 时只取当前值，不做窗口截取与抽稀。
      */
-    synchronized Report report(long from, long to, String lang) {
+    synchronized Report report(long from, long to, String lang, boolean withHistory) {
         Report report = new Report();
         for (Series item : series.values()) {
             if (item.lastAt == lastAppendAt) {
                 report.current.add(describe(item, "value", item.valueAt(item.size - 1), lang));
             }
+            if (!withHistory) continue;
             Map<String, Object> range = range(item, from, to, lang);
             if (range != null) report.history.add(range);
         }

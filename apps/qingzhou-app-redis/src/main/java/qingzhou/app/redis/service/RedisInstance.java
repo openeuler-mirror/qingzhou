@@ -16,7 +16,7 @@ import qingzhou.app.redis.RedisModelBase;
 
 @OverrideDefaultActions(@ModelAction(code = "namespace", icon = "Switch",
         name = {"切换", "en:Switch"}, list = true,
-        display = "status!=待补凭据",
+        display = "status!=待补凭据&status!=未运行",
         confirm = {"确认切换到该 Redis 实例？", "en:Confirm switch to this Redis instance?"},
         info = {"切换到该 Redis 实例连接", "en:Switch to this Redis instance connection"}))
 
@@ -89,9 +89,10 @@ public class RedisInstance extends RedisModelBase implements Page, Show, Namespa
                     }
                 }
             }
-            // 待补凭据（探测到进程但连不上）的实例不可切换，避免前端切换器选中后连接失败
-            if (config != null && "待补凭据".equals(config.getOrDefault("status", ""))) {
-                throw new Exception("该实例不可达（凭据缺失或连接失败），无法切换");
+            // 未运行/待补凭据（无进程或连不上）的实例不可切换，避免前端切换器选中后连接失败
+            String status = config != null ? config.getOrDefault("status", "") : "";
+            if ("未运行".equals(status) || "待补凭据".equals(status)) {
+                throw new Exception("该实例未运行或不可达，无法切换");
             }
         }
         String previousName = RedisApp.getCurrentInstanceName();

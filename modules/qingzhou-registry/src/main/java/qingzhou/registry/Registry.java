@@ -31,4 +31,11 @@ public interface Registry {
      * 最近因心跳超时被移除的实例（离线），最新的在最后，最多保留 100 个
      */
     List<InstanceInfo> getOfflineInstances();
+
+    /**
+     * 清空离线实例记录：只删离线记录本身，在线实例不受影响
+     *
+     * @return 清除的条数
+     */
+    int clearOfflineInstances();
 }

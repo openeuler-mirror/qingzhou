@@ -27,10 +27,18 @@ abstract class AbstractMetaHandler implements HttpHandler {
         if (isCacheHit(httpRequest, httpResponse)) return; // 是否已缓存
 
         Map<String, Object> responseBody = new HashMap<>();
-        responseBody.put("data", getFunction().apply(httpRequest::getParameter));
+        responseBody.put("data", handleRequest(httpRequest, httpResponse));
         responseBody.put(CACHE_KEY, registry.getRegistryDataVersion());
         httpResponse.contentTypeJsonUtf8()
                 .send(json.toJson(responseBody));
+    }
+
+    /**
+     * 统一响应前的处理入口：默认按参数执行查询。需要识别请求方法或执行写操作的子类可覆写，
+     * 覆写后仍走同一套缓存短路与响应格式。
+     */
+    protected Object handleRequest(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
+        return getFunction().apply(httpRequest::getParameter);
     }
 
     // cache_key 为客户端上次收到的数据版本，与当前版本一致即数据未变更

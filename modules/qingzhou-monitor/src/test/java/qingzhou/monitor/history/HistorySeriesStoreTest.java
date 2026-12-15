@@ -69,8 +69,8 @@ public class HistorySeriesStoreTest {
     public void report_windowWithoutPoints_returnsNoSeries() {
         HistorySeriesStore store = newStore();
         appendSeries(store, 5);
-        Assert.assertTrue(store.report(BASE + 10 * INTERVAL, BASE + 20 * INTERVAL, "zh").history.isEmpty());
-        Assert.assertTrue(store.report(BASE - 20 * INTERVAL, BASE - 10 * INTERVAL, "zh").history.isEmpty());
+        Assert.assertTrue(store.report(BASE + 10 * INTERVAL, BASE + 20 * INTERVAL, "zh", true).history.isEmpty());
+        Assert.assertTrue(store.report(BASE - 20 * INTERVAL, BASE - 10 * INTERVAL, "zh", true).history.isEmpty());
     }
 
     @Test
@@ -126,7 +126,7 @@ public class HistorySeriesStoreTest {
     }
 
     private static Map<String, Object> onlySeries(HistorySeriesStore store, long from, long to) {
-        HistorySeriesStore.Report report = store.report(from, to, "zh");
+        HistorySeriesStore.Report report = store.report(from, to, "zh", true);
         Assert.assertTrue(report.history.size() == 1, "窗口内应只有一条序列");
         return report.history.get(0);
     }

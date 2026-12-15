@@ -195,13 +195,21 @@ public class Heartbeat implements MetricProvider {
         return baseUrl + "/registry" + Constants.REMOTE_REGISTER_URI;
     }
 
-    // canRenew 为 true 时续期：报文只带实例 id，用每实例密钥加密（缩小 instanceSecret 暴露窗口并防冒名续期）；
+    // canRenew 为 true 时续期：报文只带实例 id、进程与 JVM 信息、实例目录，用每实例密钥加密（缩小 instanceSecret 暴露窗口并防冒名续期）；
     // 为 false 时完整注册：发送全量实例信息（含 instanceId 与 instanceSecret），用域密钥加密
     private Payload getPayload(boolean canRenew) throws Exception {
         InstanceInfo cachedInstance = agentInstanceManager.getCachedInstance();
         if (canRenew) {
+            // 进程、JVM 与实例目录在运行期不变，续期时顺带上报，中心据此补齐首次注册时还没有的字段
+            Map<String, Object> renew = new LinkedHashMap<>();
+            renew.put("id", cachedInstance.getId());
+            renew.put("pid", cachedInstance.getPid());
+            renew.put("jvmVendor", cachedInstance.getJvmVendor());
+            renew.put("jvmVersion", cachedInstance.getJvmVersion());
+            renew.put("javaHome", cachedInstance.getJavaHome());
+            renew.put("home", cachedInstance.getHome());
             return new Payload(agentCipherManager.getInstanceCipher(),
-                    json.toJson(Collections.singletonMap("id", cachedInstance.getId())),
+                    json.toJson(renew),
                     agentDomainService.aadForRegistry(agentCipherManager.getAgentDomain(), cachedInstance.getId()),
                     Constants.REMOTE_PARAMETER_INSTANCE_ID + "=" + encode(cachedInstance.getId()));
         }

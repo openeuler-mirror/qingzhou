@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+
 import java.util.Comparator;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
@@ -193,5 +194,21 @@ public class AuditLogHandlerLogReaderTest {
         Assert.assertEquals(page.total, 2);
         Assert.assertEquals(page.items.size(), 1);
         Assert.assertEquals(page.items.get(0).get("actor"), "u1");
+    }
+
+    @Test
+    public void query_parsesOptionalDeviceField() throws IOException {
+        write("audit_2026-12-10_0.log",
+                line("2026-12-10 08:00:00.000", "alice", "shell", "success", "")
+                        + " device=\"Mozilla/5.0 (Windows NT 10.0)\"",
+                line("2026-12-10 09:00:00.000", "bob", "login", "success", ""));
+
+        long from = millis(2026, 12, 10, 0, 0, 0);
+        long to = millis(2026, 12, 10, 23, 0, 0);
+        AuditLogReader.Result result = reader().query(from, to, null, null, null, null, 0, 20, deadline());
+
+        // 新到旧：bob(login)、alice(shell，带可选字段)；没有设备信息的老记录没有该字段
+        Assert.assertEquals(result.items.get(1).get("device"), "Mozilla/5.0 (Windows NT 10.0)");
+        Assert.assertNull(result.items.get(0).get("device"));
     }
 }

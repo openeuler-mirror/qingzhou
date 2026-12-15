@@ -13,6 +13,8 @@ import java.time.format.DateTimeFormatter;
 public interface AuditEvent {
     // DateTimeFormatter 不可变且线程安全，静态复用，避免每次写日志重复解析格式串
     DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+    // User-Agent 可能很长（个别客户端会附带扩展信息），落盘前截断
+    int MAX_DEVICE_LENGTH = 512;
 
     String actor();
 
@@ -30,6 +32,11 @@ public interface AuditEvent {
 
     String detail();
 
+    /** 操作设备：原始 User-Agent，没有时为 null */
+    default String device() {
+        return null;
+    }
+
     // 时间由调用方传入，便于测试固定时间，不注入时钟对象
     default String toLogLine(long timeMillis) {
         String time = TIME_FORMAT.format(
@@ -41,30 +48,46 @@ public interface AuditEvent {
 
         StringBuilder line = new StringBuilder();
         for (int i = 0; i < keys.length; i++) {
-            if (i > 0) line.append(' ');
-            line.append(keys[i]).append("=\"");
-            String value = values[i] == null ? "" : values[i];
-            for (int j = 0; j < value.length(); j++) {
-                char c = value.charAt(j);
-                if (c == '\\') {
-                    line.append("\\\\");
-                } else if (c == '"') {
-                    line.append("\\\"");
-                } else if (c == '\r') {
-                    line.append("\\r");
-                } else if (c == '\n') {
-                    line.append("\\n");
-                } else {
-                    line.append(c);
-                }
-            }
-            line.append('"');
+            append(line, keys[i], values[i]);
+        }
+        // 可选字段只在有值时追加在行尾：读取侧按 key 解析，多出的键不影响已有记录
+        String device = device();
+        if (device != null && !device.isEmpty()) {
+            append(line, "device", device.length() > MAX_DEVICE_LENGTH ? device.substring(0, MAX_DEVICE_LENGTH) : device);
         }
         return line.toString();
     }
 
+    // 字段之间用空格分隔；值加双引号并转义反斜杠、引号与换行，防止用户输入破坏日志行边界
+    static void append(StringBuilder line, String key, String value) {
+        if (line.length() > 0) line.append(' ');
+        line.append(key).append("=\"");
+        String text = value == null ? "" : value;
+        for (int j = 0; j < text.length(); j++) {
+            char c = text.charAt(j);
+            if (c == '\\') {
+                line.append("\\\\");
+            } else if (c == '"') {
+                line.append("\\\"");
+            } else if (c == '\r') {
+                line.append("\\r");
+            } else if (c == '\n') {
+                line.append("\\n");
+            } else {
+                line.append(c);
+            }
+        }
+        line.append('"');
+    }
+
     static AuditEvent of(String actor, String action, String targetType, String targetId,
                          boolean success, String clientIp, String traceId, String detail) {
+        return of(actor, action, targetType, targetId, success, clientIp, traceId, detail, null);
+    }
+
+    static AuditEvent of(String actor, String action, String targetType, String targetId,
+                         boolean success, String clientIp, String traceId, String detail,
+                         String device) {
         return new AuditEvent() {
             @Override
             public String actor() {
@@ -104,6 +127,11 @@ public interface AuditEvent {
             @Override
             public String detail() {
                 return detail;
+            }
+
+            @Override
+            public String device() {
+                return device;
             }
         };
     }

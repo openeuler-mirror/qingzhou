@@ -78,14 +78,15 @@ public class HistoryMetricsCollector {
 
     /**
      * 监视中心页面一次取回的数据：最近一次采集的当前值与采集状态，以及时间范围内的历史。
+     * withHistory 为 false 时不取历史，series 为空：页面先用当前值渲染，再补取历史。
      */
-    Map<String, Object> history(long from, long to, String lang) {
+    Map<String, Object> history(long from, long to, String lang, boolean withHistory) {
         Snapshot latest;
         HistorySeriesStore.Report report;
         // 与采集侧的同锁发布配对：状态与留存要么整轮旧、要么整轮新
         synchronized (store) {
             latest = snapshot;
-            report = store.report(from, to, lang);
+            report = store.report(from, to, lang, withHistory);
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("collectedAt", latest.collectedAt);

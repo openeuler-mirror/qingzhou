@@ -208,7 +208,7 @@ public class AuthHandler implements HttpHandler {
 
     private void audit(String actor, String action, boolean success, String detail, HttpRequest request) {
         auditLogger.record(AuditEvent.of(actor, action, "auth", actor, success,
-                request.getRemoteHost(), request.getTraceId(), detail));
+                request.getRemoteHost(), request.getTraceId(), detail, request.getHeader("User-Agent")));
     }
 
     // 两个锁定器分列「来源+用户名」与「来源」：任一误锁都会拒掉正常登录，须分别可见；指标出口在 impl 包
