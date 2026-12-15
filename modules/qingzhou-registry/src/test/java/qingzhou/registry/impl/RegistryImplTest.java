@@ -179,6 +179,26 @@ public class RegistryImplTest {
         Assert.assertNull(registry.getRemoteInstance(REMOTE_INSTANCE_ID));
     }
 
+    @Test
+    public void clearOfflineInstances_offlineRecords_removedOnlineKept() {
+        RegistryImpl registry = newRegistry();
+        registry.addRemoteInstance(newRemoteInstance(REMOTE_INSTANCE_ID, "host-1", 7900, APP_CODE_1));
+        registry.addRemoteInstance(newRemoteInstance("remote-instance-2", "host-2", 7900, APP_CODE_2));
+        registry.addRemoteInstance(newRemoteInstance("online-instance", "host-3", 7900, APP_CODE_1));
+        registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
+        registry.removeRemoteInstance("remote-instance-2");
+        Assert.assertEquals(registry.getOfflineInstances().size(), 2);
+
+        Assert.assertEquals(registry.clearOfflineInstances(), 2);
+
+        // 只清离线记录：在线实例与其应用不受影响
+        Assert.assertTrue(registry.getOfflineInstances().isEmpty());
+        Assert.assertNotNull(registry.getRemoteInstance("online-instance"));
+        Assert.assertEquals(registry.getAllRemoteApps("online-instance").size(), 1);
+        // 幂等：没有离线记录时再清一次返回 0
+        Assert.assertEquals(registry.clearOfflineInstances(), 0);
+    }
+
     // ===================== 远程应用列表与远程 AppStub =====================
 
     @Test
@@ -317,10 +337,14 @@ public class RegistryImplTest {
     }
 
     private InstanceInfo newRemoteInstance(String instanceId, String... appCodes) {
+        return newRemoteInstance(instanceId, "remote-host", 7900, appCodes);
+    }
+
+    private InstanceInfo newRemoteInstance(String instanceId, String host, int port, String... appCodes) {
         InstanceInfo info = new InstanceInfo();
         info.setId(instanceId);
-        info.setHost("remote-host");
-        info.setPort(7900);
+        info.setHost(host);
+        info.setPort(port);
         info.setContextPath("/qingzhou");
         info.setDomain("remote-domain");
         info.setPlatformVersion("version1.0");

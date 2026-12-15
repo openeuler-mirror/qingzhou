@@ -239,6 +239,15 @@ public class RegistryImpl implements Registry, MetricProvider {
     }
 
     @Override
+    public int clearOfflineInstances() {
+        synchronized (offlineInstances) {
+            int removed = offlineInstances.size();
+            offlineInstances.clear();
+            return removed;
+        }
+    }
+
+    @Override
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
         metrics.add(Metric.of("remote_instances", getAllRemoteInstances().size(), Metric.Type.GAUGE));

@@ -7,13 +7,24 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpHandler;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
+import qingzhou.logger.audit.AuditEvent;
+import qingzhou.logger.audit.AuditLogger;
 import qingzhou.registry.Constants;
 import qingzhou.registry.Registry;
 
-@Component(property = HttpHandler.HANDLE_PATH + "=/instance",
+/**
+ * 实例元数据（在线 + 离线）。
+ * <p>
+ * GET：带 detail 参数时返回实例详情（含离线实例），不带时只返回实例编号与地址；
+ * DELETE：清空离线实例记录。
+ */
+@Component(property = {HttpHandler.HANDLE_PATH + "=/instance", HttpHandler.HANDLE_METHODS + "=GET,DELETE"},
         service = {Instance.class, HttpHandler.class})
 public class Instance extends AbstractMetaHandler {
+    private AuditLogger auditLogger;
 
     @Reference
     protected void setRegistry(Registry registry) {
@@ -23,6 +34,26 @@ public class Instance extends AbstractMetaHandler {
     @Reference
     protected void setJson(Json json) {
         this.json = json;
+    }
+
+    @Reference
+    protected void setAuditLogger(AuditLogger auditLogger) {
+        this.auditLogger = auditLogger;
+    }
+
+    /**
+     * DELETE /instance：清空离线实例记录，只删离线表，在线实例不受影响；所有登录用户可调用，操作记审计。
+     * 其余请求按参数查询实例元数据。
+     */
+    @Override
+    protected Object handleRequest(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
+        if (!"DELETE".equals(httpRequest.getMethod())) return super.handleRequest(httpRequest, httpResponse);
+
+        int removed = registry.clearOfflineInstances();
+        auditLogger.record(AuditEvent.of(httpRequest.getPrincipal(), "clear_offline", "instance", "offline",
+                true, httpRequest.getRemoteHost(), httpRequest.getTraceId(), "removed=" + removed,
+                httpRequest.getHeader("User-Agent")));
+        return Collections.singletonMap("removed", removed);
     }
 
     private final Function<WebParameters, Object> function = context -> {
