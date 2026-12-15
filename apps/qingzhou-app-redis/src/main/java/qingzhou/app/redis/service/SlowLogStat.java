@@ -7,8 +7,6 @@ import qingzhou.api.action.Page;
 import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelField;
 import qingzhou.app.redis.RedisModelBase;
-import redis.clients.jedis.Jedis;
-import redis.clients.jedis.resps.Slowlog;
 
 @Model(code = "slowLogStat", icon = "DataAnalysis", menu = "redis-monitor", order = 5, roles = "viewer,operator,admin",
         name = {"慢查询分析", "en:Slow Log Analysis"},
@@ -90,36 +88,22 @@ public class SlowLogStat extends RedisModelBase implements Page {
         return false;
     }
 
-    /** 收集当前实例（含集群各节点）全部慢日志并按命令聚合，按总耗时降序。 */
+    /** 按命令聚合当前实例的慢日志，集群只统计主节点，按总耗时降序。 */
     private List<Map.Entry<String, Agg>> aggregate() {
         Map<String, Agg> aggMap = new LinkedHashMap<>();
-        List<Slowlog> logs = new ArrayList<>();
-        if (getRedisUtil().isCluster()) {
-            getRedisUtil().executeOnAllClusterNodes(jedis -> collect(jedis, logs));
-        } else {
-            getRedisUtil().execute(jedis -> {
-                collect(jedis, logs);
-                return null;
-            });
-        }
-        for (Slowlog log : logs) {
+        getRedisUtil().forEachSlowLog(log -> {
             List<String> args = log.getArgs();
-            if (args == null || args.isEmpty()) continue;
+            if (args == null || args.isEmpty()) return;
             String key = commandKey(args);
             Agg agg = aggMap.computeIfAbsent(key, k -> new Agg());
             agg.count++;
             agg.total += log.getExecutionTime();
             agg.max = Math.max(agg.max, log.getExecutionTime());
             agg.last = Math.max(agg.last, log.getTimeStamp());
-        }
+        });
         List<Map.Entry<String, Agg>> list = new ArrayList<>(aggMap.entrySet());
         list.sort((a, b) -> Long.compare(b.getValue().total, a.getValue().total));
         return list;
-    }
-
-    private void collect(Jedis jedis, List<Slowlog> collector) {
-        List<Slowlog> logs = jedis.slowlogGet(128);
-        if (logs != null) collector.addAll(logs);
     }
 
     private String commandKey(List<String> args) {

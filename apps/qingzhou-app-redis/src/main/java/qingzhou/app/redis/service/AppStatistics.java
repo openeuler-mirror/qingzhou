@@ -153,8 +153,8 @@ public class AppStatistics extends RedisModelBase implements Monitor, Page {
         }
         data.put("memoryGrowth", String.format("%.2f", growthMb));
 
-        long slowLogLen = util.execute(jedis -> jedis.slowlogLen());
-        data.put("slowLogTotal", String.valueOf(slowLogLen));
+        Long slowLogTotal = util.getSlowLogTotal();
+        if (slowLogTotal != null) data.put("slowLogTotal", String.valueOf(slowLogTotal));
 
         List<MetricPoint> latencyPoints = metricsStore.query("redis.latency_ms",
                 System.currentTimeMillis() - windowMs, System.currentTimeMillis());

@@ -9,6 +9,7 @@ import redis.clients.jedis.*;
 import redis.clients.jedis.exceptions.JedisException;
 import redis.clients.jedis.params.ScanParams;
 import redis.clients.jedis.resps.ScanResult;
+import redis.clients.jedis.resps.Slowlog;
 
 public class RedisUtil {
 
@@ -287,6 +288,19 @@ public class RedisUtil {
     }
 
 
+    /** 集群只统计主节点，采集不完整时不把部分结果当作总数。 */
+    public Long getSlowLogTotal() {
+        LongSummaryStatistics counts = new LongSummaryStatistics();
+        boolean isComplete = executeOnAllNodes(jedis -> counts.accept(jedis.slowlogLen()));
+        return isComplete && counts.getCount() > 0 ? counts.getSum() : null;
+    }
+
+    public void forEachSlowLog(Consumer<Slowlog> consumer) {
+        // SLOWLOG GET -1 读取节点当前保留的全部记录，逐节点聚合，避免累积整个集群的原始日志。
+        boolean isComplete = executeOnAllNodes(jedis -> jedis.slowlogGet(-1).forEach(consumer));
+        if (!isComplete) throw new JedisException("Redis 集群慢日志采集不完整");
+    }
+
     public String configGetValue(String key) {
         try {
             return executeAny(jedis -> {
@@ -463,15 +477,12 @@ public class RedisUtil {
         return isCluster() ? executeOnFirstClusterNode(function) : execute(function);
     }
 
-    private void executeOnAllNodes(Consumer<Jedis> consumer) {
-        if (isCluster()) {
-            executeOnAllClusterNodes(consumer);
-        } else {
-            execute(jedis -> {
-                consumer.accept(jedis);
-                return null;
-            });
-        }
+    private boolean executeOnAllNodes(Consumer<Jedis> consumer) {
+        if (isCluster()) return executeOnClusterNodes(consumer, false);
+        return execute(jedis -> {
+            consumer.accept(jedis);
+            return true;
+        });
     }
 
 
@@ -499,18 +510,21 @@ public class RedisUtil {
         executeOnClusterNodes(consumer, true);
     }
 
-    private void executeOnClusterNodes(Consumer<Jedis> consumer, boolean includeReplicas) {
+    private boolean executeOnClusterNodes(Consumer<Jedis> consumer, boolean includeReplicas) {
         if (jedisCluster == null) {
             throw new JedisException("Redis 集群连接未初始化");
         }
         Map<String, ConnectionPool> clusterNodes = jedisCluster.getClusterNodes();
+        boolean isComplete = true;
         for (Map.Entry<String, ConnectionPool> entry : clusterNodes.entrySet()) {
             if (!includeReplicas && isReplicaNode(entry.getKey())) continue;
             try (Jedis jedis = new Jedis(entry.getValue().getResource())) {
                 consumer.accept(jedis);
             } catch (Exception ignored) {
+                isComplete = false;
             }
         }
+        return isComplete;
     }
 
 
