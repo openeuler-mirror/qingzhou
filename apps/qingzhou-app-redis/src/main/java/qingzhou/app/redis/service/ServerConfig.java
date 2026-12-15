@@ -109,12 +109,7 @@ public class ServerConfig extends RedisModelBase implements Page, Show, Update, 
     @Override
     public java.util.List<String[]> page(int pageNum, int pageSize,
                                          Map<String, String> query, String[] listFields) throws Exception {
-        Map<String, String> rawMap;
-        if (getRedisUtil().isCluster()) {
-            rawMap = getRedisUtil().executeOnFirstClusterNode(jedis -> jedis.configGet("*"));
-        } else {
-            rawMap = getRedisUtil().execute(jedis -> jedis.configGet("*"));
-        }
+        Map<String, String> rawMap = getRedisUtil().configGet("*");
 
         if (rawMap == null) return new ArrayList<>();
 
@@ -137,12 +132,7 @@ public class ServerConfig extends RedisModelBase implements Page, Show, Update, 
 
     @Override
     public int total(Map<String, String> query) {
-        Map<String, String> rawMap;
-        if (getRedisUtil().isCluster()) {
-            rawMap = getRedisUtil().executeOnFirstClusterNode(jedis -> jedis.configGet("*"));
-        } else {
-            rawMap = getRedisUtil().execute(jedis -> jedis.configGet("*"));
-        }
+        Map<String, String> rawMap = getRedisUtil().configGet("*");
 
         if (rawMap == null) return 0;
 
@@ -162,26 +152,13 @@ public class ServerConfig extends RedisModelBase implements Page, Show, Update, 
 
     @Override
     public boolean contains(String id) {
-        if (getRedisUtil().isCluster()) {
-            return getRedisUtil().executeOnFirstClusterNode(jedis -> {
-                Map<String, String> values = jedis.configGet(id);
-                return values != null && !values.isEmpty();
-            });
-        }
-        return getRedisUtil().execute(jedis -> {
-            Map<String, String> values = jedis.configGet(id);
-            return values != null && !values.isEmpty();
-        });
+        Map<String, String> values = getRedisUtil().configGet(id);
+        return values != null && !values.isEmpty();
     }
 
     @Override
     public Map<String, String> show(String id) {
-        Map<String, String> rawMap;
-        if (getRedisUtil().isCluster()) {
-            rawMap = getRedisUtil().executeOnFirstClusterNode(jedis -> jedis.configGet(id));
-        } else {
-            rawMap = getRedisUtil().execute(jedis -> jedis.configGet(id));
-        }
+        Map<String, String> rawMap = getRedisUtil().configGet(id);
 
         Map<String, String> data = new LinkedHashMap<>();
         data.put("paramName", id);

@@ -1,11 +1,14 @@
 package qingzhou.app.redis.util;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 import redis.clients.jedis.*;
+import redis.clients.jedis.exceptions.JedisDataException;
 import redis.clients.jedis.exceptions.JedisException;
 import redis.clients.jedis.params.ScanParams;
 import redis.clients.jedis.resps.ScanResult;
@@ -36,22 +39,21 @@ public class RedisUtil {
     private volatile long lastHealthCheckTime = 0;
     private static final long HEALTH_CHECK_INTERVAL = 30000;
 
-    private volatile Map<String, String> cachedAggregatedInfo;
-    private volatile long cachedAggregatedInfoTime = 0;
+    private final Object infoLock = new Object();
+    private CompletableFuture<Map<String, String>> cachedAggregatedInfo;
+    private long cachedAggregatedInfoTime;
     private static final long MONITOR_CACHE_MS = 10_000;
     private volatile ClusterRoles cachedRoles;
 
     private static final class ClusterRoles {
         final Map<String, ConnectionPool> nodes;
-        final List<ConnectionPool> masters = new ArrayList<>();
+        final List<ConnectionPool> masters;
         final boolean isComplete;
         final long readTime;
 
-        ClusterRoles(Map<String, ConnectionPool> nodes, Set<String> masterAddresses, boolean isComplete, long readTime) {
+        ClusterRoles(Map<String, ConnectionPool> nodes, List<ConnectionPool> masters, boolean isComplete, long readTime) {
             this.nodes = nodes;
-            for (Map.Entry<String, ConnectionPool> entry : nodes.entrySet()) {
-                if (masterAddresses.contains(entry.getKey())) masters.add(entry.getValue());
-            }
+            this.masters = masters;
             this.isComplete = isComplete && !masters.isEmpty();
             this.readTime = readTime;
         }
@@ -125,16 +127,10 @@ public class RedisUtil {
 
     private String getClusterVersion() {
         try {
-            Map<String, ConnectionPool> nodes = executeWithCluster(JedisCluster::getClusterNodes);
-            if (!nodes.isEmpty()) {
-                try (Jedis jedis = new Jedis(nodes.values().iterator().next().getResource())) {
-                    String info = jedis.info("Server");
-                    return extractVersionFromInfo(info);
-                }
-            }
+            return readClusterNode(jedis -> extractVersionFromInfo(jedis.info("Server")));
         } catch (Exception ignored) {
+            return "unknown";
         }
-        return "unknown";
     }
 
     private String extractVersionFromInfo(String info) {
@@ -268,7 +264,7 @@ public class RedisUtil {
 
     public long latencyPing() {
         try {
-            return executeAny(this::pingMillis);
+            return isCluster() ? readClusterNode(this::pingMillis) : execute(this::pingMillis);
         } catch (Exception e) {
             return -1;
         }
@@ -282,14 +278,14 @@ public class RedisUtil {
 
 
     public Map<String, String> infoSection(String section) {
-        return executeAny(jedis -> parseInfo(section, jedis.info(section)));
+        return executeOnPrimary(jedis -> parseInfo(section, jedis.info(section)));
     }
 
     /** CLUSTER INFO 原始应答（仅集群模式），失败返回 null。 */
     public String clusterInfo() {
         if (!isCluster()) return null;
         try {
-            return executeOnFirstClusterNode(jedis -> jedis.clusterInfo());
+            return readClusterNode(Jedis::clusterInfo);
         } catch (Exception e) {
             return null;
         }
@@ -299,7 +295,7 @@ public class RedisUtil {
     public String clusterNodesRaw() {
         if (!isCluster()) return null;
         try {
-            return executeOnFirstClusterNode(jedis -> jedis.clusterNodes());
+            return readClusterNode(Jedis::clusterNodes);
         } catch (Exception e) {
             return null;
         }
@@ -319,9 +315,19 @@ public class RedisUtil {
         if (!isComplete) throw new JedisException("Redis 集群慢日志采集不完整");
     }
 
+    /** 配置页优先展示主节点配置，角色不可读时仍允许查询可用节点。 */
+    public Map<String, String> configGet(String pattern) {
+        if (!isCluster()) return execute(jedis -> jedis.configGet(pattern));
+        ClusterRoles roles = clusterRoles(true);
+        Collection<ConnectionPool> pools = roles.masters.isEmpty() ? roles.nodes.values() : roles.masters;
+        try (Jedis jedis = borrowFirstAvailable(pools)) {
+            return jedis.configGet(pattern);
+        }
+    }
+
     public String configGetValue(String key) {
         try {
-            return executeAny(jedis -> {
+            return executeOnPrimary(jedis -> {
                 Map<String, String> result = jedis.configGet(key);
                 return result != null ? result.get(key) : null;
             });
@@ -484,9 +490,29 @@ public class RedisUtil {
         }
     }
 
-    // 集群走首个非副本节点，单机/哨兵走连接池：屏蔽调用方的模式分支
-    private <T> T executeAny(Function<Jedis, T> function) {
+    // 这些查询依赖主节点的配置或复制状态，不能用副本数据代替。
+    private <T> T executeOnPrimary(Function<Jedis, T> function) {
         return isCluster() ? executeOnFirstClusterNode(function) : execute(function);
+    }
+
+    // PING、版本和集群拓扑查询不依赖角色，避免先为它们探测整个集群。
+    private <T> T readClusterNode(Function<Jedis, T> query) {
+        try (Jedis jedis = borrowFirstAvailable(executeWithCluster(JedisCluster::getClusterNodes).values())) {
+            return query.apply(jedis);
+        }
+    }
+
+    private Jedis borrowFirstAvailable(Collection<ConnectionPool> pools) {
+        JedisException failure = null;
+        for (ConnectionPool pool : pools) {
+            try {
+                return new Jedis(pool.getResource());
+            } catch (JedisException e) {
+                failure = e;
+            }
+        }
+        if (failure != null) throw failure;
+        throw new JedisException("集群无可用节点");
     }
 
     private boolean executeOnAllNodes(Consumer<Jedis> consumer) {
@@ -550,48 +576,69 @@ public class RedisUtil {
 
 
     // 连接池变化立即刷新；地址不变的主从切换由缓存过期触发。网络请求不持有实例锁。
-    private ClusterRoles clusterRoles(boolean allowCached) {
+    private ClusterRoles clusterRoles(boolean allowSharedTopology) {
         Map<String, ConnectionPool> nodes = executeWithCluster(JedisCluster::getClusterNodes);
         long now = System.currentTimeMillis();
         ClusterRoles cached = cachedRoles;
-        if (allowCached && cached != null && now - cached.readTime < MONITOR_CACHE_MS && cached.nodes.equals(nodes)) {
+        if (allowSharedTopology && cached != null && now - cached.readTime < MONITOR_CACHE_MS && cached.nodes.equals(nodes)) {
             return cached;
         }
 
-        Set<String> masters = new HashSet<>();
-        Set<String> unresolved = new HashSet<>(nodes.keySet());
-        for (ConnectionPool pool : nodes.values()) {
+        // 切换期间其他节点可能仍把旧主列为主节点。写前逐个核实本机角色。
+        Map<String, String> topology = allowSharedTopology ? readClusterRoles(nodes.values()) : Collections.emptyMap();
+        List<ConnectionPool> masters = new ArrayList<>();
+        boolean isComplete = true;
+        for (Map.Entry<String, ConnectionPool> node : nodes.entrySet()) {
+            String role = topology.get(node.getKey());
+            if (role == null) {
+                try (Jedis jedis = new Jedis(node.getValue().getResource())) {
+                    role = allowSharedTopology ? nodeRole(jedis) : localClusterRole(jedis);
+                } catch (JedisException e) {
+                    isComplete = false;
+                    continue;
+                }
+            }
+            if ("master".equals(role)) masters.add(node.getValue());
+            else if (!"slave".equals(role) && !"replica".equals(role)) isComplete = false;
+        }
+        ClusterRoles roles = new ClusterRoles(nodes, masters, isComplete, now);
+        cachedRoles = roles.isComplete ? roles : null;
+        return roles;
+    }
+
+    private Map<String, String> readClusterRoles(Collection<ConnectionPool> pools) {
+        for (ConnectionPool pool : pools) {
             try (Jedis jedis = new Jedis(pool.getResource())) {
+                Map<String, String> roles = new HashMap<>();
                 for (String line : jedis.clusterNodes().split("\n")) {
                     String[] parts = line.split("\\s+");
                     if (parts.length < 3) continue;
                     String address = parts[1].split("@", 2)[0];
-                    if (!nodes.containsKey(address)) continue;
-                    if (parts[2].contains("master")) masters.add(address);
-                    else if (!parts[2].contains("slave")) continue;
-                    unresolved.remove(address);
+                    if (parts[2].contains("master")) roles.put(address, "master");
+                    else if (parts[2].contains("slave")) roles.put(address, "slave");
                 }
-                break;
+                return roles;
             } catch (JedisException e) {
                 // 单个节点不可用时，尝试从其他节点读取拓扑。
                 continue;
             }
         }
+        return Collections.emptyMap();
+    }
 
-        // 拓扑不可读或通告地址与连接池不一致时，只对未识别的连接核实角色。
-        boolean isComplete = true;
-        for (String address : unresolved) {
-            try (Jedis jedis = new Jedis(nodes.get(address).getResource())) {
-                String role = nodeRole(jedis);
-                if ("master".equals(role)) masters.add(address);
-                else if (!"slave".equals(role) && !"replica".equals(role)) isComplete = false;
-            } catch (JedisException e) {
-                isComplete = false;
+    private String localClusterRole(Jedis jedis) {
+        try {
+            return nodeRole(jedis);
+        } catch (JedisDataException e) {
+            // INFO 受限时只信任当前节点的 myself 行，不能用其他节点的视图代替。
+            for (String line : jedis.clusterNodes().split("\n")) {
+                String[] parts = line.split("\\s+");
+                if (parts.length < 3 || !parts[2].contains("myself")) continue;
+                if (parts[2].contains("master")) return "master";
+                if (parts[2].contains("slave")) return "slave";
             }
+            throw e;
         }
-        ClusterRoles roles = new ClusterRoles(nodes, masters, isComplete, now);
-        cachedRoles = roles.isComplete ? roles : null;
-        return roles;
     }
 
 
@@ -607,8 +654,12 @@ public class RedisUtil {
         connected = false;
         redisVersion = null;
         cachedRoles = null;
-        cachedAggregatedInfo = null;
-        cachedAggregatedInfoTime = 0;
+        synchronized (infoLock) {
+            if (cachedAggregatedInfo != null && !cachedAggregatedInfo.isDone()) {
+                cachedAggregatedInfo.completeExceptionally(new JedisException("Redis 连接已关闭"));
+            }
+            cachedAggregatedInfo = null;
+        }
         try {
             if (jedisPool != null) {
                 jedisPool.close();
@@ -651,18 +702,50 @@ public class RedisUtil {
     }
 
     public Map<String, String> getAggregatedInfo() {
-        // 聚合 INFO 缓存 10s：dashboard / appStatistics / 采集器共享，避免集群模式下反复全节点拉取
-        long now = System.currentTimeMillis();
-        Map<String, String> cached = cachedAggregatedInfo;
-        if (cached != null && now - cachedAggregatedInfoTime < MONITOR_CACHE_MS) {
-            return cached;
+        // 页面和采集器共享同一次查询。锁只保护缓存的替换，不覆盖网络请求或等待。
+        CompletableFuture<Map<String, String>> info;
+        boolean refresh;
+        synchronized (infoLock) {
+            long now = System.currentTimeMillis();
+            // 从发起查询时计时，避免未完成的慢查询阻塞下一轮采集。
+            refresh = cachedAggregatedInfo == null || now - cachedAggregatedInfoTime >= MONITOR_CACHE_MS;
+            if (refresh) {
+                cachedAggregatedInfo = new CompletableFuture<>();
+                cachedAggregatedInfoTime = now;
+            }
+            info = cachedAggregatedInfo;
         }
-        Map<String, String> fresh = new LinkedHashMap<>();
-        if (computeAggregatedInfo(fresh)) {
-            cachedAggregatedInfo = fresh;
-            cachedAggregatedInfoTime = now;
+        if (!refresh) {
+            try {
+                return info.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new JedisException("等待 Redis INFO 采集中断", e);
+            } catch (ExecutionException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+                if (cause instanceof Error) throw (Error) cause;
+                throw new JedisException("Redis INFO 采集失败", cause);
+            }
         }
-        return fresh;
+
+        try {
+            Map<String, String> fresh = new LinkedHashMap<>();
+            if (!computeAggregatedInfo(fresh)) discardAggregatedInfo(info);
+            info.complete(fresh);
+            return fresh;
+        } catch (RuntimeException | Error e) {
+            discardAggregatedInfo(info);
+            info.completeExceptionally(e);
+            throw e;
+        }
+    }
+
+    // 唤醒等待者前移除失败或不完整的查询，旧连接的迟到结果不能清除新连接的缓存。
+    private void discardAggregatedInfo(CompletableFuture<Map<String, String>> info) {
+        synchronized (infoLock) {
+            if (cachedAggregatedInfo == info) cachedAggregatedInfo = null;
+        }
     }
 
     private boolean computeAggregatedInfo(Map<String, String> aggregated) {
