@@ -1,9 +1,10 @@
 package qingzhou.dto.meta;
 
+import qingzhou.common.OsMemory;
+
+import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.List;
-
-import qingzhou.common.OsMemory;
 
 public class InstanceInfo {
     // 续期写入与健康检查读取跨线程，须保证可见性；仅 registry 写入，不参与 JSON 收发
@@ -27,16 +28,16 @@ public class InstanceInfo {
     private String platformVersion;
 
     // 实例的系统信息：实例注册时从 Java 运行时读取并随注册报文上报；旧版本实例不上报时保持默认值
-    private String os = "";
+    private String os;
     private int cpuCores;
     private long totalMemoryBytes;
     // 实例所在进程的 JVM 信息：同样在注册时读取并随注册报文上报，续期心跳会刷新
     private long pid;
-    private String jvmVendor = "";
-    private String jvmVersion = "";
-    private String javaHome = "";
+    private String jvmVendor;
+    private String jvmVersion;
+    private String javaHome;
     // 实例目录（启动参数 qingzhou.instance）：实例的 apps、conf、data 都在其下，同样随注册上报、续期刷新
-    private String home = "";
+    private String home;
 
     private final List<AppMeta> appMetas = new ArrayList<>();
 
@@ -58,10 +59,10 @@ public class InstanceInfo {
         } catch (NumberFormatException ignored) {
             // 运行时没按该约定给出名称：进程号未知，保持 0，由前端按未知处理
         }
-        jvmVendor = System.getProperty("java.vendor", "");
-        jvmVersion = System.getProperty("java.version", "");
-        javaHome = System.getProperty("java.home", "");
-        home = System.getProperty("qingzhou.instance", "");
+        jvmVendor = System.getProperty("java.vendor");
+        jvmVersion = System.getProperty("java.version");
+        javaHome = System.getProperty("java.home");
+        home = System.getProperty("qingzhou.instance");
     }
 
     public String getId() {
@@ -162,5 +163,45 @@ public class InstanceInfo {
 
     public void setTotalMemoryBytes(long totalMemoryBytes) {
         this.totalMemoryBytes = totalMemoryBytes;
+    }
+
+    public long getPid() {
+        return pid;
+    }
+
+    public void setPid(long pid) {
+        this.pid = pid;
+    }
+
+    public String getJvmVendor() {
+        return jvmVendor;
+    }
+
+    public void setJvmVendor(String jvmVendor) {
+        this.jvmVendor = jvmVendor;
+    }
+
+    public String getJvmVersion() {
+        return jvmVersion;
+    }
+
+    public void setJvmVersion(String jvmVersion) {
+        this.jvmVersion = jvmVersion;
+    }
+
+    public String getJavaHome() {
+        return javaHome;
+    }
+
+    public void setJavaHome(String javaHome) {
+        this.javaHome = javaHome;
+    }
+
+    public String getHome() {
+        return home;
+    }
+
+    public void setHome(String home) {
+        this.home = home;
     }
 }

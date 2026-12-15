@@ -1,5 +1,10 @@
 package qingzhou.engine.detection.impl;
 
+import qingzhou.engine.detection.DetectionAttributes;
+import qingzhou.engine.detection.DetectionFacts;
+import qingzhou.engine.detection.InstanceDetector;
+import qingzhou.engine.detection.ProcessSnapshot;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
@@ -10,11 +15,6 @@ import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
-
-import qingzhou.engine.detection.DetectionAttributes;
-import qingzhou.engine.detection.DetectionFacts;
-import qingzhou.engine.detection.InstanceDetector;
-import qingzhou.engine.detection.ProcessSnapshot;
 
 /**
  * 进程类探测器：以进程命令行 + 产物自证，不自建候选来源，也不经特征文件。

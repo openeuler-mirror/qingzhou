@@ -1,8 +1,5 @@
 package qingzhou.registry.web;
 
-import java.util.*;
-import java.util.function.Function;
-
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.dto.meta.InstanceInfo;
@@ -15,6 +12,9 @@ import qingzhou.logger.audit.AuditLogger;
 import qingzhou.registry.Constants;
 import qingzhou.registry.Registry;
 
+import java.util.*;
+import java.util.function.Function;
+
 /**
  * 实例元数据（在线 + 离线）。
  * <p>
@@ -24,6 +24,7 @@ import qingzhou.registry.Registry;
 @Component(property = {HttpHandler.HANDLE_PATH + "=/instance", HttpHandler.HANDLE_METHODS + "=GET,DELETE"},
         service = {Instance.class, HttpHandler.class})
 public class Instance extends AbstractMetaHandler {
+    @Reference
     private AuditLogger auditLogger;
 
     @Reference
@@ -34,11 +35,6 @@ public class Instance extends AbstractMetaHandler {
     @Reference
     protected void setJson(Json json) {
         this.json = json;
-    }
-
-    @Reference
-    protected void setAuditLogger(AuditLogger auditLogger) {
-        this.auditLogger = auditLogger;
     }
 
     /**
