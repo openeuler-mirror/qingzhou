@@ -41,7 +41,12 @@ class AppDeployer {
             for (File appFile : appFiles) {
                 if (appFile.getName().endsWith(".jar")) {
                     File appCache = new File(appCacheDir, appFile.getName());
-                    convertBundleJar(appFile, appCache, libDir);
+                    try {
+                        convertBundleJar(appFile, appCache, libDir);
+                    } catch (Exception e) {
+                        Log.warn("skip invalid app [" + appFile.getName() + "]");
+                        e.printStackTrace();
+                    }
                 }
             }
         }
