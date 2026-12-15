@@ -1,9 +1,9 @@
 package qingzhou.monitor;
 
-import qingzhou.common.HansHant;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
+
+import qingzhou.common.HansHant;
 
 /**
  * 指标展示文案的集中维护：第一层按 provider id 分组，第二层以指标 name 为键，与 Metric#name 一一对应；
@@ -164,16 +164,9 @@ public final class MetricTextRegistry {
                 new MetricText("process_cpu_seconds_total", "进程 CPU 累计时间", "本进程自启动以来消耗的 CPU 时间（秒）", "Process Cpu Seconds Total", "CPU time consumed by this process since start, in seconds"),
                 new MetricText("memory_total_bytes", "物理内存总量", "操作系统物理内存总量（字节）", "Memory Total Bytes", "Total physical memory of the operating system in bytes"),
                 new MetricText("memory_free_bytes", "物理内存空闲", "操作系统当前未被占用的物理内存（字节），不含可回收缓存", "Memory Free Bytes", "Physical memory not in use in bytes, excluding reclaimable cache"),
-                new MetricText("memory_available_bytes", "物理内存可用", "计入可回收缓存后可分配给新进程的物理内存（字节），仅 Linux 平台有值", "Memory Available Bytes", "Physical memory available to new processes including reclaimable cache, Linux only"),
-                new MetricText("memory_used_bytes", "物理内存已用", "物理内存总量减可用容量（字节），可回收缓存不计入已用", "Memory Used Bytes", "Total physical memory minus available bytes; reclaimable cache is not counted as used"),
                 new MetricText("swap_total_bytes", "交换区总量", "交换区总量（字节），未启用交换区时无此值", "Swap Total Bytes", "Total swap space in bytes, absent when swap is not configured"),
                 new MetricText("swap_free_bytes", "交换区空闲", "交换区当前空闲量（字节）", "Swap Free Bytes", "Free swap space in bytes"),
                 new MetricText("swap_used_bytes", "交换区已用", "交换区已使用量（字节），持续增长说明物理内存承压", "Swap Used Bytes", "Swap space in use in bytes; steady growth means physical memory pressure"),
-                new MetricText("disk_total_bytes", "磁盘容量", "该挂载点的文件系统总容量（字节），按设备、挂载点、文件系统标签区分", "Disk Total Bytes", "Total capacity of the file system at this mount point in bytes, labelled by device, mount and file system"),
-                new MetricText("disk_usable_bytes", "磁盘可用容量", "该挂载点对当前进程可用的容量（字节），不含 root 预留", "Disk Usable Bytes", "Capacity available to this process at this mount point in bytes, excluding root-reserved space"),
-                new MetricText("disk_used_bytes", "磁盘已用容量", "总容量减可用容量（字节），与 df 的 Use% 同口径", "Disk Used Bytes", "Total minus usable capacity in bytes, same basis as df Use%"),
-                new MetricText("network_receive_bytes_total", "网卡接收字节总数", "该网卡自启动以来接收的字节数，仅 Linux 平台有值", "Network Receive Bytes Total", "Bytes received by the interface since boot, Linux only"),
-                new MetricText("network_transmit_bytes_total", "网卡发送字节总数", "该网卡自启动以来发送的字节数，仅 Linux 平台有值", "Network Transmit Bytes Total", "Bytes transmitted by the interface since boot, Linux only"),
                 new MetricText("process_open_fds", "已打开文件描述符数", "本进程当前打开的文件描述符数，仅 Unix 平台有值", "Process Open Fds", "File descriptors currently open by this process, Unix only"),
                 new MetricText("process_max_fds", "文件描述符上限", "本进程可打开的文件描述符上限，仅 Unix 平台有值", "Process Max Fds", "Upper limit of file descriptors for this process, Unix only"));
 
