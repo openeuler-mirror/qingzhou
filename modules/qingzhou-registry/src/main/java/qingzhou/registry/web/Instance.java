@@ -72,6 +72,10 @@ public class Instance extends AbstractMetaHandler {
         item.put("os", info.getOs());
         item.put("cpuCores", String.valueOf(info.getCpuCores()));
         item.put("totalMemoryBytes", String.valueOf(info.getTotalMemoryBytes()));
+        item.put("pid", String.valueOf(info.getPid()));
+        item.put("jvmVendor", info.getJvmVendor());
+        item.put("jvmVersion", info.getJvmVersion());
+        item.put("javaHome", info.getJavaHome());
         return item;
     }
 

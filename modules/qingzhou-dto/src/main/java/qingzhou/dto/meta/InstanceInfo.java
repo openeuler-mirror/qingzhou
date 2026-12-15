@@ -31,17 +31,34 @@ public class InstanceInfo {
     private String os = "";
     private int cpuCores;
     private long totalMemoryBytes;
+    // 实例所在进程的 JVM 信息：同样在注册时读取并随注册报文上报，续期心跳会刷新
+    private long pid;
+    private String jvmVendor = "";
+    private String jvmVersion = "";
+    private String javaHome = "";
 
     private final List<AppMeta> appMetas = new ArrayList<>();
 
     /**
-     * 读取本进程所在机器的系统信息：操作系统、CPU 核数、物理内存总量。
+     * 读取本进程所在机器的系统信息：操作系统、CPU 核数、物理内存总量，以及进程号与 JVM 信息。
      * 物理内存优先经 HotSpot 扩展接口读取，非 HotSpot 的 Linux 环境退读 /proc/meminfo，均拿不到时为 0。
      */
     public void fillSystemInfo() {
         os = System.getProperty("os.name") + " " + System.getProperty("os.version") + " " + System.getProperty("os.arch");
         cpuCores = Runtime.getRuntime().availableProcessors();
         totalMemoryBytes = getOsTotalMemoryBytes();
+
+        // JDK 8 没有 ProcessHandle：进程号取运行时名称 "<pid>@<主机名>" 里 @ 之前的部分
+        String runtimeName = ManagementFactory.getRuntimeMXBean().getName();
+        int at = runtimeName.indexOf('@');
+        try {
+            pid = Long.parseLong(at < 0 ? runtimeName : runtimeName.substring(0, at));
+        } catch (NumberFormatException ignored) {
+            // 运行时没按该约定给出名称：进程号未知，保持 0，由前端按未知处理
+        }
+        jvmVendor = System.getProperty("java.vendor", "");
+        jvmVersion = System.getProperty("java.version", "");
+        javaHome = System.getProperty("java.home", "");
     }
 
     public String getId() {
@@ -142,6 +159,38 @@ public class InstanceInfo {
 
     public void setTotalMemoryBytes(long totalMemoryBytes) {
         this.totalMemoryBytes = totalMemoryBytes;
+    }
+
+    public long getPid() {
+        return pid;
+    }
+
+    public void setPid(long pid) {
+        this.pid = pid;
+    }
+
+    public String getJvmVendor() {
+        return jvmVendor;
+    }
+
+    public void setJvmVendor(String jvmVendor) {
+        this.jvmVendor = jvmVendor;
+    }
+
+    public String getJvmVersion() {
+        return jvmVersion;
+    }
+
+    public void setJvmVersion(String jvmVersion) {
+        this.jvmVersion = jvmVersion;
+    }
+
+    public String getJavaHome() {
+        return javaHome;
+    }
+
+    public void setJavaHome(String javaHome) {
+        this.javaHome = javaHome;
     }
 
     private static long getOsTotalMemoryBytes() {
