@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.util.HashMap;
+import java.util.Map;
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.KeyManagerFactory;
@@ -159,45 +161,35 @@ public class ConnectionFactoryTest {
 
     @Test
     public void requestLevelTrustedCertificates_mtlsServer_presentsClientIdentity() throws Exception {
-        Path keystoreFile = Paths.get(ConnectionFactoryTest.class.getClassLoader().getResource(MTLS_KEYSTORE).toURI());
-        String oldStore = System.getProperty("javax.net.ssl.keyStore");
-        String oldType = System.getProperty("javax.net.ssl.keyStoreType");
-        String oldPassword = System.getProperty("javax.net.ssl.keyStorePassword");
-
-        HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setHttpsConfigurator(new HttpsConfigurator(mtlsSslContext()) {
-            @Override
-            public void configure(HttpsParameters params) {
-                SSLParameters sslParameters = getSSLContext().getDefaultSSLParameters();
-                sslParameters.setNeedClientAuth(true); // 强制双向 TLS：服务端必须收到并校验客户端证书
-                params.setSSLParameters(sslParameters);
-            }
-        });
-        server.createContext("/", exchange -> {
-            byte[] body = "mtls-ok".getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, body.length);
-            try (OutputStream output = exchange.getResponseBody()) {
-                output.write(body);
-            }
-        });
-        server.start();
-        try {
-            // 客户端身份仅来自 JVM 系统属性，请求级证书路径必须据此带上客户端证书
-            System.setProperty("javax.net.ssl.keyStore", keystoreFile.toString());
-            System.setProperty("javax.net.ssl.keyStoreType", "PKCS12");
-            System.setProperty("javax.net.ssl.keyStorePassword", KEYSTORE_PASSWORD);
-
-            HttpClient client = HttpClientImplTest.buildHttpClientImpl();
-            Response response = client.send(client.buildRequest(url(MATCH_HOST, server.getAddress().getPort()))
+        withMtlsServer((mismatchHost, port) -> {
+            // 客户端身份来自实例配置（非 JVM 系统属性），请求级证书路径据此带上客户端证书
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl(mtlsClientIdentity());
+            Response response = client.send(client.buildRequest(url(MATCH_HOST, port))
                     .method(HttpMethod.GET)
                     .trustedCertificates(certificate(MTLS_KEYSTORE)));
 
             Assert.assertEquals(response.getStatus(), 200);
             Assert.assertEquals(new String(response.getBody(), StandardCharsets.UTF_8), "mtls-ok");
+        });
+    }
+
+    @Test
+    public void pollutedKeyStoreSystemProperty_configClientIdentity_unaffected() throws Exception {
+        String oldStore = System.getProperty("javax.net.ssl.keyStore");
+        String oldPassword = System.getProperty("javax.net.ssl.keyStorePassword");
+        try {
+            // 激活前污染系统属性：轻舟客户端身份只认实例配置，不应受其影响
+            System.setProperty("javax.net.ssl.keyStore", "/nonexistent/keystore.p12");
+            System.setProperty("javax.net.ssl.keyStorePassword", "wrong-password");
+            withMtlsServer((mismatchHost, port) -> {
+                HttpClient client = HttpClientImplTest.buildHttpClientImpl(mtlsClientIdentity());
+                Response response = client.send(client.buildRequest(url(MATCH_HOST, port))
+                        .method(HttpMethod.GET)
+                        .trustedCertificates(certificate(MTLS_KEYSTORE)));
+                Assert.assertEquals(response.getStatus(), 200);
+            });
         } finally {
-            server.stop(0);
             restoreProperty("javax.net.ssl.keyStore", oldStore);
-            restoreProperty("javax.net.ssl.keyStoreType", oldType);
             restoreProperty("javax.net.ssl.keyStorePassword", oldPassword);
         }
     }
@@ -261,6 +253,40 @@ public class ConnectionFactoryTest {
         SSLContext sslContext = SSLContext.getInstance("TLS");
         sslContext.init(keyManagerFactory.getKeyManagers(), trustManagerFactory.getTrustManagers(), null);
         return sslContext;
+    }
+
+    private void withMtlsServer(ServerTest test) throws Exception {
+        HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setHttpsConfigurator(new HttpsConfigurator(mtlsSslContext()) {
+            @Override
+            public void configure(HttpsParameters params) {
+                SSLParameters sslParameters = getSSLContext().getDefaultSSLParameters();
+                sslParameters.setNeedClientAuth(true); // 强制双向 TLS：服务端必须收到并校验客户端证书
+                params.setSSLParameters(sslParameters);
+            }
+        });
+        server.createContext("/", exchange -> {
+            byte[] body = "mtls-ok".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(body);
+            }
+        });
+        server.start();
+        try {
+            test.run(MATCH_HOST, server.getAddress().getPort());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static Map<String, String> mtlsClientIdentity() throws Exception {
+        Path keystoreFile = Paths.get(ConnectionFactoryTest.class.getClassLoader().getResource(MTLS_KEYSTORE).toURI());
+        Map<String, String> config = new HashMap<>();
+        config.put("ssl_keystore_path", keystoreFile.toString());
+        config.put("ssl_keystore_type", "PKCS12");
+        config.put("ssl_keystore_password", "plain:" + KEYSTORE_PASSWORD);
+        return config;
     }
 
     private static void restoreProperty(String key, String value) {

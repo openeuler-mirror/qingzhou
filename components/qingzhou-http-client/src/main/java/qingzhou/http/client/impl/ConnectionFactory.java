@@ -25,6 +25,12 @@ class ConnectionFactory {
     // 激活期快照的标准校验组件：各路径显式挂载，不回落 JVM 全局静态默认值，防任意代码改写全局默认在闸门关闭时静默降级
     private volatile SSLSocketFactory standardFactory;
     private volatile HostnameVerifier standardVerifier;
+    // 激活期由实例配置快照的客户端身份，全工厂共用；不读 JVM 系统属性，避免运行期被同容器应用污染
+    private volatile KeyManager[] clientKeyManagers;
+
+    void setClientKeyManagers(KeyManager[] clientKeyManagers) {
+        this.clientKeyManagers = clientKeyManagers;
+    }
 
     void initStandardTrust() {
         try {
@@ -136,7 +142,7 @@ class ConnectionFactory {
     private SSLSocketFactory newSocketFactory(TrustManager... trustManagers) throws GeneralSecurityException {
         SSLContext sslContext = SSLContext.getInstance("TLS");
         // 与配置级路径共用同一客户端身份来源，否则请求级证书/trustAll 路径会丢失双向 TLS 身份
-        sslContext.init(CertificateTrust.clientKeyManagers(), trustManagers, new SecureRandom());
+        sslContext.init(clientKeyManagers, trustManagers, new SecureRandom());
         return sslContext.getSocketFactory();
     }
 

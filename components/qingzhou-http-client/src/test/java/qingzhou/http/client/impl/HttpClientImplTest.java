@@ -24,10 +24,15 @@ import qingzhou.http.client.HttpListener;
 
 public class HttpClientImplTest {
     static HttpClientImpl buildHttpClientImpl() {
+        return buildHttpClientImpl(Collections.emptyMap());
+    }
+
+    static HttpClientImpl buildHttpClientImpl(Map<String, String> extra) {
         HttpClientImpl httpClient = new HttpClientImpl();
-        httpClient.init(new HashMap<String, String>() {{
-            put("allow_ssl_trust_all", "true");
-        }});
+        Map<String, String> config = new HashMap<>();
+        config.put("allow_ssl_trust_all", "true");
+        config.putAll(extra);
+        httpClient.init(config);
         return httpClient;
     }
 
