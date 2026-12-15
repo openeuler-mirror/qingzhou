@@ -147,7 +147,7 @@ public class SlowLog extends RedisModelBase implements Page, Delete {
 
     private void resetSlowLog() {
         if (getRedisUtil().isCluster()) {
-            getRedisUtil().executeOnAllClusterNodes(jedis -> jedis.slowlogReset());
+            getRedisUtil().executeOnAllMastersOrThrow(jedis -> jedis.slowlogReset());
         } else {
             getRedisUtil().execute(jedis -> {
                 jedis.slowlogReset();

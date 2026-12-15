@@ -10,6 +10,7 @@ import qingzhou.api.annotations.ModelAction;
 import qingzhou.api.annotations.ModelField;
 import qingzhou.app.redis.RedisModelBase;
 import redis.clients.jedis.Jedis;
+import redis.clients.jedis.params.ClientKillParams;
 
 @Model(code = "clientList", icon = "UserFilled", menu = "redis-ops", order = 3, roles = "viewer,operator,admin",
         name = {"客户端列表", "en:Client List"},
@@ -129,7 +130,10 @@ public class ClientList extends RedisModelBase implements Page {
         }
         // 集群下在各节点都执行 ADDR 过滤：目标连接只存在于其所在节点，其余节点不命中
         if (getRedisUtil().isCluster()) {
-            getRedisUtil().executeOnAllClusterNodes(jedis -> jedis.clientKill(ip, port));
+            ClientKillParams filter = ClientKillParams.clientKillParams().addr(ip, port);
+            long[] killed = {0};
+            getRedisUtil().executeOnAllMastersOrThrow(jedis -> killed[0] += jedis.clientKill(filter));
+            if (killed[0] == 0) throw new Exception("客户端不存在或已断开: " + id);
         } else {
             getRedisUtil().execute(jedis -> {
                 jedis.clientKill(ip, port);
