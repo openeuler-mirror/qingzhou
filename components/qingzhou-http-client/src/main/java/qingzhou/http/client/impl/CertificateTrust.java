@@ -41,8 +41,8 @@ final class CertificateTrust {
         }
     }
 
-    // 独立的 SSLContext 不会自动加载 JVM 为双向 TLS 配置的客户端身份。
-    private static KeyManager[] clientKeyManagers() {
+    // 独立的 SSLContext 不会自动加载 JVM 为双向 TLS 配置的客户端身份；配置级与请求级共用此唯一来源。
+    static KeyManager[] clientKeyManagers() {
         String path = System.getProperty("javax.net.ssl.keyStore", "");
         String type = System.getProperty("javax.net.ssl.keyStoreType");
         if (path.isEmpty() && type == null) return null;

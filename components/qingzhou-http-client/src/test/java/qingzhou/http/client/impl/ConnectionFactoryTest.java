@@ -4,13 +4,18 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.TrustManagerFactory;
 
 import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import org.testng.Assert;
 import org.testng.annotations.Test;
@@ -22,6 +27,7 @@ public class ConnectionFactoryTest {
     private static final String KEYSTORE_PASSWORD = "qingzhou-test";
     private static final String SERVER_KEYSTORE = "test-server.p12"; // 服务端证书：CN=localhost
     private static final String OTHER_KEYSTORE = "test-other.p12"; // 对照证书：CN=other，非服务端证书
+    private static final String MTLS_KEYSTORE = "test-mtls.p12"; // 双向 TLS 专用：CN=localhost，独立于其他用例避免工厂缓存交叉
     private static final String MATCH_HOST = "localhost"; // 与服务端证书 CN 一致的主机名
 
     @Test
@@ -144,6 +150,67 @@ public class ConnectionFactoryTest {
         client.buildRequest(url(MATCH_HOST, 443))
                 .trustedCertificates()
                 .trustAllCertificates();
+    }
+
+    @Test
+    public void requestLevelTrustedCertificates_mtlsServer_presentsClientIdentity() throws Exception {
+        Path keystoreFile = Paths.get(ConnectionFactoryTest.class.getClassLoader().getResource(MTLS_KEYSTORE).toURI());
+        String oldStore = System.getProperty("javax.net.ssl.keyStore");
+        String oldType = System.getProperty("javax.net.ssl.keyStoreType");
+        String oldPassword = System.getProperty("javax.net.ssl.keyStorePassword");
+
+        HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setHttpsConfigurator(new HttpsConfigurator(mtlsSslContext()) {
+            @Override
+            public void configure(HttpsParameters params) {
+                SSLParameters sslParameters = getSSLContext().getDefaultSSLParameters();
+                sslParameters.setNeedClientAuth(true); // 强制双向 TLS：服务端必须收到并校验客户端证书
+                params.setSSLParameters(sslParameters);
+            }
+        });
+        server.createContext("/", exchange -> {
+            byte[] body = "mtls-ok".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(body);
+            }
+        });
+        server.start();
+        try {
+            // 客户端身份仅来自 JVM 系统属性，请求级证书路径必须据此带上客户端证书
+            System.setProperty("javax.net.ssl.keyStore", keystoreFile.toString());
+            System.setProperty("javax.net.ssl.keyStoreType", "PKCS12");
+            System.setProperty("javax.net.ssl.keyStorePassword", KEYSTORE_PASSWORD);
+
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+            Response response = client.send(client.buildRequest(url(MATCH_HOST, server.getAddress().getPort()))
+                    .method(HttpMethod.GET)
+                    .trustedCertificates(certificate(MTLS_KEYSTORE)));
+
+            Assert.assertEquals(response.getStatus(), 200);
+            Assert.assertEquals(new String(response.getBody(), StandardCharsets.UTF_8), "mtls-ok");
+        } finally {
+            server.stop(0);
+            restoreProperty("javax.net.ssl.keyStore", oldStore);
+            restoreProperty("javax.net.ssl.keyStoreType", oldType);
+            restoreProperty("javax.net.ssl.keyStorePassword", oldPassword);
+        }
+    }
+
+    private static SSLContext mtlsSslContext() throws Exception {
+        KeyStore keyStore = loadKeyStore(MTLS_KEYSTORE);
+        KeyManagerFactory keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keyManagerFactory.init(keyStore, KEYSTORE_PASSWORD.toCharArray());
+        TrustManagerFactory trustManagerFactory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trustManagerFactory.init(keyStore); // 服务端信任同一证书作为客户端 CA
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(keyManagerFactory.getKeyManagers(), trustManagerFactory.getTrustManagers(), null);
+        return sslContext;
+    }
+
+    private static void restoreProperty(String key, String value) {
+        if (value == null) System.clearProperty(key);
+        else System.setProperty(key, value);
     }
 
     private interface ServerTest {

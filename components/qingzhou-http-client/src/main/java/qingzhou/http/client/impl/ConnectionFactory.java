@@ -117,7 +117,8 @@ class ConnectionFactory {
 
     private SSLSocketFactory newSocketFactory(TrustManager... trustManagers) throws Exception {
         SSLContext sslContext = SSLContext.getInstance("TLS");
-        sslContext.init(null, trustManagers, new SecureRandom());
+        // 与配置级路径共用同一客户端身份来源，否则请求级证书/trustAll 路径会丢失双向 TLS 身份
+        sslContext.init(CertificateTrust.clientKeyManagers(), trustManagers, new SecureRandom());
         return sslContext.getSocketFactory();
     }
 
