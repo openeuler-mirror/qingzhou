@@ -1,31 +1,16 @@
 package qingzhou.http.client.impl;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.Path;
-import java.nio.file.Paths;
+import java.nio.file.*;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
-import java.security.cert.CertificateException;
-import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
+import java.security.cert.*;
 import java.util.Arrays;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import javax.net.ssl.KeyManager;
-import javax.net.ssl.KeyManagerFactory;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLEngine;
-import javax.net.ssl.SSLSocketFactory;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.TrustManagerFactory;
-import javax.net.ssl.X509ExtendedTrustManager;
+import javax.net.ssl.*;
 
 final class CertificateTrust {
     private static final Pattern PEM_CERTIFICATE = Pattern.compile(
@@ -34,14 +19,13 @@ final class CertificateTrust {
     private CertificateTrust() {
     }
 
-    static SSLSocketFactory load(Map<String, String> config) {
-        String configuredPath = config.get("ssl_trusted_certificates_path");
-        if (configuredPath == null || configuredPath.trim().isEmpty()) return null;
+    static SSLSocketFactory load(String trustedCertificatesPath, String instanceDir) {
+        if (trustedCertificatesPath == null || trustedCertificatesPath.trim().isEmpty()) return null;
 
         try {
-            Path path = Paths.get(configuredPath.trim());
+            Path path = Paths.get(trustedCertificatesPath.trim());
             if (!path.isAbsolute()) {
-                path = Paths.get(config.get("qingzhou.instance")).resolve(path);
+                path = Paths.get(instanceDir).resolve(path);
             }
             X509ExtendedTrustManager additional = trustManager(loadCertificates(path.normalize()));
             X509ExtendedTrustManager defaults = trustManager(null);
@@ -53,7 +37,7 @@ final class CertificateTrust {
             return context.getSocketFactory();
         } catch (IOException | GeneralSecurityException | InvalidPathException e) {
             throw new IllegalArgumentException("Cannot load qingzhou-http-client.ssl_trusted_certificates_path '"
-                    + configuredPath + "': " + e.getMessage(), e);
+                    + trustedCertificatesPath + "': " + e.getMessage(), e);
         }
     }
 
@@ -62,12 +46,14 @@ final class CertificateTrust {
         String path = System.getProperty("javax.net.ssl.keyStore", "");
         String type = System.getProperty("javax.net.ssl.keyStoreType");
         if (path.isEmpty() && type == null) return null;
+
         if (type == null) type = KeyStore.getDefaultType();
-        String provider = System.getProperty("javax.net.ssl.keyStoreProvider", "");
         boolean isPkcs11 = "PKCS11".equalsIgnoreCase(type);
         if (isPkcs11 && !"NONE".equals(path)) {
             throw new IllegalArgumentException("javax.net.ssl.keyStore must be NONE for PKCS11");
         }
+
+        String provider = System.getProperty("javax.net.ssl.keyStoreProvider", "");
         String value = System.getProperty("javax.net.ssl.keyStorePassword", "");
         char[] password = value.isEmpty() ? null : value.toCharArray();
         try {
@@ -93,9 +79,12 @@ final class CertificateTrust {
     private static KeyStore loadCertificates(Path path) throws IOException, GeneralSecurityException {
         String pem = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
         if (pem.startsWith("\uFEFF")) pem = pem.substring(1);
+
         CertificateFactory certificates = CertificateFactory.getInstance("X.509");
+
         KeyStore store = KeyStore.getInstance(KeyStore.getDefaultType());
         store.load(null, null);
+
         Matcher blocks = PEM_CERTIFICATE.matcher(pem);
         int end = 0;
         int count = 0;
@@ -112,6 +101,7 @@ final class CertificateTrust {
         if (count == 0 || !pem.substring(end).trim().isEmpty()) {
             throw new CertificateException("Expected one or more complete X.509 PEM certificates");
         }
+
         return store;
     }
 

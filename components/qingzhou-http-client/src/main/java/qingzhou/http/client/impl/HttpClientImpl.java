@@ -1,21 +1,14 @@
 package qingzhou.http.client.impl;
 
 import java.io.*;
-import java.net.HttpURLConnection;
-import java.net.URLConnection;
-import java.net.URLEncoder;
+import java.net.*;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.SSLSocketFactory;
 
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.*;
 import qingzhou.http.client.*;
 
 @Component(configurationPid = "qingzhou-http-client", configurationPolicy = ConfigurationPolicy.REQUIRE)
@@ -39,7 +32,7 @@ public class HttpClientImpl implements HttpClient {
             throw new IllegalArgumentException("qingzhou-http-client.allow_ssl_trust_all must be 'true' or 'false', got: " + trustAll);
         }
 
-        defaultSslSocketFactory = CertificateTrust.load(config);
+        defaultSslSocketFactory = CertificateTrust.load(config.get("ssl_trusted_certificates_path"), config.get("qingzhou.instance"));
 
         // 有界线程池：每个流式响应独占一个线程直至读毕，无上限会在海量并发流式响应时耗尽线程资源
         executor = new ThreadPoolExecutor(0, MAX_STREAM_THREADS, 60L, TimeUnit.SECONDS,

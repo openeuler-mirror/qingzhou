@@ -111,6 +111,41 @@ public class ConnectionFactoryTest {
         });
     }
 
+    @Test
+    public void trustAllAfterTrustedCertificates_build_throwsIllegalStateException() throws Exception {
+        HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+        try {
+            client.buildRequest(url(MATCH_HOST, 443))
+                    .trustedCertificates(certificate(SERVER_KEYSTORE))
+                    .trustAllCertificates();
+            Assert.fail("已指定受信证书后再调用 trustAllCertificates 应抛出 IllegalStateException");
+        } catch (IllegalStateException e) {
+            Assert.assertTrue(e.getMessage().contains("conflicts"), "实际异常：" + e);
+        }
+    }
+
+    @Test
+    public void trustedCertificatesAfterTrustAll_build_throwsIllegalStateException() throws Exception {
+        HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+        try {
+            client.buildRequest(url(MATCH_HOST, 443))
+                    .trustAllCertificates()
+                    .trustedCertificates(certificate(SERVER_KEYSTORE));
+            Assert.fail("已调用 trustAllCertificates 后再指定受信证书应抛出 IllegalStateException");
+        } catch (IllegalStateException e) {
+            Assert.assertTrue(e.getMessage().contains("conflicts"), "实际异常：" + e);
+        }
+    }
+
+    @Test
+    public void emptyTrustedCertificates_trustAllCertificates_allowed() {
+        HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+        // 空数组视为未指定，不构成互斥
+        client.buildRequest(url(MATCH_HOST, 443))
+                .trustedCertificates()
+                .trustAllCertificates();
+    }
+
     private interface ServerTest {
         void run(String mismatchHost, int port) throws Exception;
     }

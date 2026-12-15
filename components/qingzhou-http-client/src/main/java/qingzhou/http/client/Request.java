@@ -37,11 +37,13 @@ public interface Request {
      * 指定本次请求信任的服务端证书。
      * 正常校验时，非空证书集是本次请求唯一的信任来源，仍校验主机名。
      * 未指定或传入空数组时，使用 JVM 默认信任来源及实例配置的附加证书。
+     * 与 trustAllCertificates() 互斥（空数组除外），任一顺序同时设置均抛出 IllegalStateException。
      */
     Request trustedCertificates(X509Certificate... certificates);
 
     /**
      * 跳过证书和主机名校验，存在中间人攻击风险，默认禁用。自签证书可通过实例 PEM 或 trustedCertificates 指定。
+     * 与非空的 trustedCertificates(...) 互斥，任一顺序同时设置均抛出 IllegalStateException。
      */
     Request trustAllCertificates();
 
