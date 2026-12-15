@@ -10,7 +10,7 @@ import qingzhou.api.annotations.Model;
 import qingzhou.api.annotations.ModelAction;
 import qingzhou.api.annotations.ModelField;
 import qingzhou.app.redis.RedisModelBase;
-import redis.clients.jedis.Jedis;
+import redis.clients.jedis.exceptions.JedisException;
 import redis.clients.jedis.resps.Slowlog;
 
 @Model(code = "slowLog", icon = "Clock", menu = "redis-monitor", order = 4, roles = "viewer,operator,admin",
@@ -45,15 +45,7 @@ public class SlowLog extends RedisModelBase implements Page, Delete {
     public java.util.List<String[]> page(int pageNum, int pageSize,
                                          Map<String, String> query, String[] listFields) throws Exception {
         java.util.List<Object[]> allLogs = Collections.synchronizedList(new ArrayList<>());
-
-        if (getRedisUtil().isCluster()) {
-            getRedisUtil().executeOnAllClusterNodes(jedis -> collectSlowLogs(jedis, allLogs));
-        } else {
-            getRedisUtil().execute(jedis -> {
-                collectSlowLogs(jedis, allLogs);
-                return null;
-            });
-        }
+        getRedisUtil().forEachSlowLog(log -> allLogs.add(toRow(log)));
 
         allLogs.sort((a, b) -> Long.compare((Long) b[1], (Long) a[1]));
 
@@ -77,36 +69,22 @@ public class SlowLog extends RedisModelBase implements Page, Delete {
         return rows;
     }
 
-    private void collectSlowLogs(Jedis jedis, java.util.List<Object[]> collector) {
-        long count = jedis.slowlogLen();
-        if (count <= 0) return;
-        List<Slowlog> logs = jedis.slowlogGet((int) count);
-        if (logs == null) return;
-        for (Slowlog log : logs) {
-            long id = log.getId();
-            long ts = log.getTimeStamp();
-            long duration = log.getExecutionTime();
-            List<String> cmdParts = log.getArgs();
-            StringBuilder cmd = new StringBuilder();
-            for (int i = 0; i < cmdParts.size(); i++) {
-                if (cmd.length() > 0) cmd.append(" ");
-                cmd.append(cmdParts.get(i));
-            }
-            String clientAddr = log.getClientIpPort() != null ? log.getClientIpPort().toString() : "-";
-            collector.add(new Object[]{id, ts, duration, cmd.toString(), clientAddr});
+    private Object[] toRow(Slowlog log) {
+        List<String> cmdParts = log.getArgs();
+        StringBuilder cmd = new StringBuilder();
+        for (String part : cmdParts) {
+            if (cmd.length() > 0) cmd.append(" ");
+            cmd.append(part);
         }
+        String clientAddr = log.getClientIpPort() != null ? log.getClientIpPort().toString() : "-";
+        return new Object[]{log.getId(), log.getTimeStamp(), log.getExecutionTime(), cmd.toString(), clientAddr};
     }
 
     @Override
     public int total(Map<String, String> query) {
-        if (getRedisUtil().isCluster()) {
-            int[] total = {0};
-            getRedisUtil().executeOnAllClusterNodes(jedis -> {
-                total[0] += (int) jedis.slowlogLen();
-            });
-            return total[0];
-        }
-        return getRedisUtil().execute(jedis -> (int) jedis.slowlogLen());
+        Long total = getRedisUtil().getSlowLogTotal();
+        if (total == null) throw new JedisException("Redis 慢日志采集不完整");
+        return total.intValue();
     }
 
     @Override
@@ -120,14 +98,7 @@ public class SlowLog extends RedisModelBase implements Page, Delete {
         }
 
         java.util.List<Object[]> allLogs = Collections.synchronizedList(new ArrayList<>());
-        if (getRedisUtil().isCluster()) {
-            getRedisUtil().executeOnAllClusterNodes(jedis -> collectSlowLogs(jedis, allLogs));
-        } else {
-            getRedisUtil().execute(jedis -> {
-                collectSlowLogs(jedis, allLogs);
-                return null;
-            });
-        }
+        getRedisUtil().forEachSlowLog(log -> allLogs.add(toRow(log)));
         for (Object[] entry : allLogs) {
             if (targetId == (Long) entry[0]) return true;
         }
