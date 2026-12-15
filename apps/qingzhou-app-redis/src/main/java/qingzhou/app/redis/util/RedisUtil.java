@@ -37,7 +37,9 @@ public class RedisUtil {
 
     private volatile Map<String, String> cachedAggregatedInfo;
     private volatile long cachedAggregatedInfoTime = 0;
-    private static final long AGGREGATED_INFO_CACHE_MS = 10_000;
+    private static final long MONITOR_CACHE_MS = 10_000;
+    private volatile Set<String> cachedMasterAddresses;
+    private long masterAddressesTime;
 
     public void init(Properties props) {
         mode = props.getProperty("redis.mode", "standalone");
@@ -437,10 +439,9 @@ public class RedisUtil {
         long now = System.currentTimeMillis();
         if (now - lastHealthCheckTime > HEALTH_CHECK_INTERVAL) {
             try {
-                executeAny(jedis -> {
-                    jedis.ping();
-                    return null;
-                });
+                // 节点角色查询失败不代表集群连接已断开。
+                if (isCluster()) jedisCluster.ping();
+                else execute(jedis -> jedis.ping());
                 lastHealthCheckTime = now;
                 return true;
             } catch (Exception e) {
@@ -503,9 +504,10 @@ public class RedisUtil {
         if (jedisCluster == null) {
             throw new JedisException("Redis 集群连接未初始化");
         }
+        Set<String> masters = includeReplicas ? Collections.emptySet() : masterAddresses();
         Map<String, ConnectionPool> clusterNodes = jedisCluster.getClusterNodes();
         for (Map.Entry<String, ConnectionPool> entry : clusterNodes.entrySet()) {
-            if (!includeReplicas && isReplicaNode(entry.getKey())) continue;
+            if (!includeReplicas && !masters.contains(entry.getKey())) continue;
             try (Jedis jedis = new Jedis(entry.getValue().getResource())) {
                 consumer.accept(jedis);
             } catch (Exception ignored) {
@@ -514,43 +516,33 @@ public class RedisUtil {
     }
 
 
-    private volatile Set<String> replicaNodeIds;
-
-    private boolean isReplicaNode(String nodeKey) {
-        if (replicaNodeIds == null) {
-            refreshReplicaInfo();
+    // 主从切换不一定改变节点地址，每次遍历使用同一份有时限的角色快照。
+    private synchronized Set<String> masterAddresses() {
+        long now = System.currentTimeMillis();
+        if (cachedMasterAddresses != null && now - masterAddressesTime < MONITOR_CACHE_MS) {
+            return cachedMasterAddresses;
         }
-        return replicaNodeIds != null && replicaNodeIds.contains(nodeKey);
-    }
 
-    private void refreshReplicaInfo() {
-        try {
-            if (jedisCluster == null) return;
-            Set<String> replicas = new HashSet<>();
-            Map<String, ConnectionPool> nodes = jedisCluster.getClusterNodes();
-            if (nodes.isEmpty()) return;
-
-            for (ConnectionPool pool : nodes.values()) {
-                try (Jedis jedis = new Jedis(pool.getResource())) {
-                    String clusterInfo = jedis.clusterNodes();
-                    for (String line : clusterInfo.split("\n")) {
-                        String[] parts = line.split("\\s+");
-                        if (parts.length >= 3) {
-                            String addr = parts[1].split("@")[0];
-                            String flags = parts[2];
-                            if (flags.contains("slave")) {
-                                replicas.add(addr);
-                            }
-                        }
+        Map<String, ConnectionPool> nodes = jedisCluster.getClusterNodes();
+        JedisException lastFailure = null;
+        for (ConnectionPool pool : nodes.values()) {
+            try (Jedis jedis = new Jedis(pool.getResource())) {
+                Set<String> masters = new HashSet<>();
+                for (String line : jedis.clusterNodes().split("\n")) {
+                    String[] parts = line.split("\\s+");
+                    if (parts.length >= 3 && parts[2].contains("master")) {
+                        masters.add(parts[1].split("@")[0]);
                     }
-                    break;
-                } catch (Exception e) {
-                    continue;
                 }
+                if (Collections.disjoint(masters, nodes.keySet())) continue;
+                cachedMasterAddresses = masters;
+                masterAddressesTime = now;
+                return masters;
+            } catch (JedisException e) {
+                lastFailure = e;
             }
-            replicaNodeIds = replicas;
-        } catch (Exception ignored) {
         }
+        throw new JedisException("无法获取 Redis 集群主节点信息", lastFailure);
     }
 
 
@@ -562,23 +554,21 @@ public class RedisUtil {
         if (clusterNodes.isEmpty()) {
             throw new JedisException("集群无可用节点");
         }
+        Set<String> masters = masterAddresses();
         for (Map.Entry<String, ConnectionPool> entry : clusterNodes.entrySet()) {
-            if (!isReplicaNode(entry.getKey())) {
+            if (masters.contains(entry.getKey())) {
                 try (Jedis jedis = new Jedis(entry.getValue().getResource())) {
                     return function.apply(jedis);
                 }
             }
         }
-        ConnectionPool firstPool = clusterNodes.values().iterator().next();
-        try (Jedis jedis = new Jedis(firstPool.getResource())) {
-            return function.apply(jedis);
-        }
+        throw new JedisException("集群无可用主节点");
     }
 
     public void close() {
         connected = false;
         redisVersion = null;
-        replicaNodeIds = null;
+        cachedMasterAddresses = null;
         cachedAggregatedInfo = null;
         cachedAggregatedInfoTime = 0;
         try {
@@ -627,7 +617,7 @@ public class RedisUtil {
         // 聚合 INFO 缓存 10s：dashboard / appStatistics / 采集器共享，避免集群模式下反复全节点拉取
         long now = System.currentTimeMillis();
         Map<String, String> cached = cachedAggregatedInfo;
-        if (cached != null && now - cachedAggregatedInfoTime < AGGREGATED_INFO_CACHE_MS) {
+        if (cached != null && now - cachedAggregatedInfoTime < MONITOR_CACHE_MS) {
             return cached;
         }
         Map<String, String> fresh = computeAggregatedInfo();
