@@ -48,6 +48,12 @@ public interface Request {
     Request trustAllCertificates();
 
     /**
+     * 供中心与 agent 间内部通道使用：是否跳过校验由实例配置 qingzhou-http-client.allow_ssl_trust_all 统一决定，
+     * 调用方不感知配置。开启时等效 trustAllCertificates()（互斥约束相同）；未开启或非 HTTPS 时保持标准校验，不抛异常。
+     */
+    Request trustAllCertificatesIfAllowed();
+
+    /**
      * 响应体大小上限（字节），同步与流式读取均受限。
      * 超限抛 IOException：同步模式由 send() 直接抛出，流式模式经 ClientListener.onError 上报。
      * 0 表示不限制，默认 64MB。

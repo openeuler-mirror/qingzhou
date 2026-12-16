@@ -1,9 +1,7 @@
 package qingzhou.http.client.impl;
 
 import java.security.cert.X509Certificate;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import qingzhou.http.client.HttpMethod;
 import qingzhou.http.client.Request;
@@ -109,6 +107,11 @@ class RequestImpl implements Request {
         }
         // 跳过证书与主机名校验属高危能力：须由运维显式开启系统属性，避免代码侧误用造成静默 MITM
         throw new IllegalStateException("trustAllCertificates is disabled, enable it with qingzhou-http-client.allow_ssl_trust_all=true");
+    }
+
+    @Override
+    public Request trustAllCertificatesIfAllowed() {
+        return allowSslTrustAll ? trustAllCertificates() : this;
     }
 
     @Override

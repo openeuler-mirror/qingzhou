@@ -1,20 +1,16 @@
 package qingzhou.http.client.impl;
 
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.net.ssl.HttpsURLConnection;
+
 import org.osgi.service.component.annotations.*;
 import qingzhou.crypto.Crypto;
 import qingzhou.http.client.*;
-
-import javax.net.ssl.HttpsURLConnection;
-import java.io.*;
-import java.net.HttpURLConnection;
-import java.net.URLConnection;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicInteger;
 
 @Component(configurationPid = "qingzhou-http-client", configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class HttpClientImpl implements HttpClient {
@@ -137,7 +133,7 @@ public class HttpClientImpl implements HttpClient {
 
     @Override
     public Request buildRequest(String url) {
-        return new RequestImpl(url, allowSslTrustAll);
+        return new RequestImpl(url, allowSslTrustAll).trustAllCertificatesIfAllowed();
     }
 
     private static byte[] encodeForm(Map<String, String> params) throws UnsupportedEncodingException {

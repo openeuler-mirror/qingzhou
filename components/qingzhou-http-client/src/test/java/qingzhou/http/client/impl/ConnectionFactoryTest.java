@@ -68,6 +68,35 @@ public class ConnectionFactoryTest {
     }
 
     @Test
+    public void trustAllIfAllowed_enabled_selfSignedServerWithMismatchedHost_requestSucceeds() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl(); // 测试默认配置 allow_ssl_trust_all=true
+            Response response = client.send(client.buildRequest(url(mismatchHost, port))
+                    .method(HttpMethod.GET)
+                    .trustAllCertificatesIfAllowed());
+
+            Assert.assertEquals(response.getStatus(), 200);
+            Assert.assertEquals(new String(response.getBody(), StandardCharsets.UTF_8), "ok");
+        });
+    }
+
+    @Test
+    public void trustAllIfAllowed_disabled_selfSignedServer_handshakeFails() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl(
+                    Collections.singletonMap("allow_ssl_trust_all", "false"));
+            try {
+                client.send(client.buildRequest(url(MATCH_HOST, port))
+                        .method(HttpMethod.GET)
+                        .trustAllCertificatesIfAllowed());
+                Assert.fail("未开启 allow_ssl_trust_all 时应保持标准校验且不抛配置异常，自签服务端请求应当握手失败");
+            } catch (Exception e) {
+                Assert.assertTrue(isHandshakeFailure(e), "期望握手失败，实际异常：" + e);
+            }
+        });
+    }
+
+    @Test
     public void matchedTrustedCertificate_selfSignedServer_requestSucceeds() throws Exception {
         withSelfSignedServer((mismatchHost, port) -> {
             HttpClient client = HttpClientImplTest.buildHttpClientImpl();

@@ -6,12 +6,8 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.crypto.EpochKeyRotatingCipher;
 import qingzhou.dto.meta.InstanceInfo;
-import qingzhou.http.client.HttpClient;
-import qingzhou.http.client.HttpMethod;
-import qingzhou.http.client.Response;
-import qingzhou.registry.AgentDomainService;
-import qingzhou.registry.Constants;
-import qingzhou.registry.Registry;
+import qingzhou.http.client.*;
+import qingzhou.registry.*;
 import qingzhou.shell.ShellService;
 import qingzhou.shell.impl.ShellCommand.Os;
 
