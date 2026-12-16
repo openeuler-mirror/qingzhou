@@ -1,37 +1,46 @@
 package qingzhou.command.cmd.init;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
+import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
+import java.nio.file.*;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 final class SslStep {
+    // 密钥库固定生成在实例 conf/ 下；配置值相对实例目录（启动时 user.dir 即实例目录）
+    private static final String KEYSTORE_NAME = "keystore.p12";
+
     void init(Init init) throws Exception {
         String props = init.readProps();
         if (Init.hasValue(props, "qingzhou-http-server.ssl_keystore_password")) return; // 已有值则静默跳过
-        if (!init.confirm("Generate the SSL certificate conf/keystore.p12 and enable https? (recommended) [y/N] "))
+        if (!init.confirm("Generate the SSL certificate conf/keystore.p12 and enable https? (recommended) [y/N] ")) {
+            disableSsl(init, props);
             return;
+        }
 
         String password = init.readConfirmedPassword("Input keystore password: ");
-        File keystore = init.confFile("keystore.p12");
+        File keystore = init.confFile(KEYSTORE_NAME);
         Files.deleteIfExists(keystore.toPath()); // 不能预创建空文件：JDK8 keytool 对已存在的空文件报错
         boolean success = genKeystore(keystore, password, init);
         if (!success) {
             init.log("Failed to generate keystore.");
+            disableSsl(init, props);
             return;
         }
 
+        // 启用 https 的三个键缺一不可：SslContextBuilder 对 path 与 password 均做 notBlank 校验
+        props = Init.putValue(props, "qingzhou-http-server.ssl_keystore_path", "conf/" + KEYSTORE_NAME);
         props = Init.putValue(props, "qingzhou-http-server.ssl_keystore_password", init.getCrypto().getGlobalCipher().encrypt(password));
         props = Init.putValue(props, "qingzhou-http-server.ssl_enabled", "true");
         init.writeProps(props);
         init.log("SSL certificate generated and https enabled.");
+    }
+
+    // HttpServerImpl 的 ssl_enabled 默认 true：不生成证书就必须显式落 false，
+    // 否则缺 keystore 配置会让 HttpServer 激活失败，连带所有依赖它的应用起不来
+    private static void disableSsl(Init init, String props) throws IOException {
+        init.writeProps(Init.putValue(props, "qingzhou-http-server.ssl_enabled", "false"));
     }
 
     private static boolean genKeystore(File keystore, String password, Init init) throws Exception {
