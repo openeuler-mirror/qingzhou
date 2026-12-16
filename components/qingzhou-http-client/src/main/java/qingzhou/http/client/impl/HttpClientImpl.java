@@ -84,7 +84,7 @@ public class HttpClientImpl implements HttpClient {
 
         HttpURLConnection conn = Connections.open(requestUrl, req.connectTimeout, req.readTimeout);
         if (conn instanceof HttpsURLConnection) {
-            ssl.configure((HttpsURLConnection) conn, req.trustedCertificates, req.trustAll);
+            ssl.configure((HttpsURLConnection) conn, req.trustedCertificates, req.isTrustAll());
         }
 
         if (req.method != null) {

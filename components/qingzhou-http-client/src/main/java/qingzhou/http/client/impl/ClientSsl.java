@@ -47,12 +47,14 @@ final class ClientSsl {
     private volatile boolean trustAllWarned;
 
     ClientSsl(Map<String, String> config, Crypto crypto) {
+        // 激活体检：快照只防激活后污染，激活前全局 TLS 状态已被改写时拒绝启动，把静默 MITM 变成可见的激活失败
+        requireNoTrustStoreProperties();
         String instanceDir = config.get("qingzhou.instance");
         // 客户端身份在激活期由实例配置快照一次，全工厂共用，运行期不读 JVM 系统属性
         this.clientKeyManagers = clientKeyManagers(config.get("ssl_keystore_path"),
                 config.get("ssl_keystore_type"), config.get("ssl_keystore_password"), instanceDir, crypto);
         // 标准校验组件激活期快照：各路径显式挂载，防运行期改写 JVM 全局默认在闸门关闭时静默降级
-        this.standardVerifier = HttpsURLConnection.getDefaultHostnameVerifier();
+        this.standardVerifier = requireDefaultHostnameVerifier();
         try {
             this.standardFactory = newSocketFactory(standardTrustManagers());
         } catch (GeneralSecurityException e) {
@@ -91,9 +93,34 @@ final class ClientSsl {
         return sslContext.getSocketFactory();
     }
 
+    // 类名取 JDK 默认实现（公共 API 的内部类，Java 8 实测）；JDK 升级换实现会误拒启动，届时按新默认实现更新——
+    // 误拒的方向是拒绝启动，比静默降级安全
+    private static HostnameVerifier requireDefaultHostnameVerifier() {
+        HostnameVerifier verifier = HttpsURLConnection.getDefaultHostnameVerifier();
+        if (verifier == null || !"javax.net.ssl.HttpsURLConnection$DefaultHostnameVerifier".equals(verifier.getClass().getName())) {
+            throw new IllegalStateException("JVM default hostname verifier was replaced before activation ("
+                    + (verifier == null ? "null" : verifier.getClass().getName())
+                    + "); refuse to start to avoid silent TLS downgrade");
+        }
+        return verifier;
+    }
+
+    // 信任锚只认 JVM 默认信任库 + 实例 PEM：trustStore 系统属性可被同容器应用改写，激活前设置会污染标准信任源；
+    // 自定义信任锚应走 ssl_trusted_certificates_path
+    private static void requireNoTrustStoreProperties() {
+        String[] names = {"javax.net.ssl.trustStore", "javax.net.ssl.trustStorePassword",
+                "javax.net.ssl.trustStoreType", "javax.net.ssl.trustStoreProvider"};
+        for (String name : names) {
+            if (System.getProperty(name) != null) { // 属性值可能含口令，只透出属性名
+                throw new IllegalStateException(name + " is set; custom trust anchors must use "
+                        + "qingzhou-http-client.ssl_trusted_certificates_path instead");
+            }
+        }
+    }
+
     private static TrustManager[] standardTrustManagers() throws GeneralSecurityException {
         TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-        factory.init((KeyStore) null); // JVM 默认信任源（含 javax.net.ssl.trustStore*）
+        factory.init((KeyStore) null); // JVM 默认信任源（trustStore 系统属性已在激活期拒绝）
         return factory.getTrustManagers();
     }
 
