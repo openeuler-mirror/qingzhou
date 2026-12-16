@@ -39,7 +39,7 @@ public final class DetectionPolicy {
     }
 
     /**
-     * 目录类来源开关：环境变量与扫描根两路候选是否参与。
+     * 扫描根来源开关：是否枚举扫描根及其一级子目录；环境变量来源读显式配置，不受此开关约束。
      */
     public boolean isDirScanEnabled() {
         return isDirScanEnabled;

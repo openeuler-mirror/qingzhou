@@ -72,7 +72,7 @@ Tomcat 以 `java -Dcatalina.home=... org.apache.catalina.startup.Bootstrap` 启�
 | 系统属性                                     | 默认值                         | 说明                                                                                     |
 |------------------------------------------|-----------------------------|----------------------------------------------------------------------------------------|
 | `qingzhou.detect.interval`                 | `5`                         | 探测周期（秒），所有应用共用同一拍                                                                      |
-| `qingzhou.detect.dir_scan_enabled`         | `true`                      | 目录类来源开关：环境变量与扫描根两路候选是否参与                                                               |
+| `qingzhou.detect.dir_scan_enabled`         | `true`                      | 扫描根来源开关：是否枚举扫描根及其一级子目录                                                               |
 | `qingzhou.detect.process_scan_enabled`     | `true`                      | 进程类来源开关：进程命令行与 Spring Boot 产物两路候选是否参与                                                   |
 | `qingzhou.detect.scan_roots`               | `user.home,/usr/local,/opt` | 扫描根列表，逗号分隔，仅扫描根目录及其一级子目录。整项等于 `user.home` 时替换为当前用户主目录（不做字符串内嵌替换）                          |
 
@@ -115,7 +115,7 @@ public class MyApp implements QingzhouApp {
 
 ## 探测流程
 
-目录类来源（1、2）受平台开关 `qingzhou.detect.dir_scan_enabled` 控制，进程类来源（3、5）受 `qingzhou.detect.process_scan_enabled` 控制，关闭的来源当拍不参与。
+扫描根来源（2）受平台开关 `qingzhou.detect.dir_scan_enabled` 控制，进程类来源（3、5）受 `qingzhou.detect.process_scan_enabled` 控制，关闭的来源当拍不参与；环境变量来源（1）读显式配置，不受开关约束。
 
 1. `Env-Vars`：变量值即候选目录。
 2. 扫描根（平台属性 `qingzhou.detect.scan_roots`）：根目录及其一级子目录作为候选目录。
