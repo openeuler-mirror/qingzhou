@@ -35,19 +35,22 @@ public class InstanceReconciler {
     private boolean isPlaceholderRunning;
 
     public InstanceReconciler(Bundle bundle, BundleContext bundleContext) {
-        // 清单只解析一次，两个探测器共享同一份配置
+        // 清单只解析一次；平台策略进程级单例，探测器按来源开关装配
         DetectionAttributes attributes = new DetectionAttributes(bundle.getHeaders());
-        this.instanceDetectors = Arrays.asList(
-                new InstallDirDetector(attributes, PROCESS_SNAPSHOT, DETECTION_FACTS),
-                new SpringBootDetector(attributes, PROCESS_SNAPSHOT, DETECTION_FACTS));
+        DetectionPolicy policy = DetectionPolicy.getInstance();
+        List<InstanceDetector> detectors = new ArrayList<>();
+        detectors.add(new InstallDirDetector(attributes, policy, PROCESS_SNAPSHOT, DETECTION_FACTS));
+        if (policy.isProcessScanEnabled()) {
+            detectors.add(new SpringBootDetector(attributes, PROCESS_SNAPSHOT, DETECTION_FACTS));
+        }
+        this.instanceDetectors = detectors;
         this.symbolicName = bundle.getSymbolicName();
         this.bundleInstances = new BundleInstances(bundle, bundleContext);
     }
 
     public void start() {
         executor.scheduleAtFixedRate(this::detectOnce, 0,
-                Long.parseLong(System.getProperty("qingzhou.detect.interval", "5")),
-                TimeUnit.SECONDS);
+                DetectionPolicy.getInstance().intervalSeconds(), TimeUnit.SECONDS);
     }
 
     public static void shutdown() {
