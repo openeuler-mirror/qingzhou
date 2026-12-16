@@ -2,23 +2,23 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-HVUVapKVZfrk59LsDSJUy8Mkzm10WzsdDTzqeH0lHhk='" />
+    <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-AjxpbsGwvKvCEGcsFZ+N0pDdmx9WjuewsItyjjC3bho='" />
     <!-- CSP 不放行 'unsafe-inline'：本脚本的 SHA-256 哈希由构建脚本现算（见 vite.config.ts 的 inlineScriptCspMeta），
          写入紧随其后的 CSP meta 标签，无需手动维护。保持单行：构建产物统一为 LF，单行可避免换行符差异带来的困扰。
          1) 以 URL 中的 /web/ 段为界推导前端基准路径，必须先于其余资源标签执行（dev 下回退为 /）；
          2) 渲染前写入主题 class，避免深色模式白闪 -->
-    <script>(function(){var m=location.pathname.match(/^(.*?)\/web(\/|$)/);document.write('<base href="'+(m?m[1]+'/web/':'/')+'">');var t=localStorage.getItem('qingzhou-theme')||localStorage.getItem('theme');if(t==='dark'||t==='crimson'){document.documentElement.classList.add(t);}})();</script>
+    <script>(function(){var m=location.pathname.match(/^(.*?)\/web(\/|$)/);document.write('<base href="'+(m?m[1]+'/web/':'/')+'">');var t=localStorage.getItem('qingzhou-theme')||localStorage.getItem('theme');if(t==='dark'||t==='crimson'||t==='ink'){document.documentElement.classList.add(t);}})();</script>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>轻舟管理平台</title>
-    <script type="module" crossorigin src="./assets/index-BTYtfOXc.js"></script>
+    <script type="module" crossorigin src="./assets/index-D-r42wkE.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/vendor-Dae5wPjS.js">
     <link rel="modulepreload" crossorigin href="./assets/vue-vendor-CGJRAl9j.js">
     <link rel="modulepreload" crossorigin href="./assets/ep-icons-CSUJaAQc.js">
     <link rel="modulepreload" crossorigin href="./assets/element-plus-CVOylV5v.js">
     <link rel="modulepreload" crossorigin href="./assets/axios-DhXgJQ-f.js">
     <link rel="stylesheet" crossorigin href="./assets/element-plus-DKhd2xo9.css">
-    <link rel="stylesheet" crossorigin href="./assets/index-DRSpxg_d.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-BFEQ-Hp_.css">
   </head>
   <body>
     <div id="app"></div>
