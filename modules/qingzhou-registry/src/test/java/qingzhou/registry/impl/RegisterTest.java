@@ -5,37 +5,22 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Base64;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.testng.Assert;
-import org.testng.annotations.AfterClass;
-import org.testng.annotations.BeforeClass;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
-
+import org.testng.annotations.*;
 import qingzhou.crypto.EpochKeyRotatingCipher;
 import qingzhou.crypto.impl.CryptoImpl;
 import qingzhou.dto.RequestImpl;
-import qingzhou.dto.meta.App;
-import qingzhou.dto.meta.AppMeta;
-import qingzhou.dto.meta.InstanceInfo;
-import qingzhou.dto.meta.Model;
-import qingzhou.http.client.HttpClient;
-import qingzhou.http.client.Request;
-import qingzhou.http.client.Response;
+import qingzhou.dto.meta.*;
+import qingzhou.http.client.*;
 import qingzhou.http.server.HttpRequest;
 import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
 import qingzhou.json.impl.JsonImpl;
 import qingzhou.logger.Logger;
-import qingzhou.registry.AgentDomainService;
-import qingzhou.registry.Constants;
-import qingzhou.registry.SelfInstanceId;
+import qingzhou.registry.*;
 
 /**
  * 注册/续期链路：报文按 agent 侧的真实方式构造（首注册用域密钥、续期用每实例密钥），
@@ -105,7 +90,7 @@ public class RegisterTest {
         Assert.assertEquals(registered.getId(), agentSide.getId());
         Assert.assertEquals(registered.getInstanceSecret(), agentSide.getInstanceSecret());
         Assert.assertEquals(registered.getDomain(), DOMAIN);
-        Assert.assertEquals(registered.getHost(), REMOTE_HOST); // 未开启 trust_advertised_host：不采信自报地址
+        Assert.assertEquals(registered.getHost(), REMOTE_HOST);
         Assert.assertEquals(registered.getContextPath(), agentSide.getContextPath());
         Assert.assertTrue(registered.getRefreshTime() > 0);
     }
@@ -223,7 +208,6 @@ public class RegisterTest {
 
     @Test
     public void renewal_withTrustedAdvertisedHost_keepsRegisteredHost() throws Exception {
-        register.start(Collections.singletonMap("trust_advertised_host", "true"));
         InstanceInfo agentSide = newInstanceInfo(); // 自报地址 agent.local
         Assert.assertEquals(handle(null, firstRegistrationBody(agentSide)).status, 200);
         InstanceInfo registered = registry.getRemoteInstance(agentSide.getId());

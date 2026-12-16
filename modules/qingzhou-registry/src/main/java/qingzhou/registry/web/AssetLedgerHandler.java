@@ -9,6 +9,7 @@ import qingzhou.dto.meta.*;
 import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.registry.*;
+import qingzhou.registry.impl.AppStates;
 
 /**
  * 资产台账：把实例和应用整理成一份台账，供控制台「资产台账」页展示。
@@ -112,7 +113,7 @@ public class AssetLedgerHandler implements HttpHandler {
         item.put("labels", AppList.splitLabels(app.labels));
         item.put("type", app.detectionEnabled ? "detected" : "builtin");
         // 实例离线时应用一定没有在运行，不再按进程号判定
-        item.put("state", online ? AppList.getState(app, appStubLocal) : "notRunning");
+        item.put("state", online ? AppStates.getState(app, appStubLocal) : "notRunning");
         item.put("detectedPath", app.detectedPath == null ? "" : app.detectedPath);
         return item;
     }

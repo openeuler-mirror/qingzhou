@@ -1,9 +1,7 @@
 package qingzhou.http.client.impl;
 
 import java.security.cert.X509Certificate;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import qingzhou.http.client.HttpMethod;
 import qingzhou.http.client.Request;
@@ -18,10 +16,11 @@ class RequestImpl implements Request {
     byte[] body;
     Map<String, List<String>> files;
     X509Certificate[] trustedCertificates;
-    boolean trustAll;
     int connectTimeout = 60 * 1000;
     int readTimeout = 10 * 60 * 1000;
     int maxBodySize = 64 * 1024 * 1024;
+    
+    private boolean trustAll;
 
     RequestImpl(String url, boolean allowSslTrustAll) {
         this.url = url;
@@ -87,28 +86,31 @@ class RequestImpl implements Request {
 
     @Override
     public Request trustedCertificates(X509Certificate... certificates) {
-        if (trustAll && certificates != null && certificates.length > 0) {
-            throw new IllegalStateException("trustedCertificates conflicts with trustAllCertificates, use only one");
-        }
-        this.trustedCertificates = certificates;
+        // 防御性拷贝：调用方事后修改数组不得改变本请求的信任策略，缓存键也不得随之漂移
+        this.trustedCertificates = certificates == null ? null : certificates.clone();
         return this;
     }
 
     @Override
     public Request trustAllCertificates() {
-        if (trustAll) return this;
+        // 明文 HTTP 无 TLS 校验可跳过：静默跳过而非按闸门报错，避免 http 端点的降级声明误伤连接
         if (!url.startsWith("https://")) return this;
-        // 与证书锁定互斥：两个方向都显式报错，避免安全语义取决于调用顺序
-        if (trustedCertificates != null && trustedCertificates.length > 0) {
-            throw new IllegalStateException("trustAllCertificates conflicts with trustedCertificates, use only one");
-        }
-
         if (allowSslTrustAll) {
             trustAll = true;
             return this;
         }
-        // 跳过证书与主机名校验属高危能力：须由运维显式开启系统属性，避免代码侧误用造成静默 MITM
+        // 跳过证书与主机名校验属高危能力：须由运维显式开启配置，避免代码侧误用造成静默 MITM
         throw new IllegalStateException("trustAllCertificates is disabled, enable it with qingzhou-http-client.allow_ssl_trust_all=true");
+    }
+
+    @Override
+    public Request trustAllCertificatesIfAllowed() {
+        return allowSslTrustAll ? trustAllCertificates() : this;
+    }
+
+    // 证书优先：有受信证书集时信任所有不生效，没有证书才看信任所有；结果与设置顺序无关
+    boolean isTrustAll() {
+        return trustAll && (trustedCertificates == null || trustedCertificates.length == 0);
     }
 
     @Override

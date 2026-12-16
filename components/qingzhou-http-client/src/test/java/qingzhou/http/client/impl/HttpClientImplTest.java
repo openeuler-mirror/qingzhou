@@ -65,6 +65,20 @@ public class HttpClientImplTest {
     }
 
     @Test
+    public void httpRequest_trustAllCertificatesWithGateDisabled_silentlySkipped() throws Exception {
+        withServer(exchange -> writeResponse(exchange, 200, "http-ok"), url -> {
+            // 明文 HTTP 无 TLS 校验可跳过：闸门关闭时显式降级声明也不应误伤连接（MCP http 端点场景）
+            HttpClient client = buildHttpClientImpl(Collections.singletonMap("allow_ssl_trust_all", "false"));
+            Response response = client.send(client.buildRequest(url)
+                    .method(HttpMethod.GET)
+                    .trustAllCertificates());
+
+            Assert.assertEquals(response.getStatus(), 200);
+            Assert.assertEquals(new String(response.getBody(), StandardCharsets.UTF_8), "http-ok");
+        });
+    }
+
+    @Test
     public void getRequest_send_responseReturned() throws Exception {
         AtomicReference<String> receivedMethod = new AtomicReference<>();
         withServer(exchange -> {

@@ -1,34 +1,24 @@
 package qingzhou.registry.impl;
 
-import org.osgi.service.component.annotations.Activate;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
 import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Reference;
-import qingzhou.common.Configs;
 import qingzhou.common.ContextPath;
 import qingzhou.common.Logs;
 import qingzhou.crypto.EpochKeyRotatingCipher;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
-import qingzhou.registry.AgentDomainService;
-import qingzhou.registry.Constants;
-import qingzhou.registry.Registry;
-import qingzhou.registry.SelfInstanceId;
+import qingzhou.registry.*;
 
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
-import java.util.Map;
-
-@Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = {
-                HttpHandler.HANDLE_PATH + "=" + Constants.REMOTE_REGISTER_URI,
-                HttpHandler.HANDLE_NO_AUTH + "=true",
-                HttpHandler.HANDLE_METHODS + "=POST"},
+@Component(property = {
+        HttpHandler.HANDLE_PATH + "=" + Constants.REMOTE_REGISTER_URI,
+        HttpHandler.HANDLE_NO_AUTH + "=true",
+        HttpHandler.HANDLE_METHODS + "=POST"},
         service = HttpHandler.class)
 public class Register implements HttpHandler {
     // 注册报文上限：需容纳全部应用的 models/fields/actions/menus/i18ns 元数据与图标 base64（单图标 64KB，约 87KB/应用），
@@ -51,14 +41,6 @@ public class Register implements HttpHandler {
     private AgentDomainService agentDomainService;
     @Reference
     private RegistrationMonitor monitor;
-
-    // 是否采信 agent 自报地址：仅反代/NAT 部署需要，默认关闭以免域内成员把流量导向任意地址
-    private boolean trustAdvertisedHost;
-
-    @Activate
-    public void start(Map<String, String> config) {
-        trustAdvertisedHost = new Configs(config).getOrDefault("trust_advertised_host", false);
-    }
 
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) {
@@ -104,11 +86,6 @@ public class Register implements HttpHandler {
 
         // 已存在只续期、不覆盖：即使同域成员冒名续期也已被上面的每实例密钥解密拦截
         if (exists != null) {
-            // 续期顺带刷新回连地址：agent 侧 IP 变化（DHCP/NAT 重绑）不触发重注册，
-            // 不刷新则中心一直回连旧地址。信任自报地址时保持注册值，续期报文不携带自报地址
-            if (!trustAdvertisedHost) {
-                exists.setHost(httpRequest.getRemoteHost());
-            }
             exists.refreshTime();
             monitor.recordRenewed();
             httpResponse.status(304);
@@ -248,12 +225,11 @@ public class Register implements HttpHandler {
 
     // 反代/NAT 下 TCP 对端恒为代理地址：开启信任时改用 agent 自报地址
     private String resolveHost(String remoteHost, String advertisedHost) {
-        if (advertisedHost == null || !trustAdvertisedHost) return remoteHost;
-
-        String host = advertisedHost.trim();
-        if (isSafeHost(host)) return host;
-
-        logger.warn("illegal advertised host ignored: " + Logs.sanitize(advertisedHost, MAX_LOGGED_FIELD_CHARS));
+        if (advertisedHost != null) {
+            String host = advertisedHost.trim();
+            if (isSafeHost(host)) return host;
+            logger.warn("illegal advertised host ignored: " + Logs.sanitize(advertisedHost, MAX_LOGGED_FIELD_CHARS));
+        }
         return remoteHost;
     }
 

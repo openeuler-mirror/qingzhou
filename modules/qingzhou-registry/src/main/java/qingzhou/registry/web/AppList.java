@@ -1,9 +1,6 @@
 package qingzhou.registry.web;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.function.Function;
 
 import org.osgi.service.component.annotations.Component;
@@ -12,10 +9,8 @@ import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.json.Json;
-import qingzhou.registry.AppStates;
-import qingzhou.registry.AppStubLocal;
-import qingzhou.registry.I18nService;
-import qingzhou.registry.Registry;
+import qingzhou.registry.*;
+import qingzhou.registry.impl.AppStates;
 
 @Component(property = HttpHandler.HANDLE_PATH + "=/app/list",
         service = {AppList.class, HttpHandler.class})
@@ -72,7 +67,7 @@ public class AppList extends AbstractMetaHandler {
         appInfo.put("labels", String.join(",", splitLabels(app.labels)));
         // 探测型应用才有值，用于前端区分同名的多实例
         appInfo.put("detectedPath", app.detectedPath);
-        appInfo.put("state", getState(app, appStubLocal));
+        appInfo.put("state", AppStates.getState(app, appStubLocal));
 
         return appInfo;
     }
@@ -85,10 +80,5 @@ public class AppList extends AbstractMetaHandler {
             if (!trimmed.isEmpty() && !result.contains(trimmed)) result.add(trimmed);
         }
         return result;
-    }
-
-    // 应用运行状态：判定统一收在 AppStates，台账接口与监视采集共用同一口径
-    static String getState(App app, AppStubLocal appStubLocal) {
-        return AppStates.of(app, appStubLocal);
     }
 }
