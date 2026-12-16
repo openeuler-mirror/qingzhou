@@ -11,6 +11,7 @@ import javax.net.ssl.HttpsURLConnection;
 import org.osgi.service.component.annotations.*;
 import qingzhou.crypto.Crypto;
 import qingzhou.http.client.*;
+import qingzhou.logger.Logger;
 
 @Component(configurationPid = "qingzhou-http-client", configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class HttpClientImpl implements HttpClient {
@@ -19,6 +20,8 @@ public class HttpClientImpl implements HttpClient {
 
     @Reference
     private Crypto crypto;
+    @Reference
+    private Logger logger;
 
     private boolean allowSslTrustAll;
     private ClientSsl ssl;
@@ -37,7 +40,7 @@ public class HttpClientImpl implements HttpClient {
         }
 
         // TLS 全部交由 ClientSsl：激活期一次性构建身份与各信任工厂，运行期按请求挂载校验策略
-        ssl = new ClientSsl(config, crypto);
+        ssl = new ClientSsl(config, crypto, logger);
 
         // 有界线程池：每个流式响应独占一个线程直至读毕，无上限会在海量并发流式响应时耗尽线程资源
         executor = new ThreadPoolExecutor(0, MAX_STREAM_THREADS, 60L, TimeUnit.SECONDS,

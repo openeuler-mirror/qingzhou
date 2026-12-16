@@ -1,31 +1,20 @@
 package qingzhou.http.client.impl;
 
-import qingzhou.crypto.Cipher;
-import qingzhou.crypto.Crypto;
-
-import javax.net.ssl.*;
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.security.GeneralSecurityException;
-import java.security.KeyStore;
-import java.security.SecureRandom;
-import java.security.cert.CertificateException;
-import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.nio.file.*;
+import java.security.*;
+import java.security.cert.*;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.net.ssl.*;
+
+import qingzhou.crypto.Cipher;
+import qingzhou.crypto.Crypto;
+import qingzhou.logger.Logger;
 
 // 客户端 TLS 的唯一归属：激活期一次性构建客户端身份与各信任工厂，运行期按请求挂载校验策略，不回落 JVM 全局默认。
 final class ClientSsl {
@@ -33,6 +22,8 @@ final class ClientSsl {
     private static final int MAX_TRUST_FACTORIES = 16;
     private static final Pattern PEM_CERTIFICATE = Pattern.compile(
             "-----BEGIN CERTIFICATE-----[\\s\\S]*?-----END CERTIFICATE-----");
+
+    private Logger logger;
 
     private final KeyManager[] clientKeyManagers;
     private final SSLSocketFactory standardFactory;
@@ -46,7 +37,8 @@ final class ClientSsl {
     private volatile SSLSocketFactory trustAllFactory;
     private volatile boolean trustAllWarned;
 
-    ClientSsl(Map<String, String> config, Crypto crypto) {
+    ClientSsl(Map<String, String> config, Crypto crypto, Logger logger) {
+        this.logger = logger;
         // 激活体检：快照只防激活后污染，激活前全局 TLS 状态已被改写时拒绝启动，把静默 MITM 变成可见的激活失败
         requireNoTrustStoreProperties();
         String instanceDir = config.get("qingzhou.instance");
@@ -69,7 +61,7 @@ final class ClientSsl {
             // 信任所有证书且不校验主机名，存在中间人攻击风险，仅在受控环境使用
             if (!trustAllWarned) {
                 trustAllWarned = true;
-                System.err.println("WARNING: trustAllCertificates is enabled, hostname verification is skipped (MITM risk). Use only in controlled environments.");
+                logger.warn("WARNING: trustAllCertificates is enabled, hostname verification is skipped (MITM risk). Use only in controlled environments.");
             }
             conn.setSSLSocketFactory(trustAllFactory());
             conn.setHostnameVerifier((hostname, session) -> true);
