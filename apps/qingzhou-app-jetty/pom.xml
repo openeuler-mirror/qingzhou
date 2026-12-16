@@ -23,9 +23,6 @@
                             <Qingzhou-Detection-Env-Vars>
                                 JETTY_HOME
                             </Qingzhou-Detection-Env-Vars>
-                            <Qingzhou-Detection-Scan-Roots>
-                                user.home,/usr/local,/opt,/opt/homebrew/opt
-                            </Qingzhou-Detection-Scan-Roots>
                             <Qingzhou-Detection-Process-Keywords>
                                 org.eclipse.jetty.start.Main,start.jar
                             </Qingzhou-Detection-Process-Keywords>

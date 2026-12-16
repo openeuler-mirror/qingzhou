@@ -17,15 +17,14 @@ mvn clean install
 
 ## Tomcat 实例探测
 
-本应用不通过 `qingzhou.properties` 配置实例，而是依赖轻舟的自动探测机制定位 Tomcat 安装目录，探测规则在 `pom.xml` 的
-`maven-jar-plugin` 清单中声明：
+本应用不通过 `qingzhou.properties` 配置实例，而是依赖轻舟的自动探测机制定位 Tomcat 安装目录。识别 Tomcat 的身份判据在
+`pom.xml` 的 `maven-jar-plugin` 清单中声明；扫描根、探测周期与来源开关由平台配置（`conf/qingzhou.properties` 的 `jvm.arg`）：
 
 | 清单属性                                  | 说明                                                                         |
 |---------------------------------------|----------------------------------------------------------------------------|
 | `Qingzhou-Detection-Enabled`          | 是否启用探测，固定为 `true`                                                          |
 | `Qingzhou-Detection-Feature-Files`    | 用于识别 Tomcat 目录的特征文件：`bin/catalina.sh`、`bin/catalina.bat`、`conf/server.xml` |
 | `Qingzhou-Detection-Env-Vars`         | 用于识别 Tomcat 目录的环境变量：`CATALINA_HOME`、`TOMCAT_HOME`                          |
-| `Qingzhou-Detection-Scan-Roots`       | 探测扫描根目录，需要时按部署环境调整                                                         |
 | `Qingzhou-Detection-Process-Keywords` | 进程命令行关键字，用于从运行中 Tomcat 反推安装目录：`org.apache.catalina.startup.Bootstrap`      |
 
 ### 探测来源
@@ -33,7 +32,7 @@ mvn clean install
 三路候选来源并行生效，任一路命中即计入，不按来源短路（配置目录与运行态目录可能是不同实例，都要发现）：
 
 1. **环境变量**：读取 `CATALINA_HOME` / `TOMCAT_HOME` 指向的目录；
-2. **扫描根**：在 `Qingzhou-Detection-Scan-Roots` 指定的根目录及其一级子目录下扫特征文件（`bin/catalina.sh` +
+2. **扫描根**：在平台属性 `qingzhou.detect.scan_roots` 指定的根目录及其一级子目录下扫特征文件（`bin/catalina.sh` +
    `conf/server.xml`）；
 3. **进程匹配**：扫描本机进程命令行，找到含 `org.apache.catalina.startup.Bootstrap` 的 JVM，从命令行里的
    `-Dcatalina.home=XXX` / `-Dcatalina.base=XXX` 提取安装目录，再用特征文件验证；Windows 下路径带引号或含空格时由探测正则兼容。
@@ -219,7 +218,7 @@ mvn clean install
 A: 未探测到 Tomcat 安装目录。请确认（按优先级）：
 
 1. 设置了环境变量 `CATALINA_HOME` 或 `TOMCAT_HOME` 指向 Tomcat 根目录；或
-2. Tomcat 安装目录位于 `pom.xml` 中 `Qingzhou-Detection-Scan-Roots` 指定的扫描根之下，且包含 `bin/catalina.sh`（或
+2. Tomcat 安装目录位于平台扫描根（`conf/qingzhou.properties` 中 `qingzhou.detect.scan_roots`）之下，且包含 `bin/catalina.sh`（或
    `bin/catalina.bat`）和 `conf/server.xml` 特征文件；或
 3. Tomcat 正在运行，其 JVM 命令行含 `-Dcatalina.home=XXX`（标准 `startup.sh` / `catalina.sh` 启动方式天然满足这条）。
 

@@ -32,7 +32,7 @@ Kafka 默认通过 JmxReporter 把 Broker 指标注册到**进程内的平台 MB
 
 - 特征文件：`bin/kafka-server-start.sh`、`config/server.properties`、`libexec/bin/kafka-server-start.sh`（最后一项兼容 Homebrew 的 `opt/kafka/libexec` 布局），用于确认候选目录是 Kafka 安装目录。
 - 环境变量：`KAFKA_HOME`。
-- 扫描根：`user.home`、`/usr/local`、`/opt`、`/opt/homebrew/opt`（自身及一级子目录）。
+- 扫描根：由平台属性 `qingzhou.detect.scan_roots` 配置（自身及一级子目录），默认 `user.home`、`/usr/local`、`/opt`，部署时按实际安装位置增补。
 - 进程关键字：`kafka.Kafka`（Broker 主类，KRaft/ZooKeeper 两种模式一致）。
 - 安装目录正则：`-cp\s+(\S+?)/libs/[^:]+`。Kafka 的 `kafka-run-class.sh` 以
   `-cp <base>/libs/xxx.jar:... kafka.Kafka <server.properties>` 启动，从类路径首个 `libs` 条目反推安装目录。

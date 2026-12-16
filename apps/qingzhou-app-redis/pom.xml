@@ -49,7 +49,6 @@
                             <Qingzhou-Detection-Enabled>true</Qingzhou-Detection-Enabled>
                             <Qingzhou-Detection-Feature-Files>redis-server,src/redis-server,redis-server.exe</Qingzhou-Detection-Feature-Files>
                             <Qingzhou-Detection-Env-Vars>REDIS_HOME</Qingzhou-Detection-Env-Vars>
-                            <Qingzhou-Detection-Scan-Roots/>
                             <Qingzhou-Detection-Process-Keywords>redis-server,redis-sentinel</Qingzhou-Detection-Process-Keywords>
                         </manifestEntries>
                     </archive>

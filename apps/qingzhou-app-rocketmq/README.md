@@ -30,7 +30,6 @@ jar 清单属性：
 | --- | --- |
 | `Qingzhou-Detection-Feature-Files` | `bin/mqbroker`, `conf/broker.conf` |
 | `Qingzhou-Detection-Env-Vars` | `ROCKETMQ_HOME` |
-| `Qingzhou-Detection-Scan-Roots` | `user.home`, `/usr/local`, `/opt`, `/opt/homebrew/opt` |
 | `Qingzhou-Detection-Process-Keywords` | `org.apache.rocketmq.broker.BrokerStartup` |
 | `Qingzhou-Detection-Process-Home-Regex` | `-cp\s+\S*?:(\S+?)/conf:` |
 
