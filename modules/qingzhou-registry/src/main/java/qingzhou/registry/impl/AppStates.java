@@ -1,7 +1,8 @@
-package qingzhou.registry;
+package qingzhou.registry.impl;
 
 import qingzhou.api.AppContext;
 import qingzhou.dto.meta.App;
+import qingzhou.registry.AppStubLocal;
 
 /**
  * 应用运行状态的唯一判定：应用中心徽标、台账接口与监视采集共用同一口径，
@@ -18,7 +19,7 @@ public final class AppStates {
     // 非探测型应用（随平台常驻，如 demo、oauth）没有目标进程，恒为运行中；
     // 探测型按「是否找到安装路径、是否有进程号」判定：路径缺失为未安装，路径在而进程号缺失为未运行。
     // 进程号：本地实例取自运行时上下文（上下文未建立时没有进程号），远端实例随注册报文上报，直接从元数据取。
-    public static String of(App app, AppStubLocal appStubLocal) {
+    public static String getState(App app, AppStubLocal appStubLocal) {
         if (!app.detectionEnabled) return RUNNING;
 
         if (app.detectedPath == null || app.detectedPath.isEmpty()) return NOT_FOUND;
@@ -33,6 +34,6 @@ public final class AppStates {
     }
 
     public static boolean isRunning(App app, AppStubLocal appStubLocal) {
-        return RUNNING.equals(of(app, appStubLocal));
+        return RUNNING.equals(getState(app, appStubLocal));
     }
 }

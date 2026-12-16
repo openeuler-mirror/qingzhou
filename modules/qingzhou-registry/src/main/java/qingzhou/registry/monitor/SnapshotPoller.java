@@ -33,8 +33,8 @@ abstract class SnapshotPoller<T> {
      */
     protected abstract Set<Metric> collect(T target);
 
-    // 仅在轮询线程接收本轮结果后更新目标状态，已放弃的任务即使返回也不再参与。
-    void onCollected(T target) {
+    // 仅在轮询线程接收本轮结果后更新目标状态，已放弃的任务即使返回也不再参与；超时与异常同样以失败回调。
+    void onCollected(T target, boolean isSuccess) {
     }
 
     /**
@@ -97,12 +97,14 @@ abstract class SnapshotPoller<T> {
                     long remaining = Math.max(0L, deadline - System.nanoTime());
                     try {
                         merged.addAll(task.get(remaining, TimeUnit.NANOSECONDS));
-                        onCollected(targetList.get(i));
+                        onCollected(targetList.get(i), true);
                     } catch (TimeoutException e) {
                         task.cancel(true);
+                        onCollected(targetList.get(i), false);
                         failures.incrementAndGet();
                         logger.warn(getClass().getSimpleName() + " did not finish within " + POLL_BUDGET_MILLIS + "ms, skipped");
                     } catch (ExecutionException e) {
+                        onCollected(targetList.get(i), false);
                         failures.incrementAndGet();
                         logger.warn(getClass().getSimpleName() + " collect failed: " + e.getCause());
                     } catch (InterruptedException e) {

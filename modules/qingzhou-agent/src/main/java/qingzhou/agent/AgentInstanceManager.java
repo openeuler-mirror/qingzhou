@@ -1,6 +1,8 @@
 package qingzhou.agent;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.*;
 
 import org.osgi.service.cm.ConfigurationAdmin;
@@ -12,9 +14,7 @@ import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpServer;
 import qingzhou.json.Json;
-import qingzhou.registry.AppStubLocal;
-import qingzhou.registry.Registry;
-import qingzhou.registry.SelfInstanceId;
+import qingzhou.registry.*;
 
 @Component(configurationPid = "qingzhou-agent", configurationPolicy = ConfigurationPolicy.REQUIRE,
         service = AgentInstanceManager.class)
@@ -31,8 +31,10 @@ public class AgentInstanceManager {
     private Crypto crypto;
 
     private String qzVersion;
-    // 反代/NAT 部署下本实例的对外可达地址：未配置则由 registry 按连接源地址推断
+    // 反代/NAT 部署下本实例的对外可达地址：未配置时回退服务绑定地址，再缺省由 registry 按连接源地址推断
     private String advertisedHost;
+    // advertised_host 未配置时的自报回连地址：绑定地址解析后排除通配/回环/不可解析，激活期判定一次
+    private String fallbackHost;
     private int serverPort;
     private boolean serverSslEnabled;
 
@@ -49,6 +51,9 @@ public class AgentInstanceManager {
         }
         serverPort = Integer.parseInt(String.valueOf(httpServerConfig.get("port")));
         serverSslEnabled = Boolean.parseBoolean(String.valueOf(httpServerConfig.get("ssl_enabled")));
+        // 不重复声明绑定缺省值：未配置时由 HttpServerImpl 按其缺省绑定，此处不回退上报
+        Object host = httpServerConfig.get("host");
+        fallbackHost = resolveFallbackHost(host == null ? null : String.valueOf(host).trim());
     }
 
     InstanceInfo getCachedInstance() {
@@ -65,7 +70,7 @@ public class AgentInstanceManager {
         // 每实例独立密钥：与实例同生命周期，仅存内存并随首次注册上报；用于派生每实例密钥
         // （registry→agent 报文加密 + 心跳续期认证），仅真实实例可凭它刷新自身
         instanceInfo.setInstanceSecret(UUID.randomUUID().toString());
-        instanceInfo.setHost(advertisedHost);
+        instanceInfo.setHost(advertisedHost != null && !advertisedHost.trim().isEmpty() ? advertisedHost : fallbackHost);
         // 实例版本
         instanceInfo.setPlatformVersion(qzVersion);
         // 实例端口
@@ -79,6 +84,18 @@ public class AgentInstanceManager {
         instanceInfo.fillSystemInfo();
 
         cachedInstanceInfo = new CachedInstanceInfo(instanceInfo, fingerprints(appMetas), contextPath);
+    }
+
+    // 按解析后的地址属性判定而非字符串枚举："0"、hosts 别名等通配/回环变体枚举覆盖不全（实测 "0" 解析为通配）。
+    // 通配不可路由、回环会诱导中心回连自身、解析失败中心同样无法回连——均不上报，由中心按连接源推断
+    private static String resolveFallbackHost(String host) {
+        if (host == null || host.isEmpty()) return null;
+        try {
+            InetAddress address = InetAddress.getByName(host);
+            return address.isAnyLocalAddress() || address.isLoopbackAddress() ? null : host;
+        } catch (UnknownHostException e) {
+            return null; // 外部配置不合法按无结果处理：此种绑定本身也无法监听，仅保证不上报不可达地址
+        }
     }
 
     boolean instanceChanged() throws Exception {

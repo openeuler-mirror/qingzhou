@@ -54,8 +54,7 @@ class AppStubRemoteImpl implements AppStubRemote {
             byte[] aad = registry.agentDomainService.aadForAgent(instanceInfo.getId(), Constants.REMOTE_INVOKE_URI);
             byte[] encrypted = cipher.encrypt(data, aad);
             Response response = registry.httpClient.send(registry.httpClient.buildRequest(invokeUrl)
-                    .method(HttpMethod.POST)
-                    .body(encrypted));
+                    .method(HttpMethod.POST).body(encrypted));
             if (response.getStatus() == 200) {
                 byte[] responseBody = response.getBody();
                 if (responseBody != null && responseBody.length > 0) {
@@ -151,8 +150,7 @@ class AppStubRemoteImpl implements AppStubRemote {
         String url = uploadUrl + "?" + Constants.REMOTE_PARAMETER_FILE_KEY + "=" + encode(key)
                 + "&" + Constants.REMOTE_PARAMETER_FILE_OFFSET + "=" + offset;
         Response response = registry.httpClient.send(registry.httpClient.buildRequest(url)
-                .method(HttpMethod.POST)
-                .body(encrypted));
+                .method(HttpMethod.POST).body(encrypted));
         if (response.getStatus() != 200) {
             throw new IllegalStateException("upload failed [" + response.getStatus() + "]: " + uploadUrl);
         }

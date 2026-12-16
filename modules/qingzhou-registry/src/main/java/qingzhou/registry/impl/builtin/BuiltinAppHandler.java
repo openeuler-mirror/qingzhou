@@ -1,4 +1,4 @@
-package qingzhou.registry.web.builtin;
+package qingzhou.registry.impl.builtin;
 
 import qingzhou.dto.RequestImpl;
 import qingzhou.registry.AppStub;

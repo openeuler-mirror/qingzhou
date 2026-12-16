@@ -32,6 +32,7 @@ import org.testng.annotations.Test;
 import qingzhou.crypto.impl.CryptoImpl;
 import qingzhou.http.client.HttpClient;
 import qingzhou.http.client.HttpMethod;
+import qingzhou.http.client.Request;
 import qingzhou.http.client.Response;
 
 public class ConnectionFactoryTest {
@@ -44,13 +45,26 @@ public class ConnectionFactoryTest {
     @Test
     public void noTrustedCertificates_selfSignedServer_handshakeFails() throws Exception {
         withSelfSignedServer((mismatchHost, port) -> {
-            HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+            // 配置关闭时默认才是标准校验；开启时 buildRequest 已默认信任所有，见 trustAllEnabled_byDefault 用例
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl(
+                    Collections.singletonMap("allow_ssl_trust_all", "false"));
             try {
                 client.send(client.buildRequest(url(MATCH_HOST, port)).method(HttpMethod.GET));
                 Assert.fail("未指定受信证书时应按 JVM 默认 CA 校验，自签名服务端请求应当失败");
             } catch (Exception e) {
                 Assert.assertTrue(isHandshakeFailure(e), "期望握手失败，实际异常：" + e);
             }
+        });
+    }
+
+    @Test
+    public void trustAllEnabled_byDefault_selfSignedServerWithMismatchedHost_requestSucceeds() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl(); // allow_ssl_trust_all=true
+            // 不做任何显式设置：buildRequest 按配置默认信任所有
+            Response response = client.send(client.buildRequest(url(mismatchHost, port)).method(HttpMethod.GET));
+            Assert.assertEquals(response.getStatus(), 200);
+            Assert.assertEquals(new String(response.getBody(), StandardCharsets.UTF_8), "ok");
         });
     }
 
@@ -64,6 +78,103 @@ public class ConnectionFactoryTest {
 
             Assert.assertEquals(response.getStatus(), 200);
             Assert.assertEquals(new String(response.getBody(), StandardCharsets.UTF_8), "ok");
+        });
+    }
+
+    @Test
+    public void trustAllIfAllowed_enabled_selfSignedServerWithMismatchedHost_requestSucceeds() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl(); // 测试默认配置 allow_ssl_trust_all=true
+            Response response = client.send(client.buildRequest(url(mismatchHost, port))
+                    .method(HttpMethod.GET)
+                    .trustAllCertificatesIfAllowed());
+
+            Assert.assertEquals(response.getStatus(), 200);
+            Assert.assertEquals(new String(response.getBody(), StandardCharsets.UTF_8), "ok");
+        });
+    }
+
+    @Test
+    public void trustAllIfAllowed_disabled_selfSignedServer_handshakeFails() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl(
+                    Collections.singletonMap("allow_ssl_trust_all", "false"));
+            try {
+                client.send(client.buildRequest(url(MATCH_HOST, port))
+                        .method(HttpMethod.GET)
+                        .trustAllCertificatesIfAllowed());
+                Assert.fail("未开启 allow_ssl_trust_all 时应保持标准校验且不抛配置异常，自签服务端请求应当握手失败");
+            } catch (Exception e) {
+                Assert.assertTrue(isHandshakeFailure(e), "期望握手失败，实际异常：" + e);
+            }
+        });
+    }
+
+    @Test
+    public void trustedCertificatesAfterTrustAllIfAllowed_pinningOverridesConfigDefault() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+            Response pinned = client.send(client.buildRequest(url(MATCH_HOST, port))
+                    .method(HttpMethod.GET)
+                    .trustAllCertificatesIfAllowed()
+                    .trustedCertificates(certificate(SERVER_KEYSTORE)));
+            Assert.assertEquals(pinned.getStatus(), 200);
+
+            // 主机名校验仍生效，证明配置默认的信任所有已被显式锁定覆盖
+            try {
+                client.send(client.buildRequest(url(mismatchHost, port))
+                        .method(HttpMethod.GET)
+                        .trustAllCertificatesIfAllowed()
+                        .trustedCertificates(certificate(SERVER_KEYSTORE)));
+                Assert.fail("显式锁定覆盖配置默认后仍应校验主机名，请求应当失败");
+            } catch (Exception e) {
+                Assert.assertTrue(isHandshakeFailure(e), "期望主机名校验失败，实际异常：" + e);
+            }
+        });
+    }
+
+    @Test
+    public void trustAllIfAllowedAfterTrustedCertificates_pinningPreservedNoConflict() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+            Response pinned = client.send(client.buildRequest(url(MATCH_HOST, port))
+                    .method(HttpMethod.GET)
+                    .trustedCertificates(certificate(SERVER_KEYSTORE))
+                    .trustAllCertificatesIfAllowed());
+            Assert.assertEquals(pinned.getStatus(), 200);
+
+            try {
+                client.send(client.buildRequest(url(mismatchHost, port))
+                        .method(HttpMethod.GET)
+                        .trustedCertificates(certificate(SERVER_KEYSTORE))
+                        .trustAllCertificatesIfAllowed());
+                Assert.fail("配置默认不应覆盖先设置的显式锁定，主机名校验应仍然失败");
+            } catch (Exception e) {
+                Assert.assertTrue(isHandshakeFailure(e), "期望主机名校验失败，实际异常：" + e);
+            }
+        });
+    }
+
+    @Test
+    public void trustedCertificatesAfterExplicitTrustAll_certificatesWin() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+            Response pinned = client.send(client.buildRequest(url(MATCH_HOST, port))
+                    .method(HttpMethod.GET)
+                    .trustAllCertificates()
+                    .trustedCertificates(certificate(SERVER_KEYSTORE)));
+            Assert.assertEquals(pinned.getStatus(), 200);
+
+            // 主机名校验仍生效，证明有证书时信任所有不生效
+            try {
+                client.send(client.buildRequest(url(mismatchHost, port))
+                        .method(HttpMethod.GET)
+                        .trustAllCertificates()
+                        .trustedCertificates(certificate(SERVER_KEYSTORE)));
+                Assert.fail("证书优先：有受信证书时信任所有不应生效，主机名校验应当失败");
+            } catch (Exception e) {
+                Assert.assertTrue(isHandshakeFailure(e), "期望主机名校验失败，实际异常：" + e);
+            }
         });
     }
 
@@ -111,6 +222,21 @@ public class ConnectionFactoryTest {
     }
 
     @Test
+    public void trustedCertificates_callerMutatesArrayAfterSet_requestUnaffected() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+            X509Certificate[] certificates = new X509Certificate[]{certificate(SERVER_KEYSTORE)};
+            Request request = client.buildRequest(url(MATCH_HOST, port))
+                    .method(HttpMethod.GET)
+                    .trustedCertificates(certificates);
+            // 设置后调用方修改数组不得改变本请求的信任策略（防御性拷贝）
+            certificates[0] = certificate(OTHER_KEYSTORE);
+            Response response = client.send(request);
+            Assert.assertEquals(response.getStatus(), 200);
+        });
+    }
+
+    @Test
     public void trustedAndTrustAllRequests_sameClient_eachRequestIsolated() throws Exception {
         withSelfSignedServer((mismatchHost, port) -> {
             HttpClient client = HttpClientImplTest.buildHttpClientImpl();
@@ -129,38 +255,38 @@ public class ConnectionFactoryTest {
     }
 
     @Test
-    public void trustAllAfterTrustedCertificates_build_throwsIllegalStateException() throws Exception {
-        HttpClient client = HttpClientImplTest.buildHttpClientImpl();
-        try {
-            client.buildRequest(url(MATCH_HOST, 443))
+    public void explicitTrustAllAfterTrustedCertificates_certificatesWin() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+            Response pinned = client.send(client.buildRequest(url(MATCH_HOST, port))
+                    .method(HttpMethod.GET)
                     .trustedCertificates(certificate(SERVER_KEYSTORE))
-                    .trustAllCertificates();
-            Assert.fail("已指定受信证书后再调用 trustAllCertificates 应抛出 IllegalStateException");
-        } catch (IllegalStateException e) {
-            Assert.assertTrue(e.getMessage().contains("conflicts"), "实际异常：" + e);
-        }
+                    .trustAllCertificates());
+            Assert.assertEquals(pinned.getStatus(), 200);
+
+            try {
+                client.send(client.buildRequest(url(mismatchHost, port))
+                        .method(HttpMethod.GET)
+                        .trustedCertificates(certificate(SERVER_KEYSTORE))
+                        .trustAllCertificates());
+                Assert.fail("证书优先：先设置证书后调用 trustAllCertificates，主机名校验应仍然失败");
+            } catch (Exception e) {
+                Assert.assertTrue(isHandshakeFailure(e), "期望主机名校验失败，实际异常：" + e);
+            }
+        });
     }
 
     @Test
-    public void trustedCertificatesAfterTrustAll_build_throwsIllegalStateException() throws Exception {
-        HttpClient client = HttpClientImplTest.buildHttpClientImpl();
-        try {
-            client.buildRequest(url(MATCH_HOST, 443))
-                    .trustAllCertificates()
-                    .trustedCertificates(certificate(SERVER_KEYSTORE));
-            Assert.fail("已调用 trustAllCertificates 后再指定受信证书应抛出 IllegalStateException");
-        } catch (IllegalStateException e) {
-            Assert.assertTrue(e.getMessage().contains("conflicts"), "实际异常：" + e);
-        }
-    }
-
-    @Test
-    public void emptyTrustedCertificates_trustAllCertificates_allowed() {
-        HttpClient client = HttpClientImplTest.buildHttpClientImpl();
-        // 空数组视为未指定，不构成互斥
-        client.buildRequest(url(MATCH_HOST, 443))
-                .trustedCertificates()
-                .trustAllCertificates();
+    public void emptyTrustedCertificates_trustAllCertificates_trustAllEffective() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+            // 空数组视为未指定证书，不构成证书优先，信任所有生效
+            Response response = client.send(client.buildRequest(url(mismatchHost, port))
+                    .method(HttpMethod.GET)
+                    .trustedCertificates()
+                    .trustAllCertificates());
+            Assert.assertEquals(response.getStatus(), 200);
+        });
     }
 
     @Test
@@ -230,7 +356,9 @@ public class ConnectionFactoryTest {
     @Test
     public void pollutedGlobalDefaults_defaultAndPinnedPaths_stillVerify() throws Exception {
         withSelfSignedServer((mismatchHost, port) -> {
-            HttpClient client = HttpClientImplTest.buildHttpClientImpl(); // 先激活：快照干净的全局默认值
+            // 配置关闭才存在"默认标准校验"路径；先激活：快照干净的全局默认值
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl(
+                    Collections.singletonMap("allow_ssl_trust_all", "false"));
             SSLSocketFactory oldFactory = HttpsURLConnection.getDefaultSSLSocketFactory();
             HostnameVerifier oldVerifier = HttpsURLConnection.getDefaultHostnameVerifier();
             try {
@@ -256,6 +384,38 @@ public class ConnectionFactoryTest {
                 HttpsURLConnection.setDefaultHostnameVerifier(oldVerifier);
             }
         });
+    }
+
+    @Test
+    public void pollutedHostnameVerifierBeforeActivation_activateFails() {
+        HostnameVerifier old = HttpsURLConnection.getDefaultHostnameVerifier();
+        try {
+            HttpsURLConnection.setDefaultHostnameVerifier((hostname, session) -> true);
+            try {
+                HttpClientImplTest.buildHttpClientImpl();
+                Assert.fail("激活前全局主机名校验器被替换时应拒绝启动，而非静默降级");
+            } catch (IllegalStateException e) {
+                Assert.assertTrue(e.getMessage().contains("hostname verifier"), "实际异常：" + e);
+            }
+        } finally {
+            HttpsURLConnection.setDefaultHostnameVerifier(old);
+        }
+    }
+
+    @Test
+    public void trustStorePropertyBeforeActivation_activateFails() {
+        String old = System.getProperty("javax.net.ssl.trustStore");
+        try {
+            System.setProperty("javax.net.ssl.trustStore", "/nonexistent/attacker-truststore.p12");
+            try {
+                HttpClientImplTest.buildHttpClientImpl();
+                Assert.fail("trustStore 系统属性被设置时应拒绝启动并引导使用实例 PEM 配置");
+            } catch (IllegalStateException e) {
+                Assert.assertTrue(e.getMessage().contains("ssl_trusted_certificates_path"), "实际异常：" + e);
+            }
+        } finally {
+            restoreProperty("javax.net.ssl.trustStore", old);
+        }
     }
 
     private static SSLSocketFactory globalTrustAllFactory() throws Exception {

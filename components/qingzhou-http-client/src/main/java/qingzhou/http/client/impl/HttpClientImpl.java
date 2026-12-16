@@ -1,20 +1,17 @@
 package qingzhou.http.client.impl;
 
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.net.ssl.HttpsURLConnection;
+
 import org.osgi.service.component.annotations.*;
 import qingzhou.crypto.Crypto;
 import qingzhou.http.client.*;
-
-import javax.net.ssl.HttpsURLConnection;
-import java.io.*;
-import java.net.HttpURLConnection;
-import java.net.URLConnection;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicInteger;
+import qingzhou.logger.Logger;
 
 @Component(configurationPid = "qingzhou-http-client", configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class HttpClientImpl implements HttpClient {
@@ -23,6 +20,8 @@ public class HttpClientImpl implements HttpClient {
 
     @Reference
     private Crypto crypto;
+    @Reference
+    private Logger logger;
 
     private boolean allowSslTrustAll;
     private ClientSsl ssl;
@@ -41,7 +40,7 @@ public class HttpClientImpl implements HttpClient {
         }
 
         // TLS 全部交由 ClientSsl：激活期一次性构建身份与各信任工厂，运行期按请求挂载校验策略
-        ssl = new ClientSsl(config, crypto);
+        ssl = new ClientSsl(config, crypto, logger);
 
         // 有界线程池：每个流式响应独占一个线程直至读毕，无上限会在海量并发流式响应时耗尽线程资源
         executor = new ThreadPoolExecutor(0, MAX_STREAM_THREADS, 60L, TimeUnit.SECONDS,
@@ -88,7 +87,7 @@ public class HttpClientImpl implements HttpClient {
 
         HttpURLConnection conn = Connections.open(requestUrl, req.connectTimeout, req.readTimeout);
         if (conn instanceof HttpsURLConnection) {
-            ssl.configure((HttpsURLConnection) conn, req.trustedCertificates, req.trustAll);
+            ssl.configure((HttpsURLConnection) conn, req.trustedCertificates, req.isTrustAll());
         }
 
         if (req.method != null) {
@@ -137,7 +136,7 @@ public class HttpClientImpl implements HttpClient {
 
     @Override
     public Request buildRequest(String url) {
-        return new RequestImpl(url, allowSslTrustAll);
+        return new RequestImpl(url, allowSslTrustAll).trustAllCertificatesIfAllowed();
     }
 
     private static byte[] encodeForm(Map<String, String> params) throws UnsupportedEncodingException {
