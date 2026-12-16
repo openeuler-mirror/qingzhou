@@ -1,4 +1,4 @@
-package qingzhou.registry.web.builtin;
+package qingzhou.registry.impl.builtin;
 
 import java.util.HashMap;
 import java.util.Map;

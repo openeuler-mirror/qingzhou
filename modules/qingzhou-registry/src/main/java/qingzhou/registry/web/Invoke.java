@@ -22,7 +22,7 @@ import qingzhou.registry.AppStub;
 import qingzhou.registry.Constants;
 import qingzhou.registry.PermissionChecker;
 import qingzhou.registry.Registry;
-import qingzhou.registry.web.builtin.BuiltinAppHandler;
+import qingzhou.registry.impl.builtin.BuiltinAppHandler;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
