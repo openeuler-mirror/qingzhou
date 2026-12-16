@@ -1,6 +1,5 @@
 package qingzhou.registry.monitor;
 
-import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -37,8 +36,8 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
 
     // 采集失败按阶段计数：抓取是只读观测面，单目标失败不得打断整次抓取，失败以 counter 暴露而非静默
     private final Map<String, AtomicLong> errors = new ConcurrentHashMap<>();
-    // 仅轮询线程更新连续失败次数，避免已超时的调用覆盖后续轮次的结果。
-    private Map<String, FailureState> failuresByTarget = Collections.emptyMap();
+    // 仅保留失败目标：key -> 上次失败的 stub 与连续次数，仅轮询线程读写；未出现的目标随每轮重建丢弃
+    private Map<String, Failure> failuresByTarget = Collections.emptyMap();
 
     @Activate
     public void activate() {
@@ -58,7 +57,7 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
     @Override
     protected List<Target> targets() {
         List<Target> targets = new ArrayList<>();
-        Map<String, FailureState> currentFailures = new HashMap<>();
+        Map<String, Failure> currentFailures = new HashMap<>();
         for (String app : registry.getAllLocalApps()) {
             AppStubLocal stub = registry.getLocalApp(app);
             if (stub == null) continue; // 并发契约：应用可能在枚举期间被卸载
@@ -74,12 +73,11 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
                 boolean isPageable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_PAGE.equals(action.code));
                 if (isMonitorable && !isPageable) {
                     String key = targetKey(app, model);
-                    FailureState state = failuresByTarget.get(key);
-                    if (state == null || state.stub.get() != stub) {
-                        state = new FailureState(stub);
+                    Failure failure = failuresByTarget.get(key);
+                    if (failure != null && failure.stub == stub) {
+                        currentFailures.put(key, failure);
                     }
-                    currentFailures.put(key, state);
-                    targets.add(new Target(app, model, stub, state.count));
+                    targets.add(new Target(app, model, stub));
                 }
             }
         }
@@ -125,12 +123,14 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
     }
 
     @Override
-    void onCollected(Target target) {
-        if (target.isFailed) {
-            target.failures.incrementAndGet();
-        } else {
-            target.failures.set(0);
+    void onCollected(Target target, boolean isSuccess) {
+        if (isSuccess && !target.isFailed) {
+            failuresByTarget.remove(target.key);
+            return;
         }
+        Failure previous = failuresByTarget.get(target.key);
+        long count = previous != null && previous.stub == target.stub ? previous.count + 1 : 1;
+        failuresByTarget.put(target.key, new Failure(target.stub, count));
     }
 
     @Override
@@ -139,13 +139,8 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         metrics.add(Metric.of("monitor_targets", targetCount, Metric.Type.GAUGE));
         errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
                 Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
-        failuresByTarget.forEach((key, state) -> {
-            long failures = state.count.get();
-            if (failures > 0) {
-                metrics.add(Metric.of("monitor_target_failures", failures,
-                        Metric.Type.GAUGE, Collections.singletonMap("target", key)));
-            }
-        });
+        failuresByTarget.forEach((key, failure) -> metrics.add(Metric.of("monitor_target_failures", failure.count,
+                Metric.Type.GAUGE, Collections.singletonMap("target", key))));
         return metrics;
     }
 
@@ -193,33 +188,33 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         return app + "/" + model.code;
     }
 
-    private static final class FailureState {
-        // 跨轮只需比对实例身份。停用时若仍有调用阻塞，不能通过计数表留住其他已卸载的应用。
-        private final WeakReference<AppStub> stub;
-        private final AtomicLong count = new AtomicLong();
+    private static final class Failure {
+        final AppStub stub;
+        final long count;
 
-        private FailureState(AppStub stub) {
-            this.stub = new WeakReference<>(stub);
+        private Failure(AppStub stub, long count) {
+            this.stub = stub;
+            this.count = count;
         }
     }
 
     static final class Target {
-        private final String app;
-        private final Model model;
-        private final AppStub stub;
-        private final AtomicLong failures;
-        private boolean isFailed;
+        final String app;
+        final Model model;
+        final String key;
+        final AppStub stub;
+        boolean isFailed;
 
-        private Target(String app, Model model, AppStub stub, AtomicLong failures) {
+        Target(String app, Model model, AppStub stub) {
             this.app = app;
             this.model = model;
+            this.key = targetKey(app, model);
             this.stub = stub;
-            this.failures = failures;
         }
 
         @Override
         public String toString() {
-            return targetKey(app, model);
+            return key;
         }
     }
 }

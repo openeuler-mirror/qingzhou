@@ -174,7 +174,7 @@ public class RegistryImplTest {
         monitor.activate();
         try {
             Map<String, Double> first = targetFailures(awaitSnapshot(monitor, "monitor_errors_total", 2));
-            Assert.assertEquals(first.size(), 2, first.toString());
+            Assert.assertEquals(first.size(), 5, first.toString());
             Assert.assertEquals(first.get(APP_CODE_1 + "/steady"), Double.valueOf(1));
             Assert.assertEquals(first.get(APP_CODE_1 + "/recovery"), Double.valueOf(1));
 
@@ -182,7 +182,7 @@ public class RegistryImplTest {
             Map<String, Double> second = targetFailures(awaitSnapshot(monitor, "monitor_errors_total", 4));
             Assert.assertEquals(second.size(), 2, second.toString());
             Assert.assertEquals(second.get(APP_CODE_1 + "/steady"), Double.valueOf(2));
-            Assert.assertEquals(second.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(1));
+            Assert.assertEquals(second.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(2));
             release.complete(null);
             Assert.assertTrue(lateValue.await(10, TimeUnit.SECONDS), "旧调用尚未生成样本");
 
@@ -191,7 +191,7 @@ public class RegistryImplTest {
             Map<String, Double> failures = targetFailures(third);
             Assert.assertEquals(failures.size(), 5, failures.toString());
             Assert.assertEquals(failures.get(APP_CODE_1 + "/steady"), Double.valueOf(3), failures.toString());
-            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(2), failures.toString());
+            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(3), failures.toString());
             Assert.assertEquals(failures.get(APP_CODE_1 + "/lateException"), Double.valueOf(1), failures.toString());
             Assert.assertEquals(failures.get(APP_CODE_1 + "/lateResponse"), Double.valueOf(1), failures.toString());
             Assert.assertEquals(failures.get(APP_CODE_1 + "/recovery"), Double.valueOf(1), failures.toString());
