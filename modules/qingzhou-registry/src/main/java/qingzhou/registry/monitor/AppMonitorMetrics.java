@@ -7,12 +7,15 @@ import org.osgi.service.component.annotations.Reference;
 import qingzhou.api.FieldType;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
+import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.Model;
 import qingzhou.dto.meta.ModelField;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
+import qingzhou.registry.AppStates;
 import qingzhou.registry.AppStub;
+import qingzhou.registry.AppStubLocal;
 import qingzhou.registry.Constants;
 import qingzhou.registry.I18nService;
 import qingzhou.registry.Registry;
@@ -66,9 +69,13 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         List<Target> targets = new ArrayList<>();
         Map<String, FailureState> currentFailures = new HashMap<>();
         for (String app : registry.getAllLocalApps()) {
-            AppStub stub = registry.getLocalApp(app);
+            AppStubLocal stub = registry.getLocalApp(app);
             if (stub == null) continue; // 并发契约：应用可能在枚举期间被卸载
-            for (Model model : stub.getAppMeta().getApp().models) {
+            App appMeta = stub.getAppMeta().getApp();
+            // 非 running 的应用不监视：与应用中心徽标同一判定（未安装 / 目标进程没在跑），
+            // 这类应用的动作只会返回失败或空数据，采集成败与样本都无意义
+            if (!AppStates.isRunning(appMeta, stub)) continue;
+            for (Model model : appMeta.models) {
                 // 只有实现了 Monitor 且声明了监视字段的模型才有监视数据
                 boolean isMonitorable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_MONITOR.equals(action.code))
                         && model.fields.stream().anyMatch(field -> field.field_type == FieldType.monitor);
