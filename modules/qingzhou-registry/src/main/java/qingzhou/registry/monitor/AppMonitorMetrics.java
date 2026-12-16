@@ -1,9 +1,5 @@
 package qingzhou.registry.monitor;
 
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
-
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Deactivate;
@@ -11,15 +7,23 @@ import org.osgi.service.component.annotations.Reference;
 import qingzhou.api.FieldType;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
+import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.Model;
 import qingzhou.dto.meta.ModelField;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
+import qingzhou.registry.AppStates;
 import qingzhou.registry.AppStub;
+import qingzhou.registry.AppStubLocal;
 import qingzhou.registry.Constants;
 import qingzhou.registry.I18nService;
 import qingzhou.registry.Registry;
+
+import java.lang.ref.WeakReference;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 本地应用监视数据（Monitor SPI）的指标出口：后台按轮调用各应用 monitor 动作，出口只读快照，
@@ -42,8 +46,8 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
 
     // 采集失败按阶段计数：抓取是只读观测面，单目标失败不得打断整次抓取，失败以 counter 暴露而非静默
     private final Map<String, AtomicLong> errors = new ConcurrentHashMap<>();
-    // 仅轮询线程读写，超时任务的迟到结果不能覆盖新一轮的连续失败次数。
-    private final Map<String, Long> targetFailures = new HashMap<>();
+    // 仅轮询线程更新连续失败次数，避免已超时的调用覆盖后续轮次的结果。
+    private Map<String, FailureState> failuresByTarget = Collections.emptyMap();
 
     @Activate
     public void activate() {
@@ -63,20 +67,32 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
     @Override
     protected List<Target> targets() {
         List<Target> targets = new ArrayList<>();
+        Map<String, FailureState> currentFailures = new HashMap<>();
         for (String app : registry.getAllLocalApps()) {
-            AppStub stub = registry.getLocalApp(app);
+            AppStubLocal stub = registry.getLocalApp(app);
             if (stub == null) continue; // 并发契约：应用可能在枚举期间被卸载
-            for (Model model : stub.getAppMeta().getApp().models) {
+            App appMeta = stub.getAppMeta().getApp();
+            // 非 running 的应用不监视：与应用中心徽标同一判定（未安装 / 目标进程没在跑），
+            // 这类应用的动作只会返回失败或空数据，采集成败与样本都无意义
+            if (!AppStates.isRunning(appMeta, stub)) continue;
+            for (Model model : appMeta.models) {
                 // 只有实现了 Monitor 且声明了监视字段的模型才有监视数据
                 boolean isMonitorable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_MONITOR.equals(action.code))
                         && model.fields.stream().anyMatch(field -> field.field_type == FieldType.monitor);
                 // TODO 分页模式（记录型）的模型暂不采集，直接跳过：记录型需按 id 逐条取数，分页实现评估后再开启
                 boolean isPageable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_PAGE.equals(action.code));
                 if (isMonitorable && !isPageable) {
-                    targets.add(new Target(app, model, stub));
+                    String key = targetKey(app, model);
+                    FailureState state = failuresByTarget.get(key);
+                    if (state == null || state.stub.get() != stub) {
+                        state = new FailureState(stub);
+                    }
+                    currentFailures.put(key, state);
+                    targets.add(new Target(app, model, stub, state.count));
                 }
             }
         }
+        failuresByTarget = currentFailures;
         return targets;
     }
 
@@ -120,9 +136,9 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
     @Override
     void onCollected(Target target) {
         if (target.isFailed) {
-            targetFailures.merge(target.toString(), 1L, Long::sum);
+            target.failures.incrementAndGet();
         } else {
-            targetFailures.remove(target.toString());
+            target.failures.set(0);
         }
     }
 
@@ -132,8 +148,13 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         metrics.add(Metric.of("monitor_targets", targetCount, Metric.Type.GAUGE));
         errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
                 Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
-        targetFailures.forEach((target, count) -> metrics.add(Metric.of("monitor_target_failures", count,
-                Metric.Type.GAUGE, Collections.singletonMap("target", target))));
+        failuresByTarget.forEach((key, state) -> {
+            long failures = state.count.get();
+            if (failures > 0) {
+                metrics.add(Metric.of("monitor_target_failures", failures,
+                        Metric.Type.GAUGE, Collections.singletonMap("target", key)));
+            }
+        });
         return metrics;
     }
 
@@ -177,21 +198,37 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         target.isFailed = true;
     }
 
+    private static String targetKey(String app, Model model) {
+        return app + "/" + model.code;
+    }
+
+    private static final class FailureState {
+        // 跨轮只需比对实例身份。停用时若仍有调用阻塞，不能通过计数表留住其他已卸载的应用。
+        private final WeakReference<AppStub> stub;
+        private final AtomicLong count = new AtomicLong();
+
+        private FailureState(AppStub stub) {
+            this.stub = new WeakReference<>(stub);
+        }
+    }
+
     static final class Target {
         private final String app;
         private final Model model;
         private final AppStub stub;
+        private final AtomicLong failures;
         private boolean isFailed;
 
-        private Target(String app, Model model, AppStub stub) {
+        private Target(String app, Model model, AppStub stub, AtomicLong failures) {
             this.app = app;
             this.model = model;
             this.stub = stub;
+            this.failures = failures;
         }
 
         @Override
         public String toString() {
-            return app + "/" + model.code;
+            return targetKey(app, model);
         }
     }
 }

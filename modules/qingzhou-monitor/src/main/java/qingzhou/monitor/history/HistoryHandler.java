@@ -2,7 +2,9 @@ package qingzhou.monitor.history;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
-import qingzhou.http.server.*;
+import qingzhou.http.server.HttpHandler;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
 
 /**

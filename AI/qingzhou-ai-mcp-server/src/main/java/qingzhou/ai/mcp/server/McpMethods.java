@@ -1,13 +1,13 @@
 package qingzhou.ai.mcp.server;
 
+import qingzhou.ai.ToolCallInterceptionService;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.logger.Logger;
+
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
-
-import qingzhou.ai.ToolCallInterceptionService;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.logger.Logger;
 
 /**
  * MCP 方法语义：initialize、ping、tools/list、tools/call。
@@ -81,7 +81,7 @@ class McpMethods {
 
         // 授权：所有工具调用必须过共享拦截链；未认证请求已在框架闸门拦截
         String denied = interceptionService.intercept(toolCache.toolName, toolArgs, request.getPrincipal(), request.getRoles(),
-                request.getRemoteHost(), request.getTraceId());
+                request.getRemoteHost(), request.getHeader("User-Agent"), request.getTraceId());
         if (denied != null) {
             stats.onForbidden();
             // data 带机器可读分类，客户端不必解析文案

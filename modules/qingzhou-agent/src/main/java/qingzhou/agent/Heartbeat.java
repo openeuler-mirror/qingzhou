@@ -1,23 +1,26 @@
 package qingzhou.agent;
 
-import java.io.UnsupportedEncodingException;
-import java.net.ConnectException;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.util.*;
-import java.util.concurrent.atomic.AtomicLong;
-
 import org.osgi.service.component.annotations.*;
 import qingzhou.common.Configs;
 import qingzhou.crypto.EpochKeyRotatingCipher;
 import qingzhou.dto.meta.InstanceInfo;
-import qingzhou.http.client.*;
+import qingzhou.http.client.HttpClient;
+import qingzhou.http.client.HttpMethod;
+import qingzhou.http.client.Request;
+import qingzhou.http.client.Response;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
 import qingzhou.registry.AgentDomainService;
 import qingzhou.registry.Constants;
+
+import java.io.UnsupportedEncodingException;
+import java.net.ConnectException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 
 @Component(configurationPid = "qingzhou-agent", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = MetricProvider.PROVIDER_ID + "=" + AgentMetrics.METRIC_PROVIDER_ID)
@@ -200,16 +203,8 @@ public class Heartbeat implements MetricProvider {
     private Payload getPayload(boolean canRenew) throws Exception {
         InstanceInfo cachedInstance = agentInstanceManager.getCachedInstance();
         if (canRenew) {
-            // 进程、JVM 与实例目录在运行期不变，续期时顺带上报，中心据此补齐首次注册时还没有的字段
-            Map<String, Object> renew = new LinkedHashMap<>();
-            renew.put("id", cachedInstance.getId());
-            renew.put("pid", cachedInstance.getPid());
-            renew.put("jvmVendor", cachedInstance.getJvmVendor());
-            renew.put("jvmVersion", cachedInstance.getJvmVersion());
-            renew.put("javaHome", cachedInstance.getJavaHome());
-            renew.put("home", cachedInstance.getHome());
             return new Payload(agentCipherManager.getInstanceCipher(),
-                    json.toJson(renew),
+                    json.toJson(Collections.singletonMap("id", cachedInstance.getId())),
                     agentDomainService.aadForRegistry(agentCipherManager.getAgentDomain(), cachedInstance.getId()),
                     Constants.REMOTE_PARAMETER_INSTANCE_ID + "=" + encode(cachedInstance.getId()));
         }

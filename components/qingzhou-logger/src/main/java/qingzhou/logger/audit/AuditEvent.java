@@ -32,10 +32,10 @@ public interface AuditEvent {
 
     String detail();
 
-    /** 操作设备：原始 User-Agent，没有时为 null */
-    default String device() {
-        return null;
-    }
+    /**
+     * 操作设备：原始 User-Agent，没有时为 null
+     */
+    String device();
 
     // 时间由调用方传入，便于测试固定时间，不注入时钟对象
     default String toLogLine(long timeMillis) {
@@ -78,11 +78,6 @@ public interface AuditEvent {
             }
         }
         line.append('"');
-    }
-
-    static AuditEvent of(String actor, String action, String targetType, String targetId,
-                         boolean success, String clientIp, String traceId, String detail) {
-        return of(actor, action, targetType, targetId, success, clientIp, traceId, detail, null);
     }
 
     static AuditEvent of(String actor, String action, String targetType, String targetId,

@@ -3,6 +3,7 @@
     "demo-server": {
       "enabled": false,
       "url": "https://127.0.0.1:7900/qingzhou/ai/mcp",
+      "trustAllCertificates": false,
       "description": "示例 MCP Server",
       "headers": {
         "Authorization": "Bearer plain:token"

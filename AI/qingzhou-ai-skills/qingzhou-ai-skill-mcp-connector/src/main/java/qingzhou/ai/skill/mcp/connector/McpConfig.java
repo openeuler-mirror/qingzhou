@@ -16,12 +16,14 @@ final class McpConfig {
     final String url;
     final String description;
     final Map<String, String> headers;
+    final boolean isTrustAllCertificates;
 
-    McpConfig(String id, String url, String description, Map<String, String> headers) {
+    McpConfig(String id, String url, String description, Map<String, String> headers, boolean isTrustAllCertificates) {
         this.id = id;
         this.url = url;
         this.description = description;
         this.headers = headers;
+        this.isTrustAllCertificates = isTrustAllCertificates;
     }
 
     @SuppressWarnings("unchecked")
@@ -52,7 +54,9 @@ final class McpConfig {
 
                 headers.put(name, headerValue);
             });
-            configs.add(new McpConfig(id, (String) entry.get("url"), (String) entry.get("description"), headers));
+            // 跳过校验须按服务器显式声明，默认 false；误拼写只会导致握手失败，不会静默放行
+            boolean isTrustAllCertificates = Boolean.parseBoolean(String.valueOf(entry.get("trustAllCertificates")));
+            configs.add(new McpConfig(id, (String) entry.get("url"), (String) entry.get("description"), headers, isTrustAllCertificates));
         });
         return configs;
     }

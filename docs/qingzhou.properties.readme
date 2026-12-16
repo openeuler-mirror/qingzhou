@@ -61,10 +61,12 @@ qingzhou-http-server.auth_oauth_roles=OAuth 登录用户授予的角色列表，
 qingzhou-http-server.auth_oauth_roles_fallback=用户信息未带角色时是否改授予 auth_oauth_roles 的全部角色，默认 false 表示不授予任何角色；开启后等同放行外部认证用户的角色，须谨慎
 
 # http-client
-qingzhou-http-client.allow_ssl_trust_all=是否允许请求显式调用 trustAllCertificates() 跳过证书和主机名校验，默认 false。跳过校验有中间人攻击风险。注册、心跳、远程应用调用、文件传输、指标采集和远程 Shell 使用 HTTPS 时均校验证书及主机名。
-qingzhou-http-client.ssl_trusted_certificates_path=追加到 JVM 默认信任来源的 PEM 文件，包含一张或多张 X.509 公有证书。支持绝对路径或相对实例目录的路径，留空沿用 JVM 默认信任。文件缺失、不可读、为空或格式错误时 HTTP 客户端激活失败。修改后重启实例。
-# 追加信任适用于本实例共享 HTTP 客户端的所有默认 HTTPS 请求。正常校验时，请求显式指定的非空证书集优先且仅信任该集合。
-# 配置 PEM 后，客户端使用独立 SSLContext，支持通过 javax.net.ssl.keyStore 配置的客户端身份，无法自动继承程序自定义的 SSLContext。
+qingzhou-http-client.allow_ssl_trust_all=是否允许请求显式调用 trustAllCertificates() 跳过证书和主机名校验，默认 false。
+qingzhou-http-client.ssl_trusted_certificates_path=追加到 JVM 默认信任来源的 PEM 文件，包含一张或多张 X.509 公有证书。支持绝对路径或相对实例目录的路径，留空沿用 JVM 默认信任。
+qingzhou-http-client.ssl_keystore_path=双向 TLS 客户端身份密钥库文件，支持绝对路径或相对实例目录的路径，留空表示不启用客户端身份。
+qingzhou-http-client.ssl_keystore_type=客户端密钥库类型，默认 PKCS12，仅支持 PKCS12 或 JKS。
+qingzhou-http-client.ssl_keystore_password=客户端密钥库口令，plain: 前缀表示明文，否则按密文解密；配置 ssl_keystore_path 时必填；同一口令用于加载密钥库与解锁私钥，不落日志。
+# 配置 PEM 或客户端密钥库后，客户端使用独立 SSLContext，无法自动继承程序自定义的 SSLContext；客户端身份仅由上述 ssl_keystore_* 配置承载。
 
 # crypto
 qingzhou-crypto.global_cipher_key_name=平台全局对称密钥在 secret-key-readme.properties 中的键名，缺省 global；init 与 encrypt 按同一键名读写
@@ -86,7 +88,7 @@ qingzhou-docs.summary_chars=AI 文档清单中每篇文档注入的摘要字符�
 qingzhou-shell.shell_roles=允许使用实例中心 WebShell（只读命令终端）的角色，逗号分隔；留空表示功能关闭（全员 403），* 表示任意已认证用户
 
 # agent
-qingzhou-agent.url=注册中心访问地址列表，逗号分隔；每轮心跳向所有中心各发一次注册/续期，任一中心失败只告警并继续其余中心；尾部拼上 /registry/register 作为注册接口，启用 agent 时必填；中心配置非 / 的 context_path 时须自带该前缀（如 https://中心:7900/qingzhou）
+qingzhou-agent.url=注册中心访问地址列表，逗号分隔；每轮心跳向所有中心各发一次注册/续期，任一中心失败只告警并继续其余中心；启用 agent 时必填；中心配置非 / 的 context_path 时须自带该前缀
 qingzhou-agent.advertised_host=反代/NAT 下本实例的对外可达地址，留空则由注册中心按连接源地址推断；需注册中心同时开启 trust_advertised_host 才生效
 qingzhou-agent.heartbeat_interval_seconds=向各注册中心发送心跳的周期，单位秒，默认 6，最小 2；周期应明显小于注册中心的失联判定阈值，避免网络抖动被误判为下线
 
@@ -109,7 +111,7 @@ qingzhou-logger.default.writer_file.buffered=是否缓冲写入日志文件
 qingzhou-logger.default.writer_file.charset=日志文件字符集
 qingzhou-logger.default.writer_file.convert=滚动后历史日志的压缩方式，如 gzip，为空则不压缩
 qingzhou-logger.default.throttle_window_ms=同一失败日志消息的聚合窗口，单位毫秒，默认 30000
-qingzhou-logger.audit.writer_file=审计日志文件输出器，只落文件；将 audit 加入 loggers 后由 AuditLogger 写入单行 k=v（time、actor、action、targetType、targetId、result、clientIp、traceId、detail），有值时在行尾追加 device（操作设备的原始 User-Agent）
+qingzhou-logger.audit.writer_file=审计日志文件输出器，只落文件
 qingzhou-logger.audit.writer_file.file=审计日志文件路径模板，相对实例目录
 qingzhou-logger.audit.writer_file.format=审计落盘格式，应为 {message}，避免前缀破坏 k=v 单行
 qingzhou-logger.audit.writer_file.policies=审计滚动策略，按合规要求设置

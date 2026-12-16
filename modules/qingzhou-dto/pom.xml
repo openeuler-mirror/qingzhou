@@ -16,6 +16,11 @@
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <artifactId>qingzhou-common</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
     </dependencies>
 
     <build>
@@ -26,7 +31,7 @@
                 <configuration>
                     <instructions>
                         <Export-Package>qingzhou.dto,qingzhou.dto.meta</Export-Package>
-                        <Import-Package>qingzhou.api,com.sun.management</Import-Package>
+                        <Import-Package>qingzhou.api,qingzhou.common</Import-Package>
                     </instructions>
                 </configuration>
             </plugin>

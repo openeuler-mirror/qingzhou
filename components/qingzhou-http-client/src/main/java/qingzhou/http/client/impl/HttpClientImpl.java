@@ -1,5 +1,10 @@
 package qingzhou.http.client.impl;
 
+import org.osgi.service.component.annotations.*;
+import qingzhou.crypto.Crypto;
+import qingzhou.http.client.*;
+
+import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URLConnection;
@@ -10,21 +15,17 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import javax.net.ssl.SSLSocketFactory;
-
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Deactivate;
-import qingzhou.http.client.*;
 
 @Component(configurationPid = "qingzhou-http-client", configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class HttpClientImpl implements HttpClient {
     // 并发流式响应线程上限：超出后直接拒绝（快速失败），避免线程无限增长
     private static final int MAX_STREAM_THREADS = 200;
 
+    @Reference
+    private Crypto crypto;
+
     private boolean allowSslTrustAll;
-    private SSLSocketFactory defaultSslSocketFactory;
+    private ClientSsl ssl;
     private ExecutorService executor;
 
     @Activate
@@ -39,7 +40,8 @@ public class HttpClientImpl implements HttpClient {
             throw new IllegalArgumentException("qingzhou-http-client.allow_ssl_trust_all must be 'true' or 'false', got: " + trustAll);
         }
 
-        defaultSslSocketFactory = CertificateTrust.load(config);
+        // TLS 全部交由 ClientSsl：激活期一次性构建身份与各信任工厂，运行期按请求挂载校验策略
+        ssl = new ClientSsl(config, crypto);
 
         // 有界线程池：每个流式响应独占一个线程直至读毕，无上限会在海量并发流式响应时耗尽线程资源
         executor = new ThreadPoolExecutor(0, MAX_STREAM_THREADS, 60L, TimeUnit.SECONDS,
@@ -84,8 +86,10 @@ public class HttpClientImpl implements HttpClient {
             requestUrl = appendQuery(req.url, req.params);
         }
 
-        HttpURLConnection conn = ConnectionFactory.getInstance().getConnection(requestUrl, req.connectTimeout,
-                req.readTimeout, req.trustedCertificates, req.trustAll, defaultSslSocketFactory);
+        HttpURLConnection conn = Connections.open(requestUrl, req.connectTimeout, req.readTimeout);
+        if (conn instanceof HttpsURLConnection) {
+            ssl.configure((HttpsURLConnection) conn, req.trustedCertificates, req.trustAll);
+        }
 
         if (req.method != null) {
             conn.setRequestMethod(req.method.name());

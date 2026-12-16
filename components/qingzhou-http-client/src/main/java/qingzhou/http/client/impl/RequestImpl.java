@@ -87,6 +87,9 @@ class RequestImpl implements Request {
 
     @Override
     public Request trustedCertificates(X509Certificate... certificates) {
+        if (trustAll && certificates != null && certificates.length > 0) {
+            throw new IllegalStateException("trustedCertificates conflicts with trustAllCertificates, use only one");
+        }
         this.trustedCertificates = certificates;
         return this;
     }
@@ -95,7 +98,10 @@ class RequestImpl implements Request {
     public Request trustAllCertificates() {
         if (trustAll) return this;
         if (!url.startsWith("https://")) return this;
-        if (trustedCertificates != null) return this;
+        // 与证书锁定互斥：两个方向都显式报错，避免安全语义取决于调用顺序
+        if (trustedCertificates != null && trustedCertificates.length > 0) {
+            throw new IllegalStateException("trustAllCertificates conflicts with trustedCertificates, use only one");
+        }
 
         if (allowSslTrustAll) {
             trustAll = true;

@@ -44,20 +44,7 @@ public class ModelActionToolsRegistry {
     private AuditLogger auditLogger;
 
     // 授权与执行由调用方在同一线程上先后触发（McpMethodInvoker、Utils 均先拦截后执行），执行侧据此取回认证主体
-    private static final ThreadLocal<String> PRINCIPAL = new ThreadLocal<>();
-    private static final ThreadLocal<String[]> ROLES = new ThreadLocal<>();
-    // 审计用的来源地址和追踪编号：拦截时有、执行时写审计，同样靠线程传递
-    private static final ThreadLocal<String> CLIENT_IP = new ThreadLocal<>();
-    private static final ThreadLocal<String> TRACE_ID = new ThreadLocal<>();
-
-    // 上下文按「一次调用一次消费」管理：拦截入口先清残留，防止上一次「已授权但未执行」
-    // （如被后续拦截器拦下）的上下文留在复用线程上，被之后的请求误读
-    private static void clearContext() {
-        PRINCIPAL.remove();
-        ROLES.remove();
-        CLIENT_IP.remove();
-        TRACE_ID.remove();
-    }
+    private static final ThreadLocal<LlmToolContext> TOOL_CONTEXT = new ThreadLocal<>();
 
     private BundleContext bundleContext;
     private final List<ServiceRegistration> registrations = new ArrayList<>();
@@ -125,7 +112,8 @@ public class ModelActionToolsRegistry {
             if (toolName.startsWith(TOOL_NAME_PREFIX)) {
                 String actionCode = toolName.substring(TOOL_NAME_PREFIX.length());
                 if (interceptActions.contains(actionCode)) {
-                    clearContext(); // 先清上一次残留：授权后未执行的调用不得把上下文留给本次
+                    TOOL_CONTEXT.remove(); // 先清上一次残留：授权后未执行的调用不得把上下文留给本次
+
                     String[] roles = c.getRoles();
                     AppStub appStub = retrieveAppStub(toolArgs);
                     String modelCode = (String) toolArgs.get(WebParameters.MODEL_CODE);
@@ -136,14 +124,11 @@ public class ModelActionToolsRegistry {
 
                     boolean allowed = permissionChecker.isAllowed(appStub.getAppMeta().getApp(), modelCode, actionCode, roles);
                     if (allowed) {
-                        PRINCIPAL.set(c.getPrincipal());
-                        ROLES.set(c.getRoles());
-                        CLIENT_IP.set(c.getClientIp());
-                        TRACE_ID.set(c.getTraceId());
+                        TOOL_CONTEXT.set(new LlmToolContext(c.getPrincipal(), roles, c.getClientIp(), c.getUserAgent(), c.getTraceId()));
                         return null;
                     } else {
                         audit(c.getPrincipal(), actionCode, modelCode, (String) toolArgs.get(WebParameters.DATA_ID),
-                                false, c.getClientIp(), c.getTraceId(), "forbidden");
+                                false, c.getClientIp(), c.getTraceId(), "forbidden", c.getUserAgent());
                         return "操作执行失败：当前身份缺少对应工具执行权限，请检查权限配置后重试。";
                     }
                 }
@@ -164,11 +149,8 @@ public class ModelActionToolsRegistry {
 
     private String invokeActionTool(String actionCode, Map<String, Object> toolArgs) {
         // 只消费一次：先取值再清理
-        String principal = PRINCIPAL.get();
-        String[] roles = ROLES.get();
-        String clientIp = CLIENT_IP.get();
-        String traceId = TRACE_ID.get();
-        clearContext();
+        LlmToolContext llmToolContext = TOOL_CONTEXT.get();
+        TOOL_CONTEXT.remove();
 
         AppStub appStub = retrieveAppStub(toolArgs);
         if (appStub == null) return null;
@@ -178,8 +160,8 @@ public class ModelActionToolsRegistry {
         String modelCode = (String) toolArgs.get(WebParameters.MODEL_CODE);
 
         RequestImpl request = new RequestImpl();
-        request.setPrincipal(principal);
-        request.setRoles(roles);
+        request.setPrincipal(llmToolContext.principal);
+        request.setRoles(llmToolContext.roles);
         request.setInstance(instanceId);
         request.setApp(app.code);
         request.setModel(modelCode);
@@ -204,21 +186,23 @@ public class ModelActionToolsRegistry {
         try {
             String result = json.toJson(response);
             String postInvokeMsg = postInvoke(actionCode, response);
-            audit(principal, actionCode, modelCode, dataId, response.isSuccess(), clientIp, traceId, detail);
+            audit(llmToolContext.principal, actionCode, modelCode, dataId, response.isSuccess(),
+                    llmToolContext.clientIp, llmToolContext.userAgent, llmToolContext.traceId, detail);
             return postInvokeMsg == null ? result : postInvokeMsg + "\n" + result;
         } catch (Exception e) {
             logger.error(e.getMessage(), e);
-            audit(principal, actionCode, modelCode, dataId, false, clientIp, traceId, "serialize failed");
+            audit(llmToolContext.principal, actionCode, modelCode, dataId, false,
+                    llmToolContext.clientIp, llmToolContext.userAgent, llmToolContext.traceId, "serialize failed");
             return null;
         }
     }
 
     // 目标描述与 web 通道保持一致：model 或 model/id
     private void audit(String actor, String actionCode, String modelCode, String dataId, boolean success,
-                       String clientIp, String traceId, String detail) {
+                       String clientIp, String traceId, String detail, String device) {
         if (Constants.READ_ONLY_ACTIONS.contains(actionCode)) return;
         String targetId = modelCode + (dataId == null || dataId.isEmpty() ? "" : "/" + dataId);
-        auditLogger.record(AuditEvent.of(actor, actionCode, "model", targetId, success, clientIp, traceId, detail));
+        auditLogger.record(AuditEvent.of(actor, actionCode, "model", targetId, success, clientIp, traceId, detail, device));
     }
 
     private void applyToolParameters(String actionCode, int index, Hashtable<String, String> properties) {
@@ -312,5 +296,21 @@ public class ModelActionToolsRegistry {
 
         String ending = pageNum == totalPages ? "已是最后一页。" : "用户指定页码前不要查询其他页。";
         return String.format("【分页提示】本次为第 %d 页，共 %d 页（每页 %d 条，共 %d 条），%s", pageNum, totalPages, pageSize, totalSize, ending);
+    }
+
+    static class LlmToolContext {
+        final String principal;
+        final String[] roles;
+        final String clientIp;
+        final String userAgent;
+        final String traceId;
+
+        LlmToolContext(String principal, String[] roles, String clientIp, String userAgent, String traceId) {
+            this.principal = principal;
+            this.roles = roles;
+            this.clientIp = clientIp;
+            this.userAgent = userAgent;
+            this.traceId = traceId;
+        }
     }
 }

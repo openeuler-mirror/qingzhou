@@ -21,6 +21,11 @@ public interface ToolInterceptor {
             return "";
         }
 
+        // 发起本次调用的客户端，用于审计
+        default String getUserAgent() {
+            return "";
+        }
+
         // 发起本次调用的请求的追踪编号
         default String getTraceId() {
             return "";

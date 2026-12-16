@@ -8,11 +8,11 @@ import java.util.function.Function;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
-import qingzhou.api.AppContext;
 import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.json.Json;
+import qingzhou.registry.AppStates;
 import qingzhou.registry.AppStubLocal;
 import qingzhou.registry.I18nService;
 import qingzhou.registry.Registry;
@@ -87,20 +87,8 @@ public class AppList extends AbstractMetaHandler {
         return result;
     }
 
-    // 应用运行状态：非探测型恒为运行中；探测型按「是否找到安装路径、是否有进程号」判定。台账接口复用同一判定
-    // 进程号：本地实例取自运行时上下文（上下文未建立时没有进程号），远端实例随注册报文上报，直接从元数据取
+    // 应用运行状态：判定统一收在 AppStates，台账接口与监视采集共用同一口径
     static String getState(App app, AppStubLocal appStubLocal) {
-        final String STATE_RUNNING = "running";
-        if (!app.detectionEnabled) return STATE_RUNNING;
-
-        if (app.detectedPath == null || app.detectedPath.isEmpty()) return "notFound";
-        Long detectedPid;
-        if (appStubLocal == null) {
-            detectedPid = app.detectedPid;
-        } else {
-            AppContext appContext = appStubLocal.getAppContext();
-            detectedPid = appContext == null ? null : appContext.getDetectedPid();
-        }
-        return detectedPid == null ? "notRunning" : STATE_RUNNING;
+        return AppStates.of(app, appStubLocal);
     }
 }

@@ -1,15 +1,15 @@
 package qingzhou.ai.impl;
 
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
 import qingzhou.ai.ToolCallInterceptionService;
 import qingzhou.ai.ToolInterceptor;
+
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 工具调用的统一授权闸门：所有工具调用方（McpServer、AiChat）必须经此执行授权拦截，
@@ -27,7 +27,7 @@ public class ToolCallInterceptionServiceImpl implements ToolCallInterceptionServ
      */
     @Override
     public String intercept(String toolName, Map<String, Object> args, String principal, String[] roles,
-                            String clientIp, String traceId) {
+                            String clientIp, String userAgent, String traceId) {
         if (interceptors.isEmpty()) {
             return "授权拦截器未就绪，暂不支持工具调用！";
         }
@@ -46,6 +46,11 @@ public class ToolCallInterceptionServiceImpl implements ToolCallInterceptionServ
             @Override
             public String getClientIp() {
                 return clientIp;
+            }
+
+            @Override
+            public String getUserAgent() {
+                return userAgent;
             }
 
             @Override
