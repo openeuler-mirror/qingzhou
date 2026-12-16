@@ -21,9 +21,6 @@
                                 target/nacos-server.jar,conf/nacos-logback.xml
                             </Qingzhou-Detection-Feature-Files>
                             <Qingzhou-Detection-Env-Vars>NACOS_HOME</Qingzhou-Detection-Env-Vars>
-                            <Qingzhou-Detection-Scan-Roots>
-                                user.home,/usr/local,/opt,/opt/homebrew/opt
-                            </Qingzhou-Detection-Scan-Roots>
                             <Qingzhou-Detection-Process-Keywords>
                                 nacos-server.jar,nacos.nacos
                             </Qingzhou-Detection-Process-Keywords>

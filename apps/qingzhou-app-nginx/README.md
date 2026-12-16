@@ -31,14 +31,13 @@
 | `Qingzhou-Detection-Enabled`            | `true`（默认；`-Pno-detection` 构建为 `false`）                                                                                                                                                               |
 | `Qingzhou-Detection-Feature-Files`      | `conf/nginx.conf`、`bin/nginx`、`bin/nginx.exe`、`sbin/nginx`、`sbin/nginx.exe`、`nginx.exe`                                                                                                               |
 | `Qingzhou-Detection-Env-Vars`           | `NGINX_HOME`、`NGINX_PREFIX`（变量值须为安装目录）                                                                                                                                                                |
-| `Qingzhou-Detection-Scan-Roots`         | `user.home`、`/usr`、`/usr/local`、`/opt`、`/opt/homebrew/opt`、`/opt/homebrew`、`/usr/share`、`/etc`，以及 Windows 的 `C:\nginx`、`C:\Program Files\nginx`、`C:\Program Files (x86)\nginx`、`C:\ProgramData\nginx` |
 | `Qingzhou-Detection-Process-Keywords`   | `sbin/nginx`、`bin/nginx`、`nginx.exe`                                                                                                                                                                  |
 | `Qingzhou-Detection-Process-Home-Regex` | 带 `-p` 启动时取 `-p` 的值；否则取二进制所在目录的上一级（完整表达式见下）                                                                                                                                                          |
 
 说明：
 
-- 扫描根会扫描根目录自身及其一级子目录；`user.home` 会替换为当前用户主目录。
-- 清单中的扫描根与 JVM 参数 `-DQingzhou-Detection-Scan-Roots` **合并**，全局参数不会覆盖应用自身的常用路径。
+- 扫描根由平台属性 `qingzhou.detect.scan_roots` 配置（`conf/qingzhou.properties` 的 `jvm.arg`），扫描根目录自身及其一级子目录；`user.home` 会替换为当前用户主目录。
+- 平台默认扫描根为 `user.home`、`/usr/local`、`/opt`。nginx 常见的发行版安装位置（`/usr`、`/usr/share`、`/etc`）与 Windows 目录（`C:\nginx`、`C:\Program Files\nginx` 等）不在默认范围内，需要目录来源发现时把它们追加进 `qingzhou.detect.scan_roots`；nginx 在运行或设置了 `NGINX_HOME` 时不受此影响。
 - 进程来源的安装目录由 `Qingzhou-Detection-Process-Home-Regex` 提取，表达式如下：
 
   ```regex
@@ -56,7 +55,7 @@
 ### 显式配置模式
 
 如果 nginx 安装在扫描根之外、未运行且未设置 `NGINX_HOME`，默认自动发现不会启动应用。此时使用
-`no-detection` profile 构建，或把安装目录加入 `Qingzhou-Detection-Scan-Roots`：
+`no-detection` profile 构建，或把安装目录所在根加入平台属性 `qingzhou.detect.scan_roots`：
 
 ```bash
 # 构建不启用引擎探测的版本，应用随轻舟常规启动

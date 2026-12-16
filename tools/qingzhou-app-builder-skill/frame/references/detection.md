@@ -2,6 +2,8 @@
 
 轻舟应用用于管理目标软件，实施时两者通常独立部署，应用需要等待目标软件就绪后再工作。为此应用可在 `META-INF/MANIFEST.MF` 中配置 `Qingzhou-Detection-*`，由引擎每 5 秒探测一次：所有命中的安装目录各启动一个应用 bundle 实例（应用 code 追加 `[序号]`，`AppContext.getDetectedPath()` 返回各自目录）；全部未命中时启动一个占位实例，只注册应用元数据（不执行 `QingzhouApp.start` 与 `ModelBase.start`），应用仍正常注册，命中后自动切换为真实实例，无需人工干预。未启用时应用按常规方式随轻舟启动。
 
+应用清单只声明**身份判据与自身收编范围**（怎么认出我、收编什么）；找不找、去哪找、多久找由**平台侧系统属性**统一控制，见「平台侧探测策略」。
+
 ## 配置方式
 
 在 Maven 项目的 `pom.xml` 中通过 `maven-jar-plugin` 的 `manifestEntries` 注入，打包时写入 `META-INF/MANIFEST.MF`：
@@ -15,7 +17,6 @@
                 <Qingzhou-Detection-Enabled>true</Qingzhou-Detection-Enabled>
                 <Qingzhou-Detection-Feature-Files>bin/startup.sh,conf/config.xml</Qingzhou-Detection-Feature-Files>
                 <Qingzhou-Detection-Env-Vars>DEMO_HOME</Qingzhou-Detection-Env-Vars>
-                <Qingzhou-Detection-Scan-Roots>user.home,/usr/local,/opt</Qingzhou-Detection-Scan-Roots>
                 <Qingzhou-Detection-Process-Keywords>com.example.demo.Server,demo.jar</Qingzhou-Detection-Process-Keywords>
                 <Qingzhou-Detection-Process-Home-Regex>-Ddemo\.home=(?:"([^"]+)"|(\S+))</Qingzhou-Detection-Process-Home-Regex>
             </manifestEntries>
@@ -32,7 +33,6 @@
     <Qingzhou-Detection-Feature-Files>bin/catalina.sh,bin/catalina.bat,conf/server.xml
     </Qingzhou-Detection-Feature-Files>
     <Qingzhou-Detection-Env-Vars>CATALINA_HOME,TOMCAT_HOME</Qingzhou-Detection-Env-Vars>
-    <Qingzhou-Detection-Scan-Roots>user.home,/usr/local,/opt</Qingzhou-Detection-Scan-Roots>
     <Qingzhou-Detection-Process-Keywords>org.apache.catalina.startup.Bootstrap,bootstrap.jar
     </Qingzhou-Detection-Process-Keywords>
     <Qingzhou-Detection-Process-Home-Regex>-Dcatalina\.home=(?:"([^"]+)"|(\S+))</Qingzhou-Detection-Process-Home-Regex>
@@ -43,7 +43,7 @@ Tomcat 以 `java -Dcatalina.home=... org.apache.catalina.startup.Bootstrap` 启�
 
 ## 参数详解
 
-清单项按用途分三类：总闸决定是否探测，数据项声明"去哪找、找到的目录长什么样"，进程产物探测单独一路按开启。键名按**声明的数据**命名，不带引擎内部实现分层。
+清单项声明应用身份判据与自身收编范围：总闸决定是否探测，数据项声明"找到的目录/进程长什么样、哪些不收编"。键名按**声明的数据**命名，不带引擎内部实现分层。扫描根、来源开关与周期属平台策略，不在清单中配置。
 
 **通用开关**
 
@@ -57,7 +57,6 @@ Tomcat 以 `java -Dcatalina.home=... org.apache.catalina.startup.Bootstrap` 启�
 |-----------------------------------------|----|-----|------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `Qingzhou-Detection-Feature-Files`      | 是  | -   | 特征文件列表，逗号分隔，相对候选安装目录的**相对路径**；命中任一即收集该候选目录，返回全部命中目录。为空则永不命中。每个命中目录各启动一个应用实例，应用通过 `AppContext.getDetectedPath()` 获取对应目录。                                                |
 | `Qingzhou-Detection-Env-Vars`           | 否  | -   | 环境变量名列表，逗号分隔。变量值**直接作为**安装目录（不再下钻子目录），如 `JAVA_HOME`、`M2_HOME`。                                                                                                    |
-| `Qingzhou-Detection-Scan-Roots`         | 否  | -   | 扫描根路径列表，逗号分隔，仅扫描根目录及其一级子目录。整项等于 `user.home` 时替换为当前用户主目录（不做字符串内嵌替换）。清单值与同名系统属性合并，全局参数不会覆盖应用清单。                                                                                   |
 | `Qingzhou-Detection-Process-Keywords`   | 否  | -   | 命令行关键字列表，逗号分隔，大小写不敏感匹配。关键字既是目标进程的**身份**（配了就须命中，否则不产出候选），也是入口锚点：取所有关键字中**最靠左**的出现位置之前的命令行片段作为候选安装目录（位于行首则无前缀可用）。三路来源并存，不因某一路命中而跳过另两路。对于以 `java -D... MainClass` 启动的 JVM 进程，关键字前缀通常是 JDK 路径而非目标安装目录，须配合 `Process-Home-Regex` 提取。该路命中时同时给出命中进程的 PID，可经 `getDetectedPid()` 读取。 |
 | `Qingzhou-Detection-Process-Home-Regex` | 否  | -   | 从命中进程的命令行提取安装目录的**正则表达式**，须含捕获组；可写多个候选捕获组，引擎取第一个非空组并剥离首尾成对引号。配了则优先用捕获组取值，取不到再退回关键字前缀；可单独使用——未配 `Process-Keywords` 时对全部进程逐一尝试，配了则只在关键字命中的进程上尝试。用于 JVM 进程从 `-Dxxx.home=` / `-Dxxx.base=` 等系统属性中定位安装目录，如 Tomcat 配 `-Dcatalina\.home=(?:"([^"]+)"|(\S+))`。                   |
 
@@ -66,6 +65,18 @@ Tomcat 以 `java -Dcatalina.home=... org.apache.catalina.startup.Bootstrap` 启�
 | 参数名                                          | 必填 | 默认值     | 说明                                                                                                                                       |
 |----------------------------------------------|----|---------|------------------------------------------------------------------------------------------------------------------------------------------|
 | `Qingzhou-Detection-Process-Jar-SpringBoot`  | 否  | `false` | 设为 `true` 启用进程产物探测：扫描 `java -jar` 进程，读 jar 的 manifest 确认是 Spring Boot，命中即启动实例（不走 `Feature-Files`）。应用通过 `AppContext.getDetectedPid()` 取目标进程 PID 做 attach 监视。详见下文。 |
+| `Qingzhou-Detection-Process-Jar-SpringBoot-Exclude` | 否 | - | 不收编为 Spring Boot 实例的 jar 文件名清单（逗号分隔，写文件名的前缀或全名，不含路径）。应用声明自身收编范围：中间件自身也是 Spring Boot 打包时让位给专用应用；写中间件产物名而非产品名，避免误伤用户自己的服务；配了路径分隔符会在应用加载时直接报错。只约束 Spring Boot 模式，jar 内容模式不受影响。 |
+
+**平台侧探测策略（系统属性，对所有启用探测的应用生效）**
+
+| 系统属性                                     | 默认值                         | 说明                                                                                     |
+|------------------------------------------|-----------------------------|----------------------------------------------------------------------------------------|
+| `qingzhou.detect.interval`                 | `5`                         | 探测周期（秒），所有应用共用同一拍                                                                      |
+| `qingzhou.detect.dir_scan_enabled`         | `true`                      | 目录类来源开关：环境变量与扫描根两路候选是否参与                                                               |
+| `qingzhou.detect.process_scan_enabled`     | `true`                      | 进程类来源开关：进程命令行与 Spring Boot 产物两路候选是否参与                                                   |
+| `qingzhou.detect.scan_roots`               | `user.home,/usr/local,/opt` | 扫描根列表，逗号分隔，仅扫描根目录及其一级子目录。整项等于 `user.home` 时替换为当前用户主目录（不做字符串内嵌替换）                          |
+
+经实例 `conf/qingzhou.properties` 的 `jvm.arg` 以 `-D` 注入，重启生效。应用开发时不配置这些项；目标软件装在默认扫描根之外时，由部署方增补 `qingzhou.detect.scan_roots`。
 
 ## 进程产物探测：Spring Boot
 
@@ -104,8 +115,10 @@ public class MyApp implements QingzhouApp {
 
 ## 探测流程
 
+目录类来源（1、2）受平台开关 `qingzhou.detect.dir_scan_enabled` 控制，进程类来源（3、5）受 `qingzhou.detect.process_scan_enabled` 控制，关闭的来源当拍不参与。
+
 1. `Env-Vars`：变量值即候选目录。
-2. `Scan-Roots`：根目录及其一级子目录作为候选目录。
+2. 扫描根（平台属性 `qingzhou.detect.scan_roots`）：根目录及其一级子目录作为候选目录。
 3. `Process-Keywords`：从运行中的进程命令行提取候选目录（Windows 用 PowerShell WMI 取 `ProcessId + CommandLine`，其他平台用 `ps -ww -e -o pid=,args=`）。配了关键字即须命中，命中后若配置了 `Process-Home-Regex` 则用其捕获组取目录，否则取关键字之前的命令行片段；该路同时带出命中进程的 PID。
 4. 以上每个候选目录按 `Feature-Files` 校验，命中任一特征文件即收集；同一目录多路命中时取带 PID 的那条。
 5. `Process-Jar-SpringBoot`（需 `Qingzhou-Detection-Process-Jar-SpringBoot=true`）：进程产物一路，独立于 `Feature-Files`，命中的 jar 路径直接收集，并记录对应进程 PID。
@@ -129,6 +142,6 @@ public class MyApp implements QingzhouApp {
 
 1. **特征文件选择**：选择安装目录下**唯一且稳定**的文件，如 `bin/startup.sh`、`lib/core.jar`。
 2. **环境变量优先**：对通过环境变量安装的软件（JDK、Maven 等）优先配置 `Env-Vars`，可显著提高探测效率。
-3. **扫描路径精简**：避免过深过广的扫描根，建议限定 `/opt`、`/usr/local` 等常见安装目录。
+3. **扫描根按需增补**：扫描根由平台属性 `qingzhou.detect.scan_roots` 配置，默认 `user.home`、`/usr/local`、`/opt`；目标软件装在别处时由部署方增补，避免过深过广的扫描根。
 4. **进程关键字精确**：`Process-Keywords` 取的是命令行中的路径片段，应使用安装目录内可识别的稳定片段，避免用过于宽泛的单词。
 5. **跨平台适配**：通过多个特征文件（如 `bin/catalina.sh`、`bin/catalina.bat`）支持多平台部署。
