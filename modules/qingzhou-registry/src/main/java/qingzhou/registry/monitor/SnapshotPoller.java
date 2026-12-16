@@ -33,6 +33,10 @@ abstract class SnapshotPoller<T> {
      */
     protected abstract Set<Metric> collect(T target);
 
+    // 仅在轮询线程接收本轮结果后更新目标状态，已放弃的任务即使返回也不再参与。
+    void onCollected(T target) {
+    }
+
     /**
      * 快照之外的全局指标（如目标数、分阶段失败），每轮并入一次；默认无。
      */
@@ -87,11 +91,13 @@ abstract class SnapshotPoller<T> {
                 }
 
                 long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(POLL_BUDGET_MILLIS);
-                for (CompletableFuture<Set<Metric>> task : tasks) {
+                for (int i = 0; i < tasks.size(); i++) {
+                    CompletableFuture<Set<Metric>> task = tasks.get(i);
                     // 本轮预算只剔除未完成的目标，已完成的结果照常合并
                     long remaining = Math.max(0L, deadline - System.nanoTime());
                     try {
                         merged.addAll(task.get(remaining, TimeUnit.NANOSECONDS));
+                        onCollected(targetList.get(i));
                     } catch (TimeoutException e) {
                         task.cancel(true);
                         failures.incrementAndGet();

@@ -46,7 +46,7 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
 
     // 采集失败按阶段计数：抓取是只读观测面，单目标失败不得打断整次抓取，失败以 counter 暴露而非静默
     private final Map<String, AtomicLong> errors = new ConcurrentHashMap<>();
-    // 仅轮询线程更新此表。工作线程只修改本次采集持有的计数器，避免旧实例迟到时影响同名新实例。
+    // 仅轮询线程更新连续失败次数，避免已超时的调用覆盖后续轮次的结果。
     private Map<String, FailureState> failuresByTarget = Collections.emptyMap();
 
     @Activate
@@ -116,7 +116,6 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
             failed("response", target);
             return Collections.emptySet();
         }
-        target.failures.set(0);
         Object data = response.getData();
         if (!(data instanceof Map)) return Collections.emptySet(); // 应用未提供监视数据
 
@@ -132,6 +131,15 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
             }
         }
         return metrics;
+    }
+
+    @Override
+    void onCollected(Target target) {
+        if (target.isFailed) {
+            target.failures.incrementAndGet();
+        } else {
+            target.failures.set(0);
+        }
     }
 
     @Override
@@ -187,7 +195,7 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
 
     private void failed(String stage, Target target) {
         errors.computeIfAbsent(stage, key -> new AtomicLong()).incrementAndGet();
-        target.failures.incrementAndGet();
+        target.isFailed = true;
     }
 
     private static String targetKey(String app, Model model) {
@@ -209,6 +217,7 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         private final Model model;
         private final AppStub stub;
         private final AtomicLong failures;
+        private boolean isFailed;
 
         private Target(String app, Model model, AppStub stub, AtomicLong failures) {
             this.app = app;
