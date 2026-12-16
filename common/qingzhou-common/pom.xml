@@ -23,7 +23,7 @@
                 <configuration>
                     <instructions>
                         <Export-Package>qingzhou.common</Export-Package>
-                        <Import-Package/>
+                        <Import-Package>com.sun.management</Import-Package>
                     </instructions>
                 </configuration>
             </plugin>

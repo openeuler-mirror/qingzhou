@@ -1,12 +1,5 @@
 package qingzhou.registry.impl;
 
-import java.io.IOException;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.*;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Collectors;
-
 import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.annotations.*;
 import qingzhou.common.Logs;
@@ -19,6 +12,13 @@ import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
 import qingzhou.registry.*;
 import qingzhou.registry.web.Invoke;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = MetricProvider.PROVIDER_ID + "=" + Constants.METRIC_PROVIDER_ID)

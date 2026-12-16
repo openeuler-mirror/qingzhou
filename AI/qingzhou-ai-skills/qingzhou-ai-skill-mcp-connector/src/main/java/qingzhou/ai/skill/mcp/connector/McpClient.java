@@ -174,8 +174,9 @@ final class McpClient {
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream")
                 .readTimeout(readTimeoutMs)
-                .trustAllCertificates() // 受控内网降级：需 allow_ssl_trust_all=true
                 .maxBodySize(MAX_RESPONSE_BYTES);
+        // 仅对显式声明降级的服务器跳过校验（仍需 allow_ssl_trust_all=true）；合法证书的 HTTPS 端点不受闸门影响
+        if (config.isTrustAllCertificates) request.trustAllCertificates();
         config.headers.forEach(request::header);
         if (protocolVersion != null) request.header(PROTOCOL_HEADER, protocolVersion);
         if (sessionId != null) request.header(SESSION_HEADER, sessionId);

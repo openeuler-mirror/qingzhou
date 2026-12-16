@@ -1,16 +1,24 @@
 package qingzhou.ai.chat.impl;
 
-import java.util.*;
-
 import org.osgi.service.component.annotations.*;
 import qingzhou.ai.SkillCatalog;
 import qingzhou.ai.ToolCallInterceptionService;
 import qingzhou.ai.chat.ConversationStore;
 import qingzhou.common.Configs;
-import qingzhou.http.server.*;
+import qingzhou.http.server.HttpHandler;
+import qingzhou.http.server.HttpRequest;
+import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
-import qingzhou.llm.*;
+import qingzhou.llm.ChatMemory;
+import qingzhou.llm.ChatModel;
+import qingzhou.llm.ChatModelFactory;
+import qingzhou.llm.Skill;
 import qingzhou.logger.Logger;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 @Component(configurationPid = "qingzhou-ai-chat", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {
@@ -114,7 +122,7 @@ public class AiChat implements HttpHandler {
                     .skills(skills)
                     .enableThinking(true)
                     .interceptor((toolName, argsMap) -> interceptionService.intercept(toolName, argsMap, request.userId, request.userRoles,
-                            httpRequest.getRemoteHost(), httpRequest.getTraceId()))
+                            httpRequest.getRemoteHost(), httpRequest.getHeader("User-Agent"), httpRequest.getTraceId()))
                     .maxDocChars(refDocMaxChars)
                     .chatMemory(() -> memory);
             ChatModel chatModel = builder.build();

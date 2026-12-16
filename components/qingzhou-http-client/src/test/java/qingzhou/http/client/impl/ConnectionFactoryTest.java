@@ -4,16 +4,32 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import org.testng.Assert;
 import org.testng.annotations.Test;
+import qingzhou.crypto.impl.CryptoImpl;
 import qingzhou.http.client.HttpClient;
 import qingzhou.http.client.HttpMethod;
 import qingzhou.http.client.Response;
@@ -22,6 +38,7 @@ public class ConnectionFactoryTest {
     private static final String KEYSTORE_PASSWORD = "qingzhou-test";
     private static final String SERVER_KEYSTORE = "test-server.p12"; // 服务端证书：CN=localhost
     private static final String OTHER_KEYSTORE = "test-other.p12"; // 对照证书：CN=other，非服务端证书
+    private static final String MTLS_KEYSTORE = "test-mtls.p12"; // 双向 TLS 专用：CN=localhost，独立于其他用例避免工厂缓存交叉
     private static final String MATCH_HOST = "localhost"; // 与服务端证书 CN 一致的主机名
 
     @Test
@@ -109,6 +126,205 @@ public class ConnectionFactoryTest {
                     .trustAllCertificates());
             Assert.assertEquals(trustAll.getStatus(), 200);
         });
+    }
+
+    @Test
+    public void trustAllAfterTrustedCertificates_build_throwsIllegalStateException() throws Exception {
+        HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+        try {
+            client.buildRequest(url(MATCH_HOST, 443))
+                    .trustedCertificates(certificate(SERVER_KEYSTORE))
+                    .trustAllCertificates();
+            Assert.fail("已指定受信证书后再调用 trustAllCertificates 应抛出 IllegalStateException");
+        } catch (IllegalStateException e) {
+            Assert.assertTrue(e.getMessage().contains("conflicts"), "实际异常：" + e);
+        }
+    }
+
+    @Test
+    public void trustedCertificatesAfterTrustAll_build_throwsIllegalStateException() throws Exception {
+        HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+        try {
+            client.buildRequest(url(MATCH_HOST, 443))
+                    .trustAllCertificates()
+                    .trustedCertificates(certificate(SERVER_KEYSTORE));
+            Assert.fail("已调用 trustAllCertificates 后再指定受信证书应抛出 IllegalStateException");
+        } catch (IllegalStateException e) {
+            Assert.assertTrue(e.getMessage().contains("conflicts"), "实际异常：" + e);
+        }
+    }
+
+    @Test
+    public void emptyTrustedCertificates_trustAllCertificates_allowed() {
+        HttpClient client = HttpClientImplTest.buildHttpClientImpl();
+        // 空数组视为未指定，不构成互斥
+        client.buildRequest(url(MATCH_HOST, 443))
+                .trustedCertificates()
+                .trustAllCertificates();
+    }
+
+    @Test
+    public void requestLevelTrustedCertificates_mtlsServer_presentsClientIdentity() throws Exception {
+        withMtlsServer((mismatchHost, port) -> {
+            // 客户端身份来自实例配置（非 JVM 系统属性），请求级证书路径据此带上客户端证书
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl(mtlsClientIdentity());
+            Response response = client.send(client.buildRequest(url(MATCH_HOST, port))
+                    .method(HttpMethod.GET)
+                    .trustedCertificates(certificate(MTLS_KEYSTORE)));
+
+            Assert.assertEquals(response.getStatus(), 200);
+            Assert.assertEquals(new String(response.getBody(), StandardCharsets.UTF_8), "mtls-ok");
+        });
+    }
+
+    @Test
+    public void encryptedKeystorePassword_mtlsServer_presentsClientIdentity() throws Exception {
+        Path instanceDir = Files.createTempDirectory("qingzhou-http-client-test");
+        try {
+            Path conf = Files.createDirectories(instanceDir.resolve("conf"));
+            // 全零密钥仅测试用：长度满足 256 位校验
+            String key = Base64.getEncoder().encodeToString(new byte[32]);
+            Files.write(conf.resolve("secret-key.properties"), ("global=" + key + "\n").getBytes(StandardCharsets.UTF_8));
+            CryptoImpl crypto = new CryptoImpl();
+            crypto.init(Collections.singletonMap("qingzhou.instance", instanceDir.toString()));
+
+            Map<String, String> identity = mtlsClientIdentity();
+            identity.put("ssl_keystore_password", crypto.getGlobalCipher().encrypt(KEYSTORE_PASSWORD));
+            withMtlsServer((mismatchHost, port) -> {
+                HttpClient client = HttpClientImplTest.buildHttpClientImpl(identity, crypto);
+                Response response = client.send(client.buildRequest(url(MATCH_HOST, port))
+                        .method(HttpMethod.GET)
+                        .trustedCertificates(certificate(MTLS_KEYSTORE)));
+
+                Assert.assertEquals(response.getStatus(), 200);
+                Assert.assertEquals(new String(response.getBody(), StandardCharsets.UTF_8), "mtls-ok");
+            });
+        } finally {
+            Files.deleteIfExists(instanceDir.resolve("conf").resolve("secret-key.properties"));
+            Files.deleteIfExists(instanceDir.resolve("conf"));
+            Files.deleteIfExists(instanceDir);
+        }
+    }
+
+    @Test
+    public void pollutedKeyStoreSystemProperty_configClientIdentity_unaffected() throws Exception {
+        String oldStore = System.getProperty("javax.net.ssl.keyStore");
+        String oldPassword = System.getProperty("javax.net.ssl.keyStorePassword");
+        try {
+            // 激活前污染系统属性：轻舟客户端身份只认实例配置，不应受其影响
+            System.setProperty("javax.net.ssl.keyStore", "/nonexistent/keystore.p12");
+            System.setProperty("javax.net.ssl.keyStorePassword", "wrong-password");
+            withMtlsServer((mismatchHost, port) -> {
+                HttpClient client = HttpClientImplTest.buildHttpClientImpl(mtlsClientIdentity());
+                Response response = client.send(client.buildRequest(url(MATCH_HOST, port))
+                        .method(HttpMethod.GET)
+                        .trustedCertificates(certificate(MTLS_KEYSTORE)));
+                Assert.assertEquals(response.getStatus(), 200);
+            });
+        } finally {
+            restoreProperty("javax.net.ssl.keyStore", oldStore);
+            restoreProperty("javax.net.ssl.keyStorePassword", oldPassword);
+        }
+    }
+
+    @Test
+    public void pollutedGlobalDefaults_defaultAndPinnedPaths_stillVerify() throws Exception {
+        withSelfSignedServer((mismatchHost, port) -> {
+            HttpClient client = HttpClientImplTest.buildHttpClientImpl(); // 先激活：快照干净的全局默认值
+            SSLSocketFactory oldFactory = HttpsURLConnection.getDefaultSSLSocketFactory();
+            HostnameVerifier oldVerifier = HttpsURLConnection.getDefaultHostnameVerifier();
+            try {
+                HttpsURLConnection.setDefaultSSLSocketFactory(globalTrustAllFactory());
+                HttpsURLConnection.setDefaultHostnameVerifier((hostname, session) -> true);
+
+                try {
+                    client.send(client.buildRequest(url(MATCH_HOST, port)).method(HttpMethod.GET));
+                    Assert.fail("全局默认被污染后，默认路径仍应按标准信任源校验，自签服务端请求应当失败");
+                } catch (Exception e) {
+                    Assert.assertTrue(isHandshakeFailure(e), "期望握手失败，实际异常：" + e);
+                }
+
+                try {
+                    client.send(client.buildRequest(url(mismatchHost, port)).method(HttpMethod.GET)
+                            .trustedCertificates(certificate(SERVER_KEYSTORE)));
+                    Assert.fail("全局主机名校验器被污染后，证书锁定路径仍应校验主机名，请求应当失败");
+                } catch (Exception e) {
+                    Assert.assertTrue(isHandshakeFailure(e), "期望主机名校验失败，实际异常：" + e);
+                }
+            } finally {
+                HttpsURLConnection.setDefaultSSLSocketFactory(oldFactory);
+                HttpsURLConnection.setDefaultHostnameVerifier(oldVerifier);
+            }
+        });
+    }
+
+    private static SSLSocketFactory globalTrustAllFactory() throws Exception {
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(null, new TrustManager[]{new X509TrustManager() {
+            @Override
+            public void checkClientTrusted(X509Certificate[] chain, String authType) {
+            }
+
+            @Override
+            public void checkServerTrusted(X509Certificate[] chain, String authType) {
+            }
+
+            @Override
+            public X509Certificate[] getAcceptedIssuers() {
+                return new X509Certificate[0];
+            }
+        }}, null);
+        return sslContext.getSocketFactory();
+    }
+
+    private static SSLContext mtlsSslContext() throws Exception {
+        KeyStore keyStore = loadKeyStore(MTLS_KEYSTORE);
+        KeyManagerFactory keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keyManagerFactory.init(keyStore, KEYSTORE_PASSWORD.toCharArray());
+        TrustManagerFactory trustManagerFactory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trustManagerFactory.init(keyStore); // 服务端信任同一证书作为客户端 CA
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(keyManagerFactory.getKeyManagers(), trustManagerFactory.getTrustManagers(), null);
+        return sslContext;
+    }
+
+    private void withMtlsServer(ServerTest test) throws Exception {
+        HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setHttpsConfigurator(new HttpsConfigurator(mtlsSslContext()) {
+            @Override
+            public void configure(HttpsParameters params) {
+                SSLParameters sslParameters = getSSLContext().getDefaultSSLParameters();
+                sslParameters.setNeedClientAuth(true); // 强制双向 TLS：服务端必须收到并校验客户端证书
+                params.setSSLParameters(sslParameters);
+            }
+        });
+        server.createContext("/", exchange -> {
+            byte[] body = "mtls-ok".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream output = exchange.getResponseBody()) {
+                output.write(body);
+            }
+        });
+        server.start();
+        try {
+            test.run(MATCH_HOST, server.getAddress().getPort());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static Map<String, String> mtlsClientIdentity() throws Exception {
+        Path keystoreFile = Paths.get(ConnectionFactoryTest.class.getClassLoader().getResource(MTLS_KEYSTORE).toURI());
+        Map<String, String> config = new HashMap<>();
+        config.put("ssl_keystore_path", keystoreFile.toString());
+        config.put("ssl_keystore_type", "PKCS12");
+        config.put("ssl_keystore_password", "plain:" + KEYSTORE_PASSWORD);
+        return config;
+    }
+
+    private static void restoreProperty(String key, String value) {
+        if (value == null) System.clearProperty(key);
+        else System.setProperty(key, value);
     }
 
     private interface ServerTest {

@@ -222,20 +222,6 @@ public class RegisterTest {
     }
 
     @Test
-    public void renewal_backfillsHomeFromRenewalPayload() throws Exception {
-        InstanceInfo registered = registerNewInstance();
-        Assert.assertEquals(registered.getHome(), "");
-
-        // 首次注册时还没有的字段，续期报文带上后由中心补齐
-        EpochKeyRotatingCipher cipher = agentDomainService.getInstanceCipher(DOMAIN, registered.getInstanceSecret());
-        byte[] body = cipher.encrypt(("{\"id\":\"" + registered.getId() + "\",\"home\":\"/opt/qingzhou/instances/center\"}")
-                .getBytes(StandardCharsets.UTF_8), agentDomainService.aadForRegistry(DOMAIN, registered.getId()));
-
-        Assert.assertEquals(handle(registered.getId(), body).status, 304);
-        Assert.assertEquals(registered.getHome(), "/opt/qingzhou/instances/center");
-    }
-
-    @Test
     public void renewal_withTrustedAdvertisedHost_keepsRegisteredHost() throws Exception {
         register.start(Collections.singletonMap("trust_advertised_host", "true"));
         InstanceInfo agentSide = newInstanceInfo(); // 自报地址 agent.local

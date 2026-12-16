@@ -1,14 +1,14 @@
 package qingzhou.registry.web;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.function.Function;
-
 import qingzhou.http.server.HttpHandler;
 import qingzhou.http.server.HttpRequest;
 import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
 import qingzhou.registry.Registry;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Function;
 
 /**
  * 元数据查询 handler 公共模板：缓存命中短路 + 统一响应格式。

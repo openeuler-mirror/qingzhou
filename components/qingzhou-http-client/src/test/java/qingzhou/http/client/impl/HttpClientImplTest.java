@@ -1,6 +1,7 @@
 package qingzhou.http.client.impl;
 
 import java.io.*;
+import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
@@ -17,6 +18,7 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.Test;
+import qingzhou.crypto.Crypto;
 import qingzhou.http.client.HttpClient;
 import qingzhou.http.client.HttpMethod;
 import qingzhou.http.client.Response;
@@ -24,10 +26,28 @@ import qingzhou.http.client.HttpListener;
 
 public class HttpClientImplTest {
     static HttpClientImpl buildHttpClientImpl() {
+        return buildHttpClientImpl(Collections.emptyMap());
+    }
+
+    static HttpClientImpl buildHttpClientImpl(Map<String, String> extra) {
+        return buildHttpClientImpl(extra, null);
+    }
+
+    static HttpClientImpl buildHttpClientImpl(Map<String, String> extra, Crypto crypto) {
         HttpClientImpl httpClient = new HttpClientImpl();
-        httpClient.init(new HashMap<String, String>() {{
-            put("allow_ssl_trust_all", "true");
-        }});
+        if (crypto != null) {
+            try {
+                Field field = HttpClientImpl.class.getDeclaredField("crypto");
+                field.setAccessible(true);
+                field.set(httpClient, crypto);
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException(e);
+            }
+        }
+        Map<String, String> config = new HashMap<>();
+        config.put("allow_ssl_trust_all", "true");
+        config.putAll(extra);
+        httpClient.init(config);
         return httpClient;
     }
 

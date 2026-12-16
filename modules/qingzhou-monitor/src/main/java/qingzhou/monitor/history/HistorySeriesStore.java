@@ -1,10 +1,10 @@
 package qingzhou.monitor.history;
 
-import java.util.*;
-
 import qingzhou.monitor.MetricTextRegistry;
 import qingzhou.monitor.SeriesNaming;
 import qingzhou.monitor.api.Metric;
+
+import java.util.*;
 
 /**
  * 采集结果的内存留存：每个序列一段定长环形缓冲，按保留时长与序列数上限淘汰。

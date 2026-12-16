@@ -1,8 +1,8 @@
 package qingzhou.registry;
 
-import java.util.List;
-
 import qingzhou.dto.meta.InstanceInfo;
+
+import java.util.List;
 
 public interface Registry {
     long getRegistryDataVersion(); // 可用于前端缓存元数据
