@@ -1,5 +1,6 @@
 package qingzhou.http.server.auth;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import qingzhou.http.server.HttpRequest;
 import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
+import qingzhou.store.StoreFactory;
 
 @Component(configurationPid = "qingzhou-http-server", configurationPolicy = ConfigurationPolicy.REQUIRE,
         service = TokenService.class)
@@ -33,11 +35,14 @@ public class TokenService {
     private Json json;
     @Reference
     private Logger logger;
+    @Reference
+    private StoreFactory storeFactory;
 
     private long tokenExpireMillis;
     private Cipher tokenCipher;
     private String cookieSecure;
     private String cookieSamesite;
+    private OnlineSessions onlineSessions;
 
     // 登出后吊销的 Bearer 令牌（内存态，随实例重启清空）；值为其最迟失效时刻，
     // 过期即从表中移除，防止集合无界增长。令牌本身短时效，重启不影响安全。
@@ -57,6 +62,11 @@ public class TokenService {
         cookieSamesite = configs.enumValue("auth_cookie_samesite", new String[]{"Lax", "Strict", "None"}, "Strict");
 
         tokenCipher = crypto.getGlobalCipher();
+
+        // 在线会话与令牌同生共死：存活期取令牌有效期，令牌过期即视为离线
+        onlineSessions = new OnlineSessions(storeFactory.getCache(OnlineSessions.CACHE_NAME), json,
+                crypto.getMessageDigest(), tokenExpireMillis,
+                configs.getOrDefault("auth_trust_proxy", false));
     }
 
     public void sendToken(String user, String[] roles, HttpRequest request, HttpResponse response) {
@@ -135,6 +145,8 @@ public class TokenService {
 
             // 服务端注销
             revokedTokens.put(token, now + tokenExpireMillis);
+
+            removeOnline(getPrincipal(request), request);
         }
 
         // 无条件通知客户端注销并应答：无令牌/伪造令牌的请求同样不能悬空
@@ -173,7 +185,32 @@ public class TokenService {
             sendToken(user, roles, request, response);
         }
 
+        touchOnline(user, request);
+
         return new Object[]{user, roles};
+    }
+
+    public List<Map<String, Object>> listOnlineSessions() throws Exception {
+        return onlineSessions == null ? Collections.emptyList() : onlineSessions.list();
+    }
+
+    // 在线记录是旁路：存储不可用时只记日志，不得影响认证与登出
+    private void touchOnline(String user, HttpRequest request) {
+        if (onlineSessions == null) return;
+        try {
+            onlineSessions.touch(user, request);
+        } catch (Exception e) {
+            logger.warn("Failed to record the online session: " + e);
+        }
+    }
+
+    private void removeOnline(String user, HttpRequest request) {
+        if (onlineSessions == null) return;
+        try {
+            onlineSessions.remove(user, request);
+        } catch (Exception e) {
+            logger.warn("Failed to remove the online session: " + e);
+        }
     }
 
     private String[] toRoles(Object rolesObj) {

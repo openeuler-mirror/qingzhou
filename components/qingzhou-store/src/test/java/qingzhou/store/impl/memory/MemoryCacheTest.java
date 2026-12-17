@@ -1,5 +1,8 @@
 package qingzhou.store.impl.memory;
 
+import java.util.Collections;
+import java.util.Set;
+
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
@@ -52,6 +55,24 @@ public class MemoryCacheTest {
         Thread.sleep(150);
         cache.sweepExpired();
         Assert.assertNull(cache.get("k"));
+    }
+
+    @Test
+    public void keys_hidesExpiredEntriesBeforeSweep() throws Exception {
+        MemoryCache cache = new MemoryCache();
+        cache.put("live", "v", 10_000);
+        cache.put("dead", "v", 60);
+        Thread.sleep(150);
+        Assert.assertEquals(cache.keys(), Collections.singleton("live"), "过期 key 视同不存在，不得出现在 keys() 里");
+    }
+
+    @Test
+    public void keys_returnsSnapshot() {
+        MemoryCache cache = new MemoryCache();
+        cache.put("k", "v", 10_000);
+        Set<String> keys = cache.keys();
+        cache.put("k2", "v", 10_000);
+        Assert.assertEquals(keys, Collections.singleton("k"), "返回的应是快照，不随后续写入变化");
     }
 
     @Test

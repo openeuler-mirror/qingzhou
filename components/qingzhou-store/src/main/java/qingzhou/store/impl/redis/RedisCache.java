@@ -1,5 +1,7 @@
 package qingzhou.store.impl.redis;
 
+import java.util.Set;
+
 import qingzhou.store.Cache;
 
 /**
@@ -37,5 +39,10 @@ public final class RedisCache extends RedisSupport implements Cache {
     @Override
     public boolean setIfAbsent(String key, long ttlMillis) {
         return "OK".equals(exec("SET", prefix + key, "1", "PX", String.valueOf(ttlMillis), "NX"));
+    }
+
+    @Override
+    public Set<String> keys() {
+        return scanKeys(); // 过期由 redis 自行删除，扫出来的都是未过期的
     }
 }
