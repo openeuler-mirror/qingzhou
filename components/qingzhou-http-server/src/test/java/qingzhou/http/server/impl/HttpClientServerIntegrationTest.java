@@ -27,10 +27,12 @@ public class HttpClientServerIntegrationTest {
     private static HttpClientImpl sharedClient;
 
     // 共享一个客户端并在 JVM 退出时释放线程池：逐个用例创建会持续堆积空闲线程
-    static HttpClientImpl buildHttpClientImpl() {
+    static HttpClientImpl buildHttpClientImpl() throws Exception {
         synchronized (HttpClientServerIntegrationTest.class) {
             if (sharedClient == null) {
                 HttpClientImpl httpClient = new HttpClientImpl();
+                // logger 是 OSGI 注入的必需协作者：缺失时信任所有分支的告警会空指针
+                HttpServerImplTest.setField(httpClient, "logger", TestServerSupport.newLogger());
                 httpClient.init(new HashMap<String, String>() {{
                     put("allow_ssl_trust_all", "true");
                 }});
