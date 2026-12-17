@@ -638,6 +638,19 @@ public class RedisProber {
                 String[] hp = addr.split(":");
                 master.put("host", hp[0]);
                 master.put("port", hp.length > 1 ? hp[1] : "6379");
+                // 进程号/版本取 master 地址对应的本机节点（含连不上的：进程在但凭据不明），找不到则留空；探测路径取哨兵进程
+                String pid = "";
+                String version = "";
+                for (Node node : nodes) {
+                    if ((node.host + ":" + node.port).equals(addr)) {
+                        if (node.pid != null) pid = node.pid;
+                        if (node.version != null) version = node.version;
+                        break;
+                    }
+                }
+                master.put("pid", pid);
+                master.put("version", version);
+                master.put("detectedPath", sentinel.detectedPath == null ? "" : sentinel.detectedPath);
                 String sentinelPassword = sentinel.sentinelAuthPass.containsKey(name)
                         ? sentinel.sentinelAuthPass.get(name) : sentinel.password;
                 // 补填凭据优先于 conf 解析（与 probeNode 一致），否则用户补了 master 凭据后哨兵实例仍连不上
