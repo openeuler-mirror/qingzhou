@@ -23,6 +23,7 @@ import qingzhou.http.client.HttpClient;
 import qingzhou.http.client.HttpMethod;
 import qingzhou.http.client.Response;
 import qingzhou.http.client.HttpListener;
+import qingzhou.logger.impl.LoggerImpl;
 
 public class HttpClientImplTest {
     static HttpClientImpl buildHttpClientImpl() {
@@ -36,19 +37,33 @@ public class HttpClientImplTest {
     static HttpClientImpl buildHttpClientImpl(Map<String, String> extra, Crypto crypto) {
         HttpClientImpl httpClient = new HttpClientImpl();
         if (crypto != null) {
-            try {
-                Field field = HttpClientImpl.class.getDeclaredField("crypto");
-                field.setAccessible(true);
-                field.set(httpClient, crypto);
-            } catch (ReflectiveOperationException e) {
-                throw new RuntimeException(e);
-            }
+            setField(httpClient, "crypto", crypto);
         }
+        setField(httpClient, "logger", newLogger());
         Map<String, String> config = new HashMap<>();
         config.put("allow_ssl_trust_all", "true");
         config.putAll(extra);
         httpClient.init(config);
         return httpClient;
+    }
+
+    private static void setField(HttpClientImpl target, String fieldName, Object value) {
+        try {
+            Field field = HttpClientImpl.class.getDeclaredField(fieldName);
+            field.setAccessible(true);
+            field.set(target, value);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static LoggerImpl newLogger() {
+        // 与 crypto.init 同模式补齐激活：日志调用依赖 init 初始化的 throttle/tinylog，缺激活则首次日志即 NPE
+        LoggerImpl logger = new LoggerImpl();
+        Map<String, Object> loggerConfig = new HashMap<>();
+        loggerConfig.put("loggers", "default");
+        logger.init(loggerConfig);
+        return logger;
     }
 
     @Test
