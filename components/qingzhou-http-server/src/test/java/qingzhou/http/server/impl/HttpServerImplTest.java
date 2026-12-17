@@ -165,12 +165,8 @@ public class HttpServerImplTest {
 
     static HttpServerImpl buildHttpServer(Map<String, String> config, AuthManager authManager) throws Exception {
         HttpServerImpl httpServer = new HttpServerImpl();
-        LoggerImpl logger = new LoggerImpl();
+        LoggerImpl logger = TestServerSupport.newLogger();
         TokenService tokenService = new TokenService();
-        // 与 crypto.init 同模式补齐激活：日志调用依赖 init 初始化的 throttle/tinylog，缺激活则首次日志即 NPE
-        Map<String, Object> loggerConfig = new HashMap<>();
-        loggerConfig.put("loggers", "default");
-        logger.init(loggerConfig);
         CryptoImpl crypto = new CryptoImpl();
         crypto.init(new HashMap<String, String>() {{
             put("qingzhou.instance", new File("/tmp").getAbsolutePath());

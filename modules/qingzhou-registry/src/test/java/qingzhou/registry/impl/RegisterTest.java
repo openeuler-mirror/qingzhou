@@ -90,7 +90,8 @@ public class RegisterTest {
         Assert.assertEquals(registered.getId(), agentSide.getId());
         Assert.assertEquals(registered.getInstanceSecret(), agentSide.getInstanceSecret());
         Assert.assertEquals(registered.getDomain(), DOMAIN);
-        Assert.assertEquals(registered.getHost(), REMOTE_HOST);
+        // 中心无条件采信合法的 agent 自报地址，连接源地址仅作缺省回退
+        Assert.assertEquals(registered.getHost(), agentSide.getHost());
         Assert.assertEquals(registered.getContextPath(), agentSide.getContextPath());
         Assert.assertTrue(registered.getRefreshTime() > 0);
     }
@@ -175,8 +176,9 @@ public class RegisterTest {
 
         registry.getRemoteApp(instanceId, "app-one").invokeApp(new RequestImpl());
 
+        // 回连 URL 用注册时采信的 agent 自报地址拼接
         Assert.assertEquals(requestedUrl.get(),
-                "http://" + REMOTE_HOST + ":7900/api/v1/agent" + Constants.REMOTE_INVOKE_URI);
+                "http://" + agentSide.getHost() + ":7900/api/v1/agent" + Constants.REMOTE_INVOKE_URI);
     }
 
     @Test
@@ -194,26 +196,13 @@ public class RegisterTest {
     }
 
     @Test
-    public void renewal_refreshesCallbackHostFromConnectionSource() throws Exception {
-        InstanceInfo registered = registerNewInstance();
-        Assert.assertEquals(registered.getHost(), REMOTE_HOST);
-
-        // DHCP/NAT 重绑后源地址变化：续期须刷新回连地址，否则中心一直回连旧地址
-        CapturedResponse response = handleFrom("10.0.0.9", registered.getId(),
-                renewalBody(registered.getId(), registered.getInstanceSecret()));
-
-        Assert.assertEquals(response.status, 304);
-        Assert.assertEquals(registered.getHost(), "10.0.0.9");
-    }
-
-    @Test
-    public void renewal_withTrustedAdvertisedHost_keepsRegisteredHost() throws Exception {
+    public void renewal_fromDifferentConnectionSource_keepsRegisteredHost() throws Exception {
         InstanceInfo agentSide = newInstanceInfo(); // 自报地址 agent.local
         Assert.assertEquals(handle(null, firstRegistrationBody(agentSide)).status, 200);
         InstanceInfo registered = registry.getRemoteInstance(agentSide.getId());
         Assert.assertEquals(registered.getHost(), "agent.local");
 
-        // 信任自报地址时 TCP 对端恒为代理地址：续期不得用连接源覆盖注册值
+        // 反代/NAT 下 TCP 对端恒为代理地址：续期只刷新存活时间，不得用连接源覆盖注册时的自报地址
         CapturedResponse response = handleFrom("10.0.0.9", registered.getId(),
                 renewalBody(registered.getId(), registered.getInstanceSecret()));
 

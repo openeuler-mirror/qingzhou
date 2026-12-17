@@ -14,7 +14,7 @@ abstract class HttpServerTestBase {
     protected HttpClient client;
 
     @BeforeMethod
-    public void createClient() {
+    public void createClient() throws Exception {
         client = HttpClientServerIntegrationTest.buildHttpClientImpl();
     }
 

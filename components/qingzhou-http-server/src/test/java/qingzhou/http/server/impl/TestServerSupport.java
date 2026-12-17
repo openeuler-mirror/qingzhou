@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.http.server.HttpRequest;
 import qingzhou.http.server.HttpResponse;
+import qingzhou.logger.impl.LoggerImpl;
 
 /**
  * http-server 测试公共夹具：端口 0 启动 + 实际端口读取 + 缓冲回显的流式 handler。
@@ -36,6 +37,15 @@ final class TestServerSupport {
             httpServer.stop(); // 端口读取失败时也不能泄漏已启动的服务
             throw e;
         }
+    }
+
+    // 与 crypto.init 同模式补齐激活：日志调用依赖 init 初始化的 throttle/tinylog，缺激活则首次日志即 NPE
+    static LoggerImpl newLogger() {
+        LoggerImpl logger = new LoggerImpl();
+        Map<String, Object> loggerConfig = new HashMap<>();
+        loggerConfig.put("loggers", "default");
+        logger.init(loggerConfig);
+        return logger;
     }
 
     // 缓冲全部上传字节并在完成后原样回写，供断言比对 multipart 内容
