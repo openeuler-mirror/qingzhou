@@ -514,6 +514,29 @@ public class RedisProber {
         }
     }
 
+    /**
+     * 哨兵实例能否切换：数据连接走 JedisSentinelPool，哨兵与 master 共用同一份密码，
+     * 任一端连不上都会在切换时报"Could not get a resource from the pool"，因此这里按同一口径预检。
+     */
+    private static boolean switchable(String masterAddr, String password, Set<String> sentinelAddrs) {
+        if (!pingable(masterAddr, password)) return false;
+        for (String sentinelAddr : sentinelAddrs) {
+            if (!pingable(sentinelAddr, password)) return false;
+        }
+        return true;
+    }
+
+    private static boolean pingable(String addr, String password) {
+        String[] hp = addr.split(":");
+        if (hp.length < 2) return false;
+        try (Jedis jedis = new Jedis(hp[0], parseInt(hp[1], 0), CONNECT_TIMEOUT, CONNECT_TIMEOUT)) {
+            if (password != null && !password.isEmpty()) jedis.auth(password);
+            return "PONG".equalsIgnoreCase(jedis.ping());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static void parseClusterNodes(String clusterNodes, List<String> out) {
         if (clusterNodes == null) return;
         for (String line : clusterNodes.split("\\n")) {
@@ -617,11 +640,15 @@ public class RedisProber {
                 master.put("port", hp.length > 1 ? hp[1] : "6379");
                 String sentinelPassword = sentinel.sentinelAuthPass.containsKey(name)
                         ? sentinel.sentinelAuthPass.get(name) : sentinel.password;
+                // 补填凭据优先于 conf 解析（与 probeNode 一致），否则用户补了 master 凭据后哨兵实例仍连不上
+                String override = credentials.get(addr);
+                if (override != null && !override.isEmpty()) sentinelPassword = override;
                 master.put("password", RedisApp.encryptPassword(sentinelPassword));
                 master.put("database", "0");
                 master.put("sentinelNodes", join(sentinelAddrs, ","));
                 master.put("nodes", join(sentinelAddrs, "\n"));
-                master.put("status", "可达");
+                // 状态按实际连通性给出：连不上就标"待补凭据"，切换动作随 display 隐藏，不再出现点下去才失败
+                master.put("status", switchable(addr, sentinelPassword, sentinelAddrs) ? "可达" : "待补凭据");
                 instances.put(master.get("id"), master);
             }
         }
