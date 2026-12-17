@@ -458,7 +458,7 @@ public class RedisProber {
 
     private Node probeNode(Proc proc, Conf conf) {
         String host = resolveHost(conf);
-        String override = credentials.get(host + ":" + conf.port);
+        String override = credentialPassword(host, conf.port);
         if (override != null && !override.isEmpty()) {
             conf.password = override; // 补填凭据优先于 conf/命令行解析
         }
@@ -499,6 +499,25 @@ public class RedisProber {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * 取 host:port 对应的补填凭据；127.0.0.1 与 agent 本机对外 IP 视为同一地址。
+     * bind 通配（0.0.0.0 / * / ::）时探测连接用 127.0.0.1，但实例列表展示的是对外 IP，
+     * 用户补凭据常按展示地址填写，因此两种写法都要能命中。
+     */
+    private String credentialPassword(String host, int port) {
+        String override = credentials.get(host + ":" + port);
+        if (override != null && !override.isEmpty()) return override;
+        String ip = serverIp();
+        if ("127.0.0.1".equals(ip)) return null;
+        if ("127.0.0.1".equals(host)) {
+            return credentials.get(ip + ":" + port);
+        }
+        if (ip.equals(host)) {
+            return credentials.get("127.0.0.1:" + port);
+        }
+        return null;
     }
 
     private void probeSentinel(Jedis jedis, Node node) {
@@ -654,7 +673,7 @@ public class RedisProber {
                 String sentinelPassword = sentinel.sentinelAuthPass.containsKey(name)
                         ? sentinel.sentinelAuthPass.get(name) : sentinel.password;
                 // 补填凭据优先于 conf 解析（与 probeNode 一致），否则用户补了 master 凭据后哨兵实例仍连不上
-                String override = credentials.get(addr);
+                String override = credentialPassword(hp[0], parseInt(hp.length > 1 ? hp[1] : "6379", 6379));
                 if (override != null && !override.isEmpty()) sentinelPassword = override;
                 master.put("password", RedisApp.encryptPassword(sentinelPassword));
                 master.put("database", "0");
