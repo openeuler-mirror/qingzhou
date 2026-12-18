@@ -1,6 +1,5 @@
 package qingzhou.http.server.auth;
 
-import java.io.File;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.List;
@@ -8,9 +7,9 @@ import java.util.Map;
 
 import org.testng.Assert;
 import org.testng.annotations.Test;
-import qingzhou.crypto.impl.CryptoImpl;
 import qingzhou.http.server.HttpRequest;
 import qingzhou.json.impl.JsonImpl;
+import qingzhou.logger.impl.LoggerImpl;
 import qingzhou.store.impl.memory.MemoryCache;
 
 /**
@@ -19,11 +18,11 @@ import qingzhou.store.impl.memory.MemoryCache;
 public class OnlineSessionsTest {
     @Test
     public void touch_mergesSameSourceAndKeepsLoginTime() throws Exception {
-        OnlineSessions sessions = build(false);
-        sessions.touch("admin", request("10.0.0.1", "Chrome", null));
+        OnlineSessions sessions = build();
+        sessions.touch("admin", request("10.0.0.1", "Chrome"));
         Thread.sleep(5);
-        sessions.touch("admin", request("10.0.0.1", "Chrome", null));
-        sessions.touch("admin", request("10.0.0.2", "Firefox", null)); // 另一来源：独立会话
+        sessions.touch("admin", request("10.0.0.1", "Chrome"));
+        sessions.touch("admin", request("10.0.0.2", "Firefox")); // 另一来源：独立会话
 
         List<Map<String, Object>> list = sessions.list();
         Assert.assertEquals(list.size(), 2);
@@ -39,43 +38,30 @@ public class OnlineSessionsTest {
         Assert.assertTrue(((Number) merged.get("loginTime")).longValue() < ((Number) merged.get("lastActiveTime")).longValue(),
                 "登录时间只记首次，后续活动不得改写");
 
-        sessions.remove("admin", request("10.0.0.1", "Chrome", null));
+        sessions.remove("admin", request("10.0.0.1", "Chrome"));
         Assert.assertEquals(sessions.list().size(), 1, "登出即离线");
     }
 
-    @Test
-    public void clientIp_usesForwardedForOnlyWhenTrusted() throws Exception {
-        OnlineSessions untrusted = build(false);
-        untrusted.touch("admin", request("10.0.0.1", "Chrome", "203.0.113.7"));
-        Assert.assertEquals(untrusted.list().get(0).get("ip"), "10.0.0.1",
-                "未开启信任代理时不得采信客户端可伪造的头");
-
-        OnlineSessions trusted = build(true);
-        trusted.touch("admin", request("10.0.0.1", "Chrome", "203.0.113.7, 10.0.0.1"));
-        Assert.assertEquals(trusted.list().get(0).get("ip"), "203.0.113.7");
-    }
-
-    private static OnlineSessions build(boolean trustProxy) throws Exception {
-        CryptoImpl crypto = new CryptoImpl();
-        Map<String, String> config = new HashMap<>();
-        config.put("qingzhou.instance", new File("/tmp").getAbsolutePath());
-        config.put("qingzhou.version", "1.0");
-        crypto.init(config);
-
+    private static OnlineSessions build() throws Exception {
         JsonImpl json = new JsonImpl();
         json.init();
 
-        return new OnlineSessions(new MemoryCache(), json, crypto.getMessageDigest(), 60_000, trustProxy);
+        LoggerImpl logger = new LoggerImpl();
+        Map<String, Object> loggerConfig = new HashMap<>();
+        loggerConfig.put("loggers", "default");
+        logger.init(loggerConfig);
+
+        return new OnlineSessions(new MemoryCache(), json, logger, 60_000);
     }
 
-    private static HttpRequest request(String ip, String userAgent, String forwardedFor) {
+    private static HttpRequest request(String ip, String userAgent) {
         return (HttpRequest) Proxy.newProxyInstance(OnlineSessionsTest.class.getClassLoader(),
                 new Class[]{HttpRequest.class}, (proxy, method, args) -> {
                     switch (method.getName()) {
                         case "getRemoteHost":
                             return ip;
                         case "getHeader":
-                            return "User-Agent".equals(args[0]) ? userAgent : forwardedFor;
+                            return "User-Agent".equals(args[0]) ? userAgent : null;
                         default:
                             return null;
                     }

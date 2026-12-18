@@ -16,6 +16,7 @@ public class HttpRequestImpl implements HttpRequest {
 
     private final HttpServerRequest request;
     private final String requestPath;
+    private final boolean trustProxy;
 
     // 以下由框架/认证层在 EventLoop 写入，handler 可能在业务线程读取，须保证可见性
     private volatile byte[] requestBody;
@@ -23,6 +24,8 @@ public class HttpRequestImpl implements HttpRequest {
     private final Object parameterLock = new Object();
     // Cookie 头在请求生命周期内不变：按请求缓存一次解析结果，避免每次查询都全量重建
     private volatile Map<CharSequence, List<Cookie>> parsedCookies;
+    // 来源地址在请求生命周期内不变：锁定、审计、在线等多处读取，解析一次即复用
+    private volatile String remoteHost;
 
     // 认证结果：由认证层写入，对外只暴露只读的强类型接口
     private final AtomicBoolean authSet = new AtomicBoolean();
@@ -31,9 +34,10 @@ public class HttpRequestImpl implements HttpRequest {
     // 追踪编号在构造时生成：请求对象只创建一次，之后只读，无需延迟生成
     private final String traceId = UUID.randomUUID().toString().replace("-", "");
 
-    HttpRequestImpl(HttpServerRequest request, String requestPath) {
+    HttpRequestImpl(HttpServerRequest request, String requestPath, boolean trustProxy) {
         this.request = request;
         this.requestPath = requestPath;
+        this.trustProxy = trustProxy;
     }
 
     @Override
@@ -66,6 +70,23 @@ public class HttpRequestImpl implements HttpRequest {
 
     @Override
     public String getRemoteHost() {
+        String host = remoteHost;
+        if (host == null) {
+            host = resolveRemoteHost();
+            if (!"unknown".equals(host)) remoteHost = host; // 连接未建立时的兜底值不缓存，后续调用重新解析
+        }
+        return host;
+    }
+
+    // 来源地址的唯一出口：锁定、限流、审计、在线会话都取此值，代理部署下各处口径一致
+    private String resolveRemoteHost() {
+        if (trustProxy) { // 仅在确认前置代理会覆写该头时开启，否则来源地址可被伪造
+            String forwarded = request.requestHeaders().get("X-Forwarded-For");
+            if (forwarded != null && !forwarded.trim().isEmpty()) {
+                int comma = forwarded.indexOf(',');
+                return (comma < 0 ? forwarded : forwarded.substring(0, comma)).trim();
+            }
+        }
         InetSocketAddress address = request.remoteAddress();
         // 契约适配：连接尚未完全建立时 remoteAddress 可为 null，锁定/限流按固定兜底键归并
         return address != null ? address.getHostString() : "unknown";
