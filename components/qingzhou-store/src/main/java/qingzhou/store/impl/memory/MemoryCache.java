@@ -1,6 +1,8 @@
 package qingzhou.store.impl.memory;
 
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -94,6 +96,16 @@ public final class MemoryCache implements Cache, Sweepable {
             return entry; // 已登记且未过期：保持原值与原存活期
         });
         return created.get();
+    }
+
+    @Override
+    public Set<String> keys() {
+        long now = System.currentTimeMillis();
+        Set<String> keys = new HashSet<>();
+        for (Map.Entry<String, Entry> item : data.entrySet()) {
+            if (!item.getValue().expired(now)) keys.add(item.getKey());
+        }
+        return keys;
     }
 
     @Override

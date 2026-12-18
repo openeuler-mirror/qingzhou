@@ -139,6 +139,24 @@ public class RedisApp implements QingzhouApp {
             chain.doFilter();
         });
 
+        // 切换实例失败是预期内的业务结果（连不上、不可达）：转成业务响应把原因带给前端；
+        // 抛异常在远端实例上只会退化成通用的 remote request failed [500]。须排在审计拦截器之前，失败仍照常入审计
+        appContext.addActionFilter((request, chain) -> {
+            if (!"redisInstance".equals(request.getModel()) || !"namespace".equals(request.getAction())) {
+                chain.doFilter();
+                return;
+            }
+            try {
+                chain.doFilter();
+            } catch (Exception e) {
+                String message = e.getMessage();
+                request.getResponse()
+                        .success(false)
+                        .message(message == null || message.isEmpty() ? "切换实例失败" : message)
+                        .messageLevel(Response.MessageLevel.error);
+            }
+        });
+
         appContext.addActionFilter((request, chain) -> {
             boolean success = true;
             String error = null;

@@ -2,8 +2,6 @@ package qingzhou.store.impl.redis;
 
 import qingzhou.store.Store;
 
-import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -29,18 +27,8 @@ public final class RedisStore extends RedisSupport implements Store {
         exec("DEL", prefix + key);
     }
 
-    @SuppressWarnings("unchecked")
     @Override
     public Set<String> keys() {
-        Set<String> keys = new HashSet<>();
-        String cursor = "0";
-        do {
-            List<Object> reply = (List<Object>) exec("SCAN", cursor, "MATCH", prefix + "*", "COUNT", "512");
-            cursor = (String) reply.get(0);
-            for (Object key : (List<Object>) reply.get(1)) {
-                keys.add(((String) key).substring(prefix.length()));
-            }
-        } while (!"0".equals(cursor));
-        return keys;
+        return scanKeys();
     }
 }

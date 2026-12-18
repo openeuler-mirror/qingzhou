@@ -1,5 +1,7 @@
 package qingzhou.store;
 
+import java.util.Set;
+
 /**
  * 临时协调数据：限流、失败锁定、防重放这类只在一段时间内有意义的数据。
  * 与 {@link Store} 的分界是数据性质而非实现：这里的每个 key 都有存活期，过期即失效。
@@ -36,4 +38,11 @@ public interface Cache {
      * 原子占位：仅当 key 不存在或已过期时登记成功并返回 true，否则返回 false 且不改变原值与原存活期。
      */
     boolean setIfAbsent(String key, long ttlMillis);
+
+    /**
+     * 当前未过期的 key 快照：已过期的 key 视同不存在，不得出现在结果里。
+     * <p>
+     * 成本与条目数成正比（redis 后端按游标分批扫描），只用于低频查询，不要在请求热路径调用。
+     */
+    Set<String> keys();
 }

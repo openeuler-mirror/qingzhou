@@ -1,6 +1,9 @@
 package qingzhou.http.server.auth;
 
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -30,6 +33,7 @@ public class AuthHandler implements HttpHandler {
     private static final String LOGIN_PATH = ROOT_PATH + "/login";
     private static final String LOGOUT_PATH = ROOT_PATH + "/logout";
     private static final String SESSION_PATH = ROOT_PATH + "/session";
+    private static final String ONLINE_PATH = ROOT_PATH + "/online";
     // 凭据长度上限：慢哈希成本随长度增长，免认证端点上超长凭据即 CPU 放大攻击，超长直接按无效处理
     private static final int MAX_CREDENTIAL_CHARS = 1024;
 
@@ -46,6 +50,7 @@ public class AuthHandler implements HttpHandler {
     private String username;
     private String passwordDigest;
     private String[] roles;
+    private List<String> onlineRoles;
 
     private boolean totpEnabled;
     private String totpSecret;
@@ -65,6 +70,10 @@ public class AuthHandler implements HttpHandler {
         username = configs.notBlank("auth_username");
         passwordDigest = configs.get("auth_password"); // null 表示 agent 进程，拒绝一切登录
         roles = configs.splitList("auth_roles").toArray(new String[0]);
+
+        // 在线用户含账号与来源地址，只允许配置的角色查看；缺省 * 表示所有已登录用户
+        List<String> onlineRoles = configs.splitList("online_roles");
+        this.onlineRoles = onlineRoles.isEmpty() ? Collections.singletonList("*") : onlineRoles;
 
         totpEnabled = configs.getOrDefault("auth_totp_enabled", false);
         if (totpEnabled) {
@@ -103,6 +112,13 @@ public class AuthHandler implements HttpHandler {
                 break;
             case SESSION_PATH:
                 session(request, response);
+                break;
+            case ONLINE_PATH:
+                if (!"GET".equals(request.getMethod())) {
+                    response.status(400);
+                    return;
+                }
+                online(request, response);
                 break;
             default:
                 response.status(404);
@@ -172,6 +188,28 @@ public class AuthHandler implements HttpHandler {
         body.put("username", userRoles[0]);
         body.put("roles", userRoles[1]);
         response.contentTypeJsonUtf8().send(json.toJson(body));
+    }
+
+    /**
+     * 在线用户：/auth 整段免认证，且路由按最长前缀独占匹配（无法另注册 /auth/online），故此处自行校验令牌与角色。
+     */
+    private void online(HttpRequest request, HttpResponse response) throws Exception {
+        Object[] userRoles = tokenService.verifyToken(tokenService.retrieveToken(request), request, response);
+        if (userRoles == null) {
+            response.status(401);
+            return;
+        }
+        String[] roles = (String[]) userRoles[1];
+        if (!onlineRoles.contains("*") && (roles == null || Collections.disjoint(onlineRoles, Arrays.asList(roles)))) {
+            response.status(403).send("Forbidden");
+            return;
+        }
+
+        List<Map<String, Object>> items = tokenService.listOnlineSessions();
+        Map<String, Object> data = new HashMap<>();
+        data.put("total", items.size());
+        data.put("items", items);
+        response.contentTypeJsonUtf8().send(json.toJson(Collections.singletonMap("data", data)));
     }
 
     public boolean verifyUserPassword(String reqUser, String reqPass) {
