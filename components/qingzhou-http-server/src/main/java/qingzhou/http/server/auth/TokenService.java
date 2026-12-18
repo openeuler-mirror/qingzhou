@@ -58,9 +58,8 @@ public class TokenService {
         tokenCipher = crypto.getGlobalCipher();
 
         // 在线会话与令牌同生共死：存活期取令牌有效期，令牌过期即视为离线
-        onlineSessions = new OnlineSessions(storeFactory.getCache(OnlineSessions.CACHE_NAME), json,
-                crypto.getMessageDigest(), tokenExpireMillis,
-                configs.getOrDefault("auth_trust_proxy", false));
+        onlineSessions = new OnlineSessions(storeFactory.getCache(OnlineSessions.CACHE_NAME), json, logger,
+                tokenExpireMillis, configs.getOrDefault("auth_trust_proxy", false));
     }
 
     public void sendToken(String user, String[] roles, HttpRequest request, HttpResponse response) {
@@ -122,17 +121,15 @@ public class TokenService {
         return token;
     }
 
-    // 仅用于审计取主体：不校验有效期，登出时令牌已由 revokeToken 判定是否有效
-    String getPrincipal(HttpRequest request) {
+    // 返回被吊销令牌的主体供审计使用；无令牌或伪造令牌返回 null
+    public String revokeToken(HttpRequest request, HttpResponse response) {
         String token = retrieveToken(request);
-        Map<String, Object> map = token == null ? null : parseToken(token);
-        return map == null ? null : (String) map.get(USER);
-    }
-
-    public void revokeToken(HttpRequest request, HttpResponse response) {
-        String token = retrieveToken(request);
+        String user = null;
         // 仅吊销真实有效的令牌：伪造令牌不入表，防止未认证请求高频调用灌爆吊销表（内存 DoS）
-        if (token != null && !token.isEmpty() && parseToken(token) != null) {
+        Map<String, Object> payload = token == null || token.isEmpty() ? null : parseToken(token);
+        if (payload != null) {
+            user = (String) payload.get(USER);
+
             // 令牌最长存活 tokenExpireMillis，吊销记录超过该时限即失去拦截意义，按需惰性清理
             long now = System.currentTimeMillis();
             revokedTokens.entrySet().removeIf(entry -> entry.getValue() < now);
@@ -140,12 +137,13 @@ public class TokenService {
             // 服务端注销
             revokedTokens.put(token, now + tokenExpireMillis);
 
-            removeOnline(request);
+            onlineSessions.remove(user, request);
         }
 
         // 无条件通知客户端注销并应答：无令牌/伪造令牌的请求同样不能悬空
         sendCookie(TOKEN_COOKIE_NAME, "", "/", 0, cookieSamesite, request, response);
         response.send("ok");
+        return user;
     }
 
     private Map<String, Object> parseToken(String token) {
@@ -179,35 +177,13 @@ public class TokenService {
             sendToken(user, roles, request, response);
         }
 
-        touchOnline(user, request);
+        onlineSessions.touch(user, request);
 
         return new Object[]{user, roles};
     }
 
-    public List<Map<String, Object>> listOnlineSessions() throws Exception {
-        return onlineSessions == null ? Collections.emptyList() : onlineSessions.list();
-    }
-
-    // 在线记录是旁路：存储不可用时只记日志，不得影响认证与登出
-    private void touchOnline(String user, HttpRequest request) {
-        if (onlineSessions == null) return;
-
-        try {
-            onlineSessions.touch(user, request);
-        } catch (Exception e) {
-            logger.warn("Failed to record the online session: " + e);
-        }
-    }
-
-    private void removeOnline(HttpRequest request) {
-        if (onlineSessions == null) return;
-
-        String user = getPrincipal(request);
-        try {
-            onlineSessions.remove(user, request);
-        } catch (Exception e) {
-            logger.warn("Failed to remove the online session: " + e);
-        }
+    List<Map<String, Object>> listOnlineSessions() throws Exception {
+        return onlineSessions.list();
     }
 
     private String[] toRoles(Object rolesObj) {

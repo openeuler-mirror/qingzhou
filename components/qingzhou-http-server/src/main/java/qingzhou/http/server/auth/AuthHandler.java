@@ -189,7 +189,7 @@ public class AuthHandler implements HttpHandler {
             return;
         }
         String[] roles = (String[]) userRoles[1];
-        if (!onlineRoles.contains("*") && (roles == null || Collections.disjoint(onlineRoles, Arrays.asList(roles)))) {
+        if (!onlineRoles.contains("*") && Collections.disjoint(onlineRoles, Arrays.asList(roles))) {
             response.status(403).send("Forbidden");
             return;
         }
@@ -228,8 +228,7 @@ public class AuthHandler implements HttpHandler {
     }
 
     private void logout(HttpRequest request, HttpResponse response) {
-        String actor = tokenService.getPrincipal(request);
-        tokenService.revokeToken(request, response);
+        String actor = tokenService.revokeToken(request, response);
         audit(actor, "logout", true, "", request);
     }
 

@@ -1,6 +1,5 @@
 package qingzhou.http.server.auth;
 
-import java.io.File;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.List;
@@ -8,9 +7,9 @@ import java.util.Map;
 
 import org.testng.Assert;
 import org.testng.annotations.Test;
-import qingzhou.crypto.impl.CryptoImpl;
 import qingzhou.http.server.HttpRequest;
 import qingzhou.json.impl.JsonImpl;
+import qingzhou.logger.impl.LoggerImpl;
 import qingzhou.store.impl.memory.MemoryCache;
 
 /**
@@ -56,16 +55,15 @@ public class OnlineSessionsTest {
     }
 
     private static OnlineSessions build(boolean trustProxy) throws Exception {
-        CryptoImpl crypto = new CryptoImpl();
-        Map<String, String> config = new HashMap<>();
-        config.put("qingzhou.instance", new File("/tmp").getAbsolutePath());
-        config.put("qingzhou.version", "1.0");
-        crypto.init(config);
-
         JsonImpl json = new JsonImpl();
         json.init();
 
-        return new OnlineSessions(new MemoryCache(), json, crypto.getMessageDigest(), 60_000, trustProxy);
+        LoggerImpl logger = new LoggerImpl();
+        Map<String, Object> loggerConfig = new HashMap<>();
+        loggerConfig.put("loggers", "default");
+        logger.init(loggerConfig);
+
+        return new OnlineSessions(new MemoryCache(), json, logger, 60_000, trustProxy);
     }
 
     private static HttpRequest request(String ip, String userAgent, String forwardedFor) {
