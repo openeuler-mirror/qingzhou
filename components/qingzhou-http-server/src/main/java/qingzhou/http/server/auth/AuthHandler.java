@@ -1,22 +1,12 @@
 package qingzhou.http.server.auth;
 
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.*;
 import qingzhou.common.Configs;
 import qingzhou.common.CounterLockout;
 import qingzhou.crypto.Crypto;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.http.server.*;
 import qingzhou.http.server.impl.HttpMetrics;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
@@ -50,7 +40,7 @@ public class AuthHandler implements HttpHandler {
     private String username;
     private String passwordDigest;
     private String[] roles;
-    private List<String> onlineRoles;
+    private Set<String> onlineRoles;
 
     private boolean totpEnabled;
     private String totpSecret;
@@ -72,8 +62,7 @@ public class AuthHandler implements HttpHandler {
         roles = configs.splitList("auth_roles").toArray(new String[0]);
 
         // 在线用户含账号与来源地址，只允许配置的角色查看；缺省 * 表示所有已登录用户
-        List<String> onlineRoles = configs.splitList("online_roles");
-        this.onlineRoles = onlineRoles.isEmpty() ? Collections.singletonList("*") : onlineRoles;
+        this.onlineRoles = new HashSet<>(configs.splitList("online_roles"));
 
         totpEnabled = configs.getOrDefault("auth_totp_enabled", false);
         if (totpEnabled) {

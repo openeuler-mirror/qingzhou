@@ -1,15 +1,9 @@
 package qingzhou.http.server.auth;
 
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.ConfigurationPolicy;
-import org.osgi.service.component.annotations.Reference;
+import org.osgi.service.component.annotations.*;
 import qingzhou.common.Configs;
 import qingzhou.crypto.Cipher;
 import qingzhou.crypto.Crypto;
@@ -146,7 +140,7 @@ public class TokenService {
             // 服务端注销
             revokedTokens.put(token, now + tokenExpireMillis);
 
-            removeOnline(getPrincipal(request), request);
+            removeOnline(request);
         }
 
         // 无条件通知客户端注销并应答：无令牌/伪造令牌的请求同样不能悬空
@@ -197,6 +191,7 @@ public class TokenService {
     // 在线记录是旁路：存储不可用时只记日志，不得影响认证与登出
     private void touchOnline(String user, HttpRequest request) {
         if (onlineSessions == null) return;
+
         try {
             onlineSessions.touch(user, request);
         } catch (Exception e) {
@@ -204,8 +199,10 @@ public class TokenService {
         }
     }
 
-    private void removeOnline(String user, HttpRequest request) {
+    private void removeOnline(HttpRequest request) {
         if (onlineSessions == null) return;
+
+        String user = getPrincipal(request);
         try {
             onlineSessions.remove(user, request);
         } catch (Exception e) {

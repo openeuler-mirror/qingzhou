@@ -1,9 +1,7 @@
 package qingzhou.store.impl.redis;
 
 import java.io.IOException;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 /**
  * 公共基类：持有连接与 key 前缀 qingzhou:&lt;kind&gt;:&lt;name&gt;:，执行命令并包装 IO 异常。

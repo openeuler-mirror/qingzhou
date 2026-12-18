@@ -1,8 +1,8 @@
 package qingzhou.store.impl.redis;
 
-import qingzhou.store.Store;
-
 import java.util.Set;
+
+import qingzhou.store.Store;
 
 /**
  * Store 的 Redis 后端：SET/GET/DEL，keys 用 SCAN 游标增量遍历。
