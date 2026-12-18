@@ -6,6 +6,7 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Collections;
 
@@ -48,7 +49,7 @@ public class InvokeUploadCleanupTest {
         workDir = Files.createTempDirectory("qingzhou-upload-cleanup-test");
         // 相对实例路径以进程工作目录为基准（File 与 NIO 一致）：从当前目录相对化出指向 workDir 的路径，
         // 不改 user.dir——JDK 的 File 绝对化仍按启动目录解析，改属性会造成两套基准分裂
-        relativeInstance = Path.of("").toAbsolutePath().relativize(workDir).resolve("instance").toString();
+        relativeInstance = Paths.get("").toAbsolutePath().relativize(workDir).resolve("instance").toString();
 
         invoke = new Invoke();
         setField(invoke, "registry", registryStub());
