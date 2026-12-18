@@ -4,6 +4,10 @@ import java.util.List;
 import java.util.Map;
 
 public interface HttpRequest {
+    /**
+     * 请求来源地址。开启 trust_proxy 且请求带 X-Forwarded-For 时取其第一个地址，否则取直连地址。
+     * 锁定、限流、审计与在线会话统一以此作为来源口径。
+     */
     String getRemoteHost();
 
     String getPath();

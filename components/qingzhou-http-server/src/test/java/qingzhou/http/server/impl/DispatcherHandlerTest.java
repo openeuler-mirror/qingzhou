@@ -141,6 +141,29 @@ public class DispatcherHandlerTest extends HttpServerTestBase {
     }
 
     @Test
+    public void trustProxyEnabled_forwardedFor_remoteHostIsFirstForwardedAddress() throws Exception {
+        startServer(Collections.singletonMap("trust_proxy", "true"));
+        testServer.server.registerHttpHandler((request, response) ->
+                response.send(request.getRemoteHost()).finish(), "/ip", true);
+
+        Response result = client.send(client.buildRequest("http://127.0.0.1:" + testServer.port + "/ip")
+                .method(HttpMethod.GET).header("X-Forwarded-For", "203.0.113.7, 10.0.0.1"));
+        Assert.assertEquals(new String(result.getBody(), StandardCharsets.UTF_8), "203.0.113.7");
+    }
+
+    @Test
+    public void trustProxyDisabled_forwardedFor_remoteHostIsDirectAddress() throws Exception {
+        startServer();
+        testServer.server.registerHttpHandler((request, response) ->
+                response.send(request.getRemoteHost()).finish(), "/ip", true);
+
+        // 未开启信任代理时不得采信客户端可伪造的头
+        Response result = client.send(client.buildRequest("http://127.0.0.1:" + testServer.port + "/ip")
+                .method(HttpMethod.GET).header("X-Forwarded-For", "203.0.113.7"));
+        Assert.assertEquals(new String(result.getBody(), StandardCharsets.UTF_8), "127.0.0.1");
+    }
+
+    @Test
     public void responseWrite_httpResponseApi_clientReceivesStatusHeaderBody() throws Exception {
         startServer();
         testServer.server.registerHttpHandler((request, response) ->

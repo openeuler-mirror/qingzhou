@@ -58,8 +58,7 @@ public class TokenService {
         tokenCipher = crypto.getGlobalCipher();
 
         // 在线会话与令牌同生共死：存活期取令牌有效期，令牌过期即视为离线
-        onlineSessions = new OnlineSessions(storeFactory.getCache(OnlineSessions.CACHE_NAME), json, logger,
-                tokenExpireMillis, configs.getOrDefault("auth_trust_proxy", false));
+        onlineSessions = new OnlineSessions(storeFactory.getCache(OnlineSessions.CACHE_NAME), json, logger, tokenExpireMillis);
     }
 
     public void sendToken(String user, String[] roles, HttpRequest request, HttpResponse response) {

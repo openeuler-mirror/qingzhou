@@ -23,14 +23,12 @@ class OnlineSessions {
     private final Json json;
     private final Logger logger;
     private final long ttlMillis;
-    private final boolean trustProxy;
 
-    OnlineSessions(Cache cache, Json json, Logger logger, long ttlMillis, boolean trustProxy) {
+    OnlineSessions(Cache cache, Json json, Logger logger, long ttlMillis) {
         this.cache = cache;
         this.json = json;
         this.logger = logger;
         this.ttlMillis = ttlMillis;
-        this.trustProxy = trustProxy;
     }
 
     /**
@@ -39,7 +37,7 @@ class OnlineSessions {
      */
     void touch(String user, HttpRequest request) {
         try {
-            String ip = clientIp(request);
+            String ip = request.getRemoteHost();
             String userAgent = userAgent(request);
             String key = key(user, ip, userAgent);
 
@@ -68,7 +66,7 @@ class OnlineSessions {
     void remove(String user, HttpRequest request) {
         if (user == null) return; // 令牌来自外部输入，主体可能缺失
         try {
-            cache.delete(key(user, clientIp(request), userAgent(request)));
+            cache.delete(key(user, request.getRemoteHost(), userAgent(request)));
         } catch (Exception e) {
             logger.warn("Failed to remove the online session: " + e);
         }
@@ -96,18 +94,6 @@ class OnlineSessions {
 
     private static String key(String user, String ip, String userAgent) {
         return user + '|' + ip + '|' + userAgent;
-    }
-
-    private String clientIp(HttpRequest request) {
-        if (trustProxy) { // 仅在确认前置代理会覆写该头时开启，否则来源地址可被伪造
-            String forwarded = request.getHeader("X-Forwarded-For");
-            if (forwarded != null && !forwarded.trim().isEmpty()) {
-                int comma = forwarded.indexOf(',');
-                return (comma < 0 ? forwarded : forwarded.substring(0, comma)).trim();
-            }
-        }
-        String remote = request.getRemoteHost();
-        return remote == null ? "" : remote;
     }
 
     private static String userAgent(HttpRequest request) {
