@@ -67,7 +67,10 @@ public class Invoke implements HttpHandler, MetricProvider {
 
     @Activate
     public void init(Map<String, String> config) {
-        uploadBase = Paths.get(config.get("qingzhou.instance"), "temp", UPLOAD_TEMP_NAME).toFile();
+        // 统一为绝对规范路径：qingzhou.instance 可能是相对路径（QingzhouMain 直读启动参数），
+        // 而解析器按临时文件的绝对路径判定归属，基准不一致会让收尾清理静默失效
+        uploadBase = Paths.get(config.get("qingzhou.instance"), "temp", UPLOAD_TEMP_NAME)
+                .toAbsolutePath().normalize().toFile();
         cleanExpired(); // 只清过期残留：配置刷新重激活不得删除在途上传
     }
 
