@@ -57,15 +57,19 @@ public class InstanceGuardTest {
         Path tempDir = Files.createDirectories(instanceDir.resolve("temp"));
         // 模拟上次强杀遗留：停止信号与旧 PID 文件
         Files.write(tempDir.resolve("stop.signal"), "stop".getBytes(StandardCharsets.UTF_8));
-        Files.write(tempDir.resolve("qingzhou.pid"), "999999".getBytes(StandardCharsets.UTF_8));
+        Path pidFile = tempDir.resolve("qingzhou.pid");
+        Files.write(pidFile, "999999".getBytes(StandardCharsets.UTF_8));
+        // 保留旧文件的硬链接，原地截断写入会连带改写这份内容。
+        Path previous = Files.createLink(tempDir.resolve("previous.pid"), pidFile);
         try {
             Assert.assertTrue(InstanceGuard.acquire(instanceDir.toString()));
 
             Assert.assertFalse(Files.exists(tempDir.resolve("stop.signal")));
-            Assert.assertEquals(new String(Files.readAllBytes(tempDir.resolve("qingzhou.pid")),
-                    StandardCharsets.UTF_8).trim(), currentPid());
+            Assert.assertEquals(new String(Files.readAllBytes(previous), StandardCharsets.UTF_8), "999999");
+            Assert.assertEquals(new String(Files.readAllBytes(pidFile), StandardCharsets.UTF_8).trim(), currentPid());
         } finally {
             InstanceGuard.release();
+            Files.deleteIfExists(previous);
         }
     }
 }

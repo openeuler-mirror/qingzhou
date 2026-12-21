@@ -1,14 +1,17 @@
 package qingzhou.engine;
 
+import java.io.File;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -23,6 +26,8 @@ final class InstanceGuard {
     private static final String LOCK_FILE = "qingzhou.lock";
     private static final String PID_FILE = "qingzhou.pid";
     private static final String STOP_SIGNAL_FILE = "stop.signal";
+    private static final int PID_MOVE_RETRIES = 20;
+    private static final int PID_RETRY_MILLIS = 10;
 
     // 锁与通道须持有到进程结束：静态引用防止被回收；锁文件本身不删除，
     // 否则 Linux 下第二进程可对新建文件加锁，互斥即失效
@@ -46,27 +51,22 @@ final class InstanceGuard {
 
         FileChannel channel = FileChannel.open(tempDir.resolve(LOCK_FILE),
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-        FileLock fileLock;
         try {
-            fileLock = channel.tryLock();
+            FileLock fileLock = channel.tryLock();
+            if (fileLock == null) return false;
+
+            // 必须先清理上次残留信号，否则可能误删新 PID 发布后收到的停止请求。
+            stopSignalFile = tempDir.resolve(STOP_SIGNAL_FILE);
+            Files.deleteIfExists(stopSignalFile);
+            pidFile = publishPid(tempDir);
+            lockChannel = channel;
+            lock = fileLock;
         } catch (OverlappingFileLockException e) {
-            fileLock = null; // 同 JVM 内重复获取
+            return false; // 同 JVM 内重复获取
+        } finally {
+            // 启动失败时尚未注册关闭钩子，关闭通道同时释放文件锁。
+            if (lockChannel != channel) channel.close();
         }
-        if (fileLock == null) {
-            channel.close();
-            return false;
-        }
-        lockChannel = channel;
-        lock = fileLock;
-
-        pidFile = tempDir.resolve(PID_FILE);
-        // JDK 8 无 ProcessHandle：RuntimeMXBean 名称形如 pid@host
-        String pid = ManagementFactory.getRuntimeMXBean().getName().split("@")[0];
-        Files.write(pidFile, pid.getBytes(StandardCharsets.UTF_8));
-
-        stopSignalFile = tempDir.resolve(STOP_SIGNAL_FILE);
-        // 上次强杀/停止失败遗留的信号：不清掉会让本次启动随即退出
-        Files.deleteIfExists(stopSignalFile);
 
         signalWatcher = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "qz-stop-signal");
@@ -76,6 +76,37 @@ final class InstanceGuard {
         // 信号检查是毫秒级轻量操作，定频与定延时无实质差异，用 scheduleAtFixedRate 即可
         signalWatcher.scheduleAtFixedRate(InstanceGuard::checkStopSignal, 1, 1, TimeUnit.SECONDS);
         return true;
+    }
+
+    private static Path publishPid(Path tempDir) throws IOException {
+        // JDK 8 无 ProcessHandle：RuntimeMXBean 名称形如 pid@host
+        String pid = ManagementFactory.getRuntimeMXBean().getName().split("@")[0];
+        // 同目录写完再原子替换，避免 stop 将尚未写完的 PID 当成无效文件删除。
+        Path temp = File.createTempFile(PID_FILE, ".tmp", tempDir.toFile()).toPath();
+        try {
+            Files.write(temp, pid.getBytes(StandardCharsets.UTF_8));
+            return replacePid(temp, tempDir.resolve(PID_FILE));
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    private static Path replacePid(Path temp, Path target) throws IOException {
+        for (int retry = 0; ; retry++) {
+            try {
+                return Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AccessDeniedException e) {
+                // Windows 上旧 PID 文件被短暂打开时，原子替换会被拒绝。
+                if (retry >= PID_MOVE_RETRIES || !System.getProperty("os.name").startsWith("Windows")
+                        || !Files.isRegularFile(target)) throw e;
+                try {
+                    Thread.sleep(PID_RETRY_MILLIS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while publishing PID", interrupted);
+                }
+            }
+        }
     }
 
     /**

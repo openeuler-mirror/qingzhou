@@ -155,9 +155,21 @@ public class StopTest {
 
         Process process = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         spawned.add(process);
-        for (int i = 0; i < 200 && !Files.exists(pidFile); i++) Thread.sleep(50);
-        Assert.assertTrue(Files.exists(pidFile), "target did not write pid file in 10s");
-        return process;
+        try {
+            // 子进程创建文件和写入 PID 之间存在间隔，按 stop 的格式要求等待内容就绪。
+            for (int i = 0; i < 200 && process.isAlive(); i++) {
+                if (Files.exists(pidFile)) {
+                    String pid = new String(Files.readAllBytes(pidFile), StandardCharsets.UTF_8).trim();
+                    if (pid.matches("[0-9]+")) return process;
+                }
+                Thread.sleep(50);
+            }
+            throw new IllegalStateException("target did not write a valid PID within 10s");
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            cleanup(process, instanceDir);
+            throw e;
+        }
     }
 
     private void cleanup(Process target, File instanceDir) {
