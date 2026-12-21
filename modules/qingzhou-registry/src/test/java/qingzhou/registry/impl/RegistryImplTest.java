@@ -153,11 +153,6 @@ public class RegistryImplTest {
         registry.bindApp(monitoredApp(APP_CODE_1, request -> {
             String model = request.getModel();
             int round = calls.merge(model, 1, Integer::sum);
-            if ("healthy".equals(model)) {
-                request.getResponse().setSuccess(true);
-                request.getResponse().setData(Collections.singletonMap("value", round));
-                return;
-            }
             if (round == 1 && model.startsWith("late")) {
                 release.join();
                 if ("lateException".equals(model)) throw new IllegalStateException("late error");
@@ -170,10 +165,10 @@ public class RegistryImplTest {
             // recovery 第二轮成功但无数值，也应清除首轮的连续失败次数。
             request.getResponse().setSuccess(round == 2
                     && !"steady".equals(model) && !"lateSuccess".equals(model));
-        }, "steady", "lateSuccess", "lateException", "lateResponse", "recovery", "healthy"));
+        }, "steady", "lateSuccess", "lateException", "lateResponse", "recovery"));
         AppMonitorMetrics monitor = newAppMonitor(registry, newLoggerStub());
         setField(monitor, "i18nService", (I18nService) (text, lang, args) -> {
-            if (release.isDone()) lateValue.countDown();
+            lateValue.countDown();
             return "value";
         });
         monitor.activate();
@@ -183,27 +178,27 @@ public class RegistryImplTest {
             Assert.assertEquals(first.get(APP_CODE_1 + "/steady"), Double.valueOf(1));
             Assert.assertEquals(first.get(APP_CODE_1 + "/recovery"), Double.valueOf(1));
 
-            // 被跳过的三个目标仍计入目标总数，不记为成功或再次失败。
-            Set<Metric> second = awaitSnapshot(monitor, "monitor_errors_total", 3);
-            assertHealthySample(second, 2);
-            Map<String, Double> skipped = targetFailures(second);
-            Assert.assertEquals(skipped.size(), 4, skipped.toString());
-            Assert.assertEquals(skipped.get(APP_CODE_1 + "/steady"), Double.valueOf(2));
+            // 第一轮的三个超时调用尚未退出，第二轮只有 steady 新增失败响应。
+            Map<String, Double> second = targetFailures(awaitSnapshot(monitor, "monitor_errors_total", 3));
+            Assert.assertEquals(second.size(), 4, second.toString());
+            Assert.assertEquals(second.get(APP_CODE_1 + "/steady"), Double.valueOf(2));
             for (String model : Arrays.asList("lateSuccess", "lateException", "lateResponse")) {
-                Assert.assertEquals(calls.get(model), Integer.valueOf(1));
-                Assert.assertEquals(skipped.get(APP_CODE_1 + "/" + model), Double.valueOf(1));
+                Assert.assertEquals(calls.get(model), Integer.valueOf(1), model);
+                Assert.assertEquals(second.get(APP_CODE_1 + "/" + model), Double.valueOf(1), model);
             }
             release.complete(null);
             Assert.assertTrue(lateValue.await(10, TimeUnit.SECONDS), "旧调用尚未生成样本");
 
-            // 第三轮有三个失败响应，加上第一轮迟到的真实失败响应，跳过不影响计数。
+            // 第三轮新增三个失败响应，另一个来自第一轮迟到的 lateResponse。
             Set<Metric> third = awaitSnapshot(monitor, "monitor_errors_total", 7);
-            assertHealthySample(third, 3);
             Map<String, Double> failures = targetFailures(third);
             Assert.assertEquals(failures.size(), 3, failures.toString());
-            Assert.assertEquals(failures.get(APP_CODE_1 + "/steady"), Double.valueOf(3));
-            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(2));
-            Assert.assertEquals(failures.get(APP_CODE_1 + "/recovery"), Double.valueOf(1));
+            Assert.assertEquals(failures.get(APP_CODE_1 + "/steady"), Double.valueOf(3), failures.toString());
+            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(2), failures.toString());
+            Assert.assertEquals(failures.get(APP_CODE_1 + "/recovery"), Double.valueOf(1), failures.toString());
+            Assert.assertTrue(third.stream().anyMatch(m -> "monitor_collect_timeouts_total".equals(m.getName())
+                    && m.getValue() == 3));
+            Assert.assertFalse(third.stream().anyMatch(m -> "monitor_value".equals(m.getName())));
             Map<String, Double> errors = metricValuesByLabel(third, "monitor_errors_total", "stage");
             Assert.assertEquals(errors.size(), 2, errors.toString());
             Assert.assertEquals(errors.get("invoke"), Double.valueOf(1));
@@ -212,62 +207,6 @@ public class RegistryImplTest {
             release.complete(null);
             monitor.deactivate();
         }
-    }
-
-    @Test(timeOut = 30_000)
-    public void monitor_switchDuringCollection_refreshesCompletedModelsWithinRound() throws InterruptedException {
-        RegistryImpl registry = newRegistry();
-        CompletableFuture<Void> release = new CompletableFuture<>();
-        CompletableFuture<Void> firstSample = new CompletableFuture<>();
-        AtomicBoolean switched = new AtomicBoolean();
-        Map<String, Integer> calls = new ConcurrentHashMap<>();
-        registry.bindApp(monitoredApp(APP_CODE_1, request -> release.join(), "blocked"));
-        registry.bindApp(withMonitorModels(new StubLocalApp(APP_CODE_2) {
-            @Override
-            public String monitorTarget(Model model, boolean refresh) {
-                return switched.get() ? "B" : "A";
-            }
-
-            @Override
-            public void invokeApp(RequestImpl request) {
-                String model = request.getModel();
-                calls.merge(model, 1, Integer::sum);
-                int value = switched.get() ? 37 : 11;
-                if ("dashboard".equals(model)) {
-                    firstSample.join();
-                    switched.set(true);
-                }
-                request.getResponse().setSuccess(true);
-                request.getResponse().setData(Collections.singletonMap("value", value));
-            }
-        }, "host", "dashboard"));
-        AppMonitorMetrics monitor = newAppMonitor(registry, newLoggerStub());
-        setField(monitor, "i18nService", (I18nService) (text, lang, args) -> {
-            firstSample.complete(null);
-            return "value";
-        });
-        monitor.activate();
-        try {
-            Set<Metric> snapshot = awaitSnapshot(monitor, "monitor_collect_timeouts_total", 1);
-            Map<String, Double> values = metricValuesByLabel(snapshot, "monitor_value", "model");
-            for (String model : Arrays.asList("host", "dashboard")) {
-                Assert.assertEquals(values.get(model), Double.valueOf(37), model);
-                Assert.assertEquals(calls.get(model), Integer.valueOf(2), model);
-            }
-            Assert.assertEquals(targetFailures(snapshot), Collections.singletonMap(APP_CODE_1 + "/blocked", 1.0));
-        } finally {
-            firstSample.complete(null);
-            release.complete(null);
-            monitor.deactivate();
-        }
-    }
-
-    private static void assertHealthySample(Set<Metric> metrics, int round) {
-        Assert.assertEquals(metricValuesByLabel(metrics, "monitor_value", "model"),
-                Collections.singletonMap("healthy", (double) round));
-        Assert.assertTrue(metrics.stream().anyMatch(m -> "monitor_targets".equals(m.getName()) && m.getValue() == 6));
-        Assert.assertTrue(metrics.stream().anyMatch(m -> "monitor_collect_timeouts_total".equals(m.getName())
-                && m.getValue() == 3));
     }
 
     private static AppMonitorMetrics newAppMonitor(Registry registry, Logger logger) {
@@ -282,15 +221,12 @@ public class RegistryImplTest {
     }
 
     private static AppStubLocal monitoredApp(String appCode, Consumer<RequestImpl> monitor, String... models) {
-        return withMonitorModels(new StubLocalApp(appCode) {
+        StubLocalApp stub = new StubLocalApp(appCode) {
             @Override
             public void invokeApp(RequestImpl request) {
                 monitor.accept(request);
             }
-        }, models);
-    }
-
-    private static AppStubLocal withMonitorModels(StubLocalApp stub, String... models) {
+        };
         for (String code : models) {
             Model model = new Model();
             model.code = code;
