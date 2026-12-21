@@ -11,7 +11,6 @@
 
     <packaging>pom</packaging>
     <modules>
-        <module>qingzhou-ai-skill-health-check</module>
         <module>qingzhou-ai-skill-mcp-connector</module>
         <module>qingzhou-ai-skill-registry</module>
     </modules>
