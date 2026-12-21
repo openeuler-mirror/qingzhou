@@ -45,7 +45,7 @@ class AppStubLocalImpl implements AppStubLocal {
     }
 
     @Override
-    public String monitorTarget(Model model, boolean refresh) {
+    public String monitorTarget(boolean refresh) {
         return selection == null ? null : selection.current(refresh);
     }
 

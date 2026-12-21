@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
 
 import qingzhou.api.ModelBase;
 import qingzhou.api.action.Namespace;
+import qingzhou.common.FileUtil;
 
 /** 同一个探测目录可以承载多个实例。选择切换时以当前空间为准，不执行页面或网络动作。 */
 final class LocalMonitorTarget {
@@ -69,10 +70,10 @@ final class LocalMonitorTarget {
             try {
                 File exe = Files.readSymbolicLink(new File(process, "exe").toPath()).toFile();
                 if (!home.equals(exe.getParentFile())) continue;
-                Path fd = listener(process, address, port);
-                if (fd == null) continue;
+                Listener match = listener(id, process, address, port);
+                if (match == null) continue;
                 if (result != null) return null;
-                result = new Listener(id, process, fd);
+                result = match;
             } catch (IOException | SecurityException ignored) {
                 // 进程可能已退出或当前运行用户没有读取权限。
             }
@@ -93,7 +94,7 @@ final class LocalMonitorTarget {
         }
     }
 
-    private static Path listener(File process, String address, String port) throws IOException {
+    private static Listener listener(String id, File process, String address, String port) throws IOException {
         boolean ipv6 = address.length() == 32;
         String any = ipv6 ? "00000000000000000000000000000000" : "00000000";
         File table = new File(process, ipv6 ? "net/tcp6" : "net/tcp");
@@ -104,12 +105,12 @@ final class LocalMonitorTarget {
                 String[] fields = line.trim().split("\\s+");
                 if (fields.length < 10 || !"0A".equals(fields[3])) continue;
                 if (!fields[1].equals(address + port) && !fields[1].equals(any + port)) continue;
-                String socket = "socket:[" + fields[9] + "]";
-                File[] files = new File(process, "fd").listFiles();
-                if (files == null) return null;
-                for (File file : files) {
+                String expected = "socket:[" + fields[9] + "]";
+                for (File file : FileUtil.childrenOf(new File(process, "fd"))) {
                     try {
-                        if (socket.equals(Files.readSymbolicLink(file.toPath()).toString())) return file.toPath();
+                        Path fd = file.toPath();
+                        Path socket = Files.readSymbolicLink(fd);
+                        if (expected.equals(socket.toString())) return new Listener(id, process, fd, socket);
                     } catch (IOException ignored) {
                         // 枚举期间已关闭的连接。
                     }
@@ -130,10 +131,10 @@ final class LocalMonitorTarget {
             fd = socket = null;
         }
 
-        Listener(String id, File process, Path fd) throws IOException {
+        Listener(String id, File process, Path fd, Path socket) {
             this.id = id;
             this.fd = fd;
-            this.socket = Files.readSymbolicLink(fd);
+            this.socket = socket;
             this.key = id + "/" + process.getName() + "/" + socket;
         }
 

@@ -82,7 +82,7 @@ public class RedisUtil {
     public void init(Map<String, String> config) {
         mode = config.getOrDefault("mode", "standalone");
         String pid = config.get("pid");
-        localInfoPid = "standalone".equals(mode) && pid != null && pid.matches("[0-9]+")
+        localInfoPid = isStandalone() && pid != null && pid.matches("[0-9]+")
                 && new File("/proc/self").isDirectory() ? pid : null;
         role = config.getOrDefault("role", "master");
         password = config.getOrDefault("password", "");

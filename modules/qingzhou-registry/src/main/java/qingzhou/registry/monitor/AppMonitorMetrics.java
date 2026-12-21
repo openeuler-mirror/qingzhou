@@ -227,7 +227,7 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
             this.model = model;
             this.key = targetKey(app, model);
             this.stub = stub;
-            String selected = stub.monitorTarget(model, refresh);
+            String selected = stub.monitorTarget(refresh);
             // 普通探测型应用按进程区分，多实例应用以模型实际选中的目标为准。
             this.instance = selected == null && stub.getAppMeta().getApp().detectionEnabled
                     ? stub.getAppContext().getDetectedPid() : selected;
