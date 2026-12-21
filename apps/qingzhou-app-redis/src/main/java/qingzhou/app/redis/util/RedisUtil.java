@@ -1,5 +1,6 @@
 package qingzhou.app.redis.util;
 
+import java.io.File;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -42,6 +43,9 @@ public class RedisUtil {
     private final Object infoLock = new Object();
     private CompletableFuture<Map<String, String>> cachedAggregatedInfo;
     private long cachedAggregatedInfoTime;
+    // 只跟踪本机直连实例。已离线的进程不能给同端口新实例提供缓存。
+    private volatile String localInfoPid;
+    private long cachedInfoStart;
     private static final long MONITOR_CACHE_MS = 10_000;
     private volatile ClusterRoles cachedRoles;
 
@@ -60,6 +64,7 @@ public class RedisUtil {
     }
 
     public void init(Properties props) {
+        localInfoPid = null;
         mode = props.getProperty("redis.mode", "standalone");
         role = props.getProperty("redis.role", "master");
         password = props.getProperty("redis.password", "");
@@ -76,6 +81,9 @@ public class RedisUtil {
 
     public void init(Map<String, String> config) {
         mode = config.getOrDefault("mode", "standalone");
+        String pid = config.get("pid");
+        localInfoPid = "standalone".equals(mode) && pid != null && pid.matches("[0-9]+")
+                && new File("/proc/self").isDirectory() ? pid : null;
         role = config.getOrDefault("role", "master");
         password = config.getOrDefault("password", "");
         if (password == null) password = "";
@@ -709,8 +717,12 @@ public class RedisUtil {
         synchronized (infoLock) {
             long now = System.currentTimeMillis();
             // 从发起查询时计时，避免未完成的慢查询阻塞下一轮采集。
-            refresh = cachedAggregatedInfo == null || now - cachedAggregatedInfoTime >= MONITOR_CACHE_MS;
+            // 缓存属于请求发出时的进程。不能在收到迟到的 INFO 时才读取启动时间。
+            long start = RedisProcessInfo.startTicks(localInfoPid);
+            refresh = cachedAggregatedInfo == null || now - cachedAggregatedInfoTime >= MONITOR_CACHE_MS
+                    || start != cachedInfoStart;
             if (refresh) {
+                cachedInfoStart = start;
                 cachedAggregatedInfo = new CompletableFuture<>();
                 cachedAggregatedInfoTime = now;
             }
@@ -732,7 +744,7 @@ public class RedisUtil {
 
         try {
             Map<String, String> fresh = new LinkedHashMap<>();
-            if (!computeAggregatedInfo(fresh)) discardAggregatedInfo(info);
+            if (!computeAggregatedInfo(fresh, info)) discardAggregatedInfo(info);
             info.complete(fresh);
             return fresh;
         } catch (RuntimeException | Error e) {
@@ -749,7 +761,18 @@ public class RedisUtil {
         }
     }
 
-    private boolean computeAggregatedInfo(Map<String, String> aggregated) {
+    private void confirmInfoProcess(CompletableFuture<?> owner, String pid, long requestedAt) {
+        if (localInfoPid == null || pid == null || !pid.matches("[0-9]+")) return;
+        synchronized (infoLock) {
+            if (owner != cachedAggregatedInfo || localInfoPid == null || pid.equals(localInfoPid)) return;
+            // 同端口切换进程后，首个 INFO 已包含实际 PID。只有在请求前已启动的进程才能复用这次结果。
+            localInfoPid = pid;
+            cachedInfoStart = RedisProcessInfo.startTicks(pid);
+            if (cachedInfoStart < 0 || cachedInfoStart >= requestedAt) cachedAggregatedInfo = null;
+        }
+    }
+
+    private boolean computeAggregatedInfo(Map<String, String> aggregated, CompletableFuture<?> owner) {
         if (isCluster()) {
             boolean isComplete = executeOnAllNodes(jedis -> {
                 String info = jedis.info();
@@ -842,8 +865,10 @@ public class RedisUtil {
             return isComplete;
         } else {
             return execute(jedis -> {
+                long requestedAt = localInfoPid == null ? -1 : RedisProcessInfo.uptimeTicks();
                 String info = jedis.info();
                 Map<String, String> serverInfo = parseInfo("Server", info);
+                confirmInfoProcess(owner, serverInfo.get("process_id"), requestedAt);
                 Map<String, String> clientsInfo = parseInfo("Clients", info);
                 Map<String, String> memoryInfo = parseInfo("Memory", info);
                 Map<String, String> statsInfo = parseInfo("Stats", info);

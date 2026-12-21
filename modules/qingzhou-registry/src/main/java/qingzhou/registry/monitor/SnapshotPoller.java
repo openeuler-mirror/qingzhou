@@ -16,6 +16,10 @@ abstract class SnapshotPoller<T> {
     private static final long POLL_INTERVAL_MILLIS = 15_000;
     private static final long POLL_BUDGET_MILLIS = 10_000;
 
+    // 轮次超时只放弃结果，实际调用退出后才释放目标。
+    private final ConcurrentMap<T, Attempt> running = new ConcurrentHashMap<>();
+    // 空间标识由应用提供。查询本身若阻塞，下一轮也不能重复进入同一模型的查询。
+    private final Set<T> resolving = ConcurrentHashMap.newKeySet();
     private final AtomicLong failures = new AtomicLong();
     private volatile Set<Metric> snapshot = Collections.emptySet();
     private volatile long lastCollectedAt;
@@ -32,6 +36,20 @@ abstract class SnapshotPoller<T> {
      * 采集单个目标；抛出异常由 poll 计入失败，返回结果并入快照。
      */
     protected abstract Set<Metric> collect(T target);
+
+    // 排队期间应用可能重装或切换进程。返回 null 表示原目标已不可采集。
+    T currentTarget(T target, boolean refresh) {
+        return target;
+    }
+
+    boolean canSwitch(T target) {
+        return false;
+    }
+
+    final boolean isCollecting(T target) {
+        Attempt attempt = running.get(target);
+        return attempt != null && attempt.active();
+    }
 
     // 仅在轮询线程接收本轮结果后更新目标状态，已放弃的任务即使返回也不再参与；超时与异常同样以失败回调。
     void onCollected(T target, boolean isSuccess) {
@@ -85,41 +103,148 @@ abstract class SnapshotPoller<T> {
                     return;
                 }
 
-                List<CompletableFuture<Set<Metric>>> tasks = new ArrayList<>(targetList.size());
-                for (T target : targetList) {
-                    tasks.add(CompletableFuture.supplyAsync(() -> collect(target), pool));
-                }
-
-                long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(POLL_BUDGET_MILLIS);
-                for (int i = 0; i < tasks.size(); i++) {
-                    CompletableFuture<Set<Metric>> task = tasks.get(i);
-                    // 本轮预算只剔除未完成的目标，已完成的结果照常合并
-                    long remaining = Math.max(0L, deadline - System.nanoTime());
-                    try {
-                        merged.addAll(task.get(remaining, TimeUnit.NANOSECONDS));
-                        onCollected(targetList.get(i), true);
-                    } catch (TimeoutException e) {
-                        task.cancel(true);
-                        onCollected(targetList.get(i), false);
-                        failures.incrementAndGet();
-                        logger.warn(getClass().getSimpleName() + " did not finish within " + POLL_BUDGET_MILLIS + "ms, skipped");
-                    } catch (ExecutionException e) {
-                        onCollected(targetList.get(i), false);
-                        failures.incrementAndGet();
-                        logger.warn(getClass().getSimpleName() + " collect failed: " + e.getCause());
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        return; // 轮询线程被停用
-                    }
-                }
+                collectRound(pool, targetList, merged);
             }
 
+            if (pool.isShutdown()) return;
             merged.addAll(additionalMetrics(targetList.size()));
             snapshot = Collections.unmodifiableSet(merged);
             lastCollectedAt = System.currentTimeMillis();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         } catch (Throwable t) {
             // 定时任务抛出会被调度器取消，整轮异常必须收口
             logger.warn(getClass().getSimpleName() + " poll failed: " + t);
+        }
+    }
+
+    private void collectRound(ThreadPoolExecutor pool, List<T> targets, Set<Metric> merged)
+            throws InterruptedException {
+        List<Attempt> tasks = new ArrayList<>(targets.size());
+        BlockingQueue<Attempt> completed = new LinkedBlockingQueue<>();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(POLL_BUDGET_MILLIS);
+        try {
+            for (T target : targets) {
+                if (canSwitch(target) ? resolving.contains(target) : running.containsKey(target)) continue;
+                Attempt task = new Attempt(pool, completed, deadline, target);
+                tasks.add(task);
+                pool.execute(task.future);
+            }
+
+            // 按完成顺序处理切换，不让排在前面的慢应用耗尽其他目标的剩余预算。
+            int pending = tasks.size();
+            while (pending > 0) {
+                Attempt finished = completed.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+                if (finished == null) break;
+                pending--;
+                if (System.nanoTime() < deadline && finished.needsRefresh()) {
+                    for (ListIterator<Attempt> it = tasks.listIterator(); it.hasNext(); ) {
+                        Attempt previous = it.next();
+                        T target = previous.target;
+                        if (target == null || previous.retried || !previous.future.isDone()) continue;
+                        T current = currentTarget(target, false);
+                        if (current == null || current.equals(target)) continue;
+                        Attempt retry = new Attempt(pool, completed, deadline, current);
+                        retry.retried = true;
+                        it.set(retry);
+                        pool.execute(retry.future);
+                        pending++;
+                    }
+                }
+            }
+            for (Attempt task : tasks) task.merge(merged);
+        } finally {
+            for (Attempt task : tasks) task.future.cancel(false);
+            if (!pool.getQueue().isEmpty()) pool.purge();
+            completed.clear();
+        }
+    }
+
+    private final class Attempt implements Callable<Set<Metric>> {
+        final FutureTask<Set<Metric>> future;
+        final ThreadPoolExecutor pool;
+        final long deadline;
+        volatile T target;
+        volatile boolean started;
+        volatile boolean expired;
+        boolean switched;
+        boolean retried;
+
+        Attempt(ThreadPoolExecutor pool, BlockingQueue<Attempt> completed, long deadline, T target) {
+            this.pool = pool;
+            this.deadline = deadline;
+            this.target = target;
+            future = new FutureTask<Set<Metric>>(this) {
+                @Override
+                protected void done() {
+                    if (!isCancelled()) completed.add(Attempt.this);
+                }
+            };
+        }
+
+        boolean active() {
+            return !future.isCancelled() && !pool.isShutdown() && System.nanoTime() < deadline;
+        }
+
+        boolean needsRefresh() {
+            T actual = target;
+            // 其他模型可能在本任务退出和通知轮询线程之间切换了目标。
+            return switched || actual != null && canSwitch(actual) && !actual.equals(currentTarget(actual, false));
+        }
+
+        private T resolve(T original) {
+            if (!canSwitch(original)) return currentTarget(original, true);
+            if (!resolving.add(original)) return null;
+            try {
+                return currentTarget(original, true);
+            } finally {
+                resolving.remove(original);
+            }
+        }
+
+        @Override
+        public Set<Metric> call() {
+            // 在出队时按实际目标占位，执行前被取消的任务不持有任何标记。
+            T actual = resolve(target);
+            if (actual == null || running.putIfAbsent(actual, this) != null) {
+                target = null;
+                return Collections.emptySet();
+            }
+            switched = !actual.equals(target);
+            target = actual;
+            try {
+                started = true;
+                Set<Metric> result = active() ? collect(actual) : Collections.emptySet();
+                if (active() && !actual.equals(currentTarget(actual, true))) switched = true;
+                return result;
+            } finally {
+                expired = System.nanoTime() >= deadline;
+                running.remove(actual, this);
+            }
+        }
+
+        void merge(Set<Metric> merged) throws InterruptedException {
+            // 主线的 CompletableFuture 取消只放弃结果。换用 FutureTask 后也不打断业务线程。
+            boolean timeout = future.cancel(false) || expired;
+            T actual = target;
+            if (actual == null || !started && running.containsKey(actual)) return;
+            if (timeout) {
+                failures.incrementAndGet();
+                logger.warn(SnapshotPoller.this.getClass().getSimpleName() + " did not finish within "
+                        + POLL_BUDGET_MILLIS + "ms, skipped");
+            }
+            if (!actual.equals(currentTarget(actual, false))) return;
+            if (!timeout) {
+                try {
+                    merged.addAll(future.get());
+                    onCollected(actual, true);
+                    return;
+                } catch (ExecutionException e) {
+                    failures.incrementAndGet();
+                    logger.warn(SnapshotPoller.this.getClass().getSimpleName() + " collect failed: " + e.getCause());
+                }
+            }
+            onCollected(actual, false);
         }
     }
 

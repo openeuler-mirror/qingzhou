@@ -48,9 +48,21 @@ import java.util.concurrent.ConcurrentHashMap;
                 "en:Redis management console, auto-detects local Redis and recognizes standalone/replication/sentinel/cluster."})
 public class RedisApp implements QingzhouApp {
 
-    private static volatile RedisUtil redisUtil;
-    private static volatile String currentInstanceName;
-    private static final Map<String, Map<String, String>> instances = new ConcurrentHashMap<>();
+    // 切换连接时同时发布名称和访问对象，采集侧不参与持有网络操作的实例切换锁。
+    private static volatile Selection selected = Selection.NONE;
+
+    private static final class Selection {
+        static final Selection NONE = new Selection(null, null);
+        final String id;
+        final RedisUtil util;
+
+        Selection(String id, RedisUtil util) {
+            this.id = id;
+            this.util = util;
+        }
+    }
+
+    private static volatile Map<String, Map<String, String>> instances = new ConcurrentHashMap<>();
     private static volatile AppContext appContext;
     private static volatile RedisProber redisProber;
 
@@ -100,7 +112,7 @@ public class RedisApp implements QingzhouApp {
                 chain.doFilter();
                 return;
             }
-            RedisUtil util = redisUtil;
+            RedisUtil util = selected.util;
             if (util == null || !util.isConnected()) {
                 request.getResponse()
                         .success(false)
@@ -183,10 +195,7 @@ public class RedisApp implements QingzhouApp {
         if (alertStore != null) {
             alertStore.saveSnapshot();
         }
-        if (redisUtil != null) {
-            redisUtil.close();
-            redisUtil = null;
-        }
+        closeSelection();
         AsyncTaskExecutor.shutdown();
     }
 
@@ -214,10 +223,9 @@ public class RedisApp implements QingzhouApp {
      */
     private static synchronized void refreshInstances() {
         RedisProber.Result result = redisProber.probe();
-        instances.clear();
-        instances.putAll(result.instances);
+        instances = new ConcurrentHashMap<>(result.instances);
 
-        String keep = currentInstanceName;
+        String keep = selected.id;
         if (keep != null && instances.containsKey(keep)) {
             return;
         }
@@ -262,7 +270,7 @@ public class RedisApp implements QingzhouApp {
             entry.setOperationType(action);
             entry.setTargetType(model);
             entry.setTargetId(request.getId() != null ? request.getId() : "");
-            entry.setInstanceName(currentInstanceName != null ? currentInstanceName : "");
+            entry.setInstanceName(Objects.toString(selected.id, ""));
             entry.setResult(success ? "成功" : "失败");
             entry.setDetail(success ? request.getParameter("detail") : (error != null ? error : "执行失败"));
             auditStore.log(entry);
@@ -336,11 +344,11 @@ public class RedisApp implements QingzhouApp {
     }
 
     public static RedisUtil getRedisUtil() {
-        return redisUtil;
+        return selected.util;
     }
 
     public static String getCurrentInstanceName() {
-        return currentInstanceName;
+        return selected.id;
     }
 
     public static Map<String, Map<String, String>> getInstances() {
@@ -351,7 +359,8 @@ public class RedisApp implements QingzhouApp {
      * 当前选中实例的部署形态；未选中返回 null。
      */
     public static String getCurrentTopology() {
-        Map<String, String> config = currentInstanceName != null ? instances.get(currentInstanceName) : null;
+        String name = selected.id;
+        Map<String, String> config = name != null ? instances.get(name) : null;
         return config != null ? config.getOrDefault("topology", "standalone") : null;
     }
 
@@ -385,9 +394,8 @@ public class RedisApp implements QingzhouApp {
             throw new Exception("连接失败: " + e.getMessage(), e);
         }
 
-        RedisUtil oldUtil = redisUtil;
-        redisUtil = newUtil;
-        currentInstanceName = id;
+        RedisUtil oldUtil = selected.util;
+        selected = new Selection(id, newUtil);
         if (oldUtil != null) {
             try {
                 oldUtil.close();
@@ -399,12 +407,14 @@ public class RedisApp implements QingzhouApp {
         MemoryAnalysis.clearCache();
     }
 
+    private static void closeSelection() {
+        RedisUtil util = selected.util;
+        selected = Selection.NONE;
+        if (util != null) util.close();
+    }
+
     public static synchronized void deactivateInstance() {
-        if (redisUtil != null) {
-            redisUtil.close();
-            redisUtil = null;
-        }
-        currentInstanceName = null;
+        closeSelection();
         persistActiveId(null);
         MemoryAnalysis.clearCache();
     }

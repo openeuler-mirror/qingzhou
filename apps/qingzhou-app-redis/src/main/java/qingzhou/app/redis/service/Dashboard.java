@@ -152,7 +152,8 @@ public class Dashboard extends RedisModelBase implements Monitor {
         Map<String, String> data = new LinkedHashMap<>();
         data.put("statsTime", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
 
-        Map<String, String> info = getRedisUtil().getAggregatedInfo();
+        RedisUtil util = getRedisUtil();
+        Map<String, String> info = util.getAggregatedInfo();
         fillBaseMetrics(data, info);
         fillAlertSummary(data);
 
@@ -174,10 +175,10 @@ public class Dashboard extends RedisModelBase implements Monitor {
         // 按形态补充：单机不出现复制组；集群出现集群组；主从/哨兵出现复制组
         String topology = RedisApp.getCurrentTopology();
         if (topology != null && !"standalone".equals(topology)) {
-            fillReplication(data);
+            fillReplication(data, util);
         }
         if ("cluster".equals(topology)) {
-            fillCluster(data);
+            fillCluster(data, util);
         }
 
         return data;
@@ -213,9 +214,9 @@ public class Dashboard extends RedisModelBase implements Monitor {
         }
     }
 
-    private void fillReplication(Map<String, String> data) {
+    private void fillReplication(Map<String, String> data, RedisUtil util) {
         try {
-            Map<String, String> repl = getRedisUtil().infoSection("replication");
+            Map<String, String> repl = util.infoSection("replication");
             String role = repl.get("role");
             if (role == null) return;
             data.put("replRole", role);
@@ -231,8 +232,8 @@ public class Dashboard extends RedisModelBase implements Monitor {
         }
     }
 
-    private void fillCluster(Map<String, String> data) {
-        String clusterInfo = getRedisUtil().clusterInfo();
+    private void fillCluster(Map<String, String> data, RedisUtil util) {
+        String clusterInfo = util.clusterInfo();
         if (clusterInfo == null) return;
         put(data, "clusterState", kv(clusterInfo, "cluster_state"));
         put(data, "clusterKnownNodes", kv(clusterInfo, "cluster_known_nodes"));
