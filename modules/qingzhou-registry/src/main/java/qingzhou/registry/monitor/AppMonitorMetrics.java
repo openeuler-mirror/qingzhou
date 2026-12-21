@@ -148,9 +148,8 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
     }
 
     @Override
-    protected Set<Metric> additionalMetrics(int targetCount) {
+    protected Set<Metric> additionalMetrics() {
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("monitor_targets", targetCount, Metric.Type.GAUGE));
         errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
                 Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
         // 同轮其他模型可能已确认实例发生变化，不把上一个实例的失败次数发布给新实例。
