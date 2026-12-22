@@ -178,22 +178,23 @@ public class RegistryImplTest {
             Assert.assertEquals(first.get(APP_CODE_1 + "/steady"), Double.valueOf(1));
             Assert.assertEquals(first.get(APP_CODE_1 + "/recovery"), Double.valueOf(1));
 
-            // 等第二轮快照发布后再放开第一轮的三个超时调用。
-            Map<String, Double> second = targetFailures(awaitSnapshot(monitor, "monitor_errors_total", 4));
-            Assert.assertEquals(second.size(), 2, second.toString());
+            // 第一轮的三个超时调用尚未退出，第二轮只有 steady 新增失败响应。
+            Map<String, Double> second = targetFailures(awaitSnapshot(monitor, "monitor_errors_total", 3));
+            Assert.assertEquals(second.size(), 4, second.toString());
             Assert.assertEquals(second.get(APP_CODE_1 + "/steady"), Double.valueOf(2));
-            Assert.assertEquals(second.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(2));
+            for (String model : Arrays.asList("lateSuccess", "lateException", "lateResponse")) {
+                Assert.assertEquals(calls.get(model), Integer.valueOf(1), model);
+                Assert.assertEquals(second.get(APP_CODE_1 + "/" + model), Double.valueOf(1), model);
+            }
             release.complete(null);
             Assert.assertTrue(lateValue.await(10, TimeUnit.SECONDS), "旧调用尚未生成样本");
 
-            // 第三轮新增五个失败响应，另一个来自第一轮迟到的 lateResponse。
-            Set<Metric> third = awaitSnapshot(monitor, "monitor_errors_total", 10);
+            // 第三轮新增三个失败响应，另一个来自第一轮迟到的 lateResponse。
+            Set<Metric> third = awaitSnapshot(monitor, "monitor_errors_total", 7);
             Map<String, Double> failures = targetFailures(third);
-            Assert.assertEquals(failures.size(), 5, failures.toString());
+            Assert.assertEquals(failures.size(), 3, failures.toString());
             Assert.assertEquals(failures.get(APP_CODE_1 + "/steady"), Double.valueOf(3), failures.toString());
-            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(3), failures.toString());
-            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateException"), Double.valueOf(1), failures.toString());
-            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateResponse"), Double.valueOf(1), failures.toString());
+            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(2), failures.toString());
             Assert.assertEquals(failures.get(APP_CODE_1 + "/recovery"), Double.valueOf(1), failures.toString());
             Assert.assertTrue(third.stream().anyMatch(m -> "monitor_collect_timeouts_total".equals(m.getName())
                     && m.getValue() == 3));
@@ -201,7 +202,7 @@ public class RegistryImplTest {
             Map<String, Double> errors = metricValuesByLabel(third, "monitor_errors_total", "stage");
             Assert.assertEquals(errors.size(), 2, errors.toString());
             Assert.assertEquals(errors.get("invoke"), Double.valueOf(1));
-            Assert.assertEquals(errors.get("response"), Double.valueOf(10));
+            Assert.assertEquals(errors.get("response"), Double.valueOf(7));
         } finally {
             release.complete(null);
             monitor.deactivate();

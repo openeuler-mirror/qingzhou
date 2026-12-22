@@ -54,20 +54,46 @@ public final class RedisProcessInfo {
         return IS_WINDOWS ? sampleWindows(pid) : sampleLinux(pid);
     }
 
+    // 同一端口重启后 PID 也可能复用。stat 的第 22 项为进程启动时刻，去掉 pid 和 comm 后下标为 19。
+    static long startTicks(String pid) {
+        if (pid == null) return -1;
+        String[] fields = statFields(pid);
+        try {
+            return fields.length > 19 ? Long.parseLong(fields[19]) : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    // 和 stat 中的启动时刻使用同一时间基准，不依赖系统日期或 Redis 主机时钟。
+    static long uptimeTicks() {
+        String line = firstLine("/proc/uptime");
+        if (line == null) return -1;
+        int separator = line.indexOf(' ');
+        if (separator < 1) return -1;
+        try {
+            return Math.round(Double.parseDouble(line.substring(0, separator)) * CLK_TCK);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static String[] statFields(String pid) {
+        String stat = firstLine("/proc/" + pid + "/stat");
+        if (stat == null) return new String[0];
+        int close = stat.lastIndexOf(')');
+        if (close < 1 || close + 2 >= stat.length()) return new String[0];
+        return stat.substring(close + 2).split("\\s+");
+    }
+
     private static Sample sampleLinux(String pid) {
         try {
             Sample sample = new Sample();
-            String stat = firstLine("/proc/" + pid + "/stat");
-            if (stat != null) {
-                int close = stat.lastIndexOf(')');
-                if (close > 0 && close + 1 < stat.length()) {
-                    String[] fields = stat.substring(close + 2).split("\\s+");
-                    if (fields.length > 12) {
-                        long utime = Long.parseLong(fields[11]);
-                        long stime = Long.parseLong(fields[12]);
-                        sample.cpuSeconds = (utime + stime) / (double) CLK_TCK;
-                    }
-                }
+            String[] fields = statFields(pid);
+            if (fields.length > 12) {
+                long utime = Long.parseLong(fields[11]);
+                long stime = Long.parseLong(fields[12]);
+                sample.cpuSeconds = (utime + stime) / (double) CLK_TCK;
             }
             for (String line : readLines("/proc/" + pid + "/status")) {
                 if (line.startsWith("VmRSS:")) {
