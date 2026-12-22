@@ -419,6 +419,20 @@ public class RegistryImplTest {
         Assert.assertEquals(registry.clearOfflineInstances(), 0);
     }
 
+    @Test
+    public void clearOfflineInstances_registryDataVersion_changed() throws InterruptedException {
+        RegistryImpl registry = newRegistry();
+        registry.addRemoteInstance(newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1));
+        registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
+        long before = registry.getRegistryDataVersion();
+
+        Thread.sleep(10);
+        Assert.assertEquals(registry.clearOfflineInstances(), 1);
+
+        // 离线记录是应用列表与离线操作的数据来源：清理后版本必须递增，否则各端缓存不失效
+        Assert.assertTrue(registry.getRegistryDataVersion() > before);
+    }
+
     // ===================== 远程应用列表与远程 AppStub =====================
 
     @Test
@@ -464,6 +478,30 @@ public class RegistryImplTest {
     @Test
     public void getRemoteApp_unknownInstanceId_returnNull() {
         RegistryImpl registry = newRegistry();
+
+        Assert.assertNull(registry.getRemoteApp(REMOTE_INSTANCE_ID, APP_CODE_1));
+    }
+
+    @Test
+    public void getRemoteApp_offlineInstance_returnStub() {
+        RegistryImpl registry = newRegistry();
+        registry.addRemoteInstance(newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1));
+        registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
+
+        // 心跳中断的实例可能仍然存活：离线记录仍能取到应用桩
+        AppStubRemote remoteApp = registry.getRemoteApp(REMOTE_INSTANCE_ID, APP_CODE_1);
+
+        Assert.assertNotNull(remoteApp);
+        Assert.assertEquals(remoteApp.getAppMeta().getApp().code, APP_CODE_1);
+    }
+
+    @Test
+    public void getRemoteApp_offlineInstanceAfterClear_returnNull() {
+        RegistryImpl registry = newRegistry();
+        registry.addRemoteInstance(newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1));
+        registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
+
+        registry.clearOfflineInstances();
 
         Assert.assertNull(registry.getRemoteApp(REMOTE_INSTANCE_ID, APP_CODE_1));
     }
