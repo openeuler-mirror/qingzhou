@@ -12,9 +12,7 @@ import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
-import qingzhou.http.client.HttpMethod;
-import qingzhou.http.client.Request;
-import qingzhou.http.client.Response;
+import qingzhou.http.client.*;
 import qingzhou.registry.AppStubRemote;
 import qingzhou.registry.Constants;
 
@@ -58,7 +56,7 @@ class AppStubRemoteImpl implements AppStubRemote {
             byte[] data = registry.json.toJson(request).getBytes(StandardCharsets.UTF_8);
             byte[] aad = registry.agentDomainService.aadForAgent(instanceInfo.getId(), Constants.REMOTE_INVOKE_URI);
             byte[] encrypted = cipher.encrypt(data, aad);
-            Response response = registry.httpClient.send(post(invokeUrl, encrypted));
+            Response response = registry.httpClient.send(buildRequest(invokeUrl, encrypted));
             if (response.getStatus() == 200) {
                 byte[] responseBody = response.getBody();
                 if (responseBody != null && responseBody.length > 0) {
@@ -78,7 +76,7 @@ class AppStubRemoteImpl implements AppStubRemote {
         }
     }
 
-    private Request post(String url, byte[] body) {
+    private Request buildRequest(String url, byte[] body) {
         Request request = registry.httpClient.buildRequest(url).method(HttpMethod.POST).body(body);
         if (offline) request.connectTimeout(OFFLINE_CONNECT_TIMEOUT_MILLIS);
         return request;
@@ -159,7 +157,7 @@ class AppStubRemoteImpl implements AppStubRemote {
         byte[] encrypted = cipher.encrypt(chunk, aad);
         String url = uploadUrl + "?" + Constants.REMOTE_PARAMETER_FILE_KEY + "=" + encode(key)
                 + "&" + Constants.REMOTE_PARAMETER_FILE_OFFSET + "=" + offset;
-        Response response = registry.httpClient.send(post(url, encrypted));
+        Response response = registry.httpClient.send(buildRequest(url, encrypted));
         if (response.getStatus() != 200) {
             throw new IllegalStateException("upload failed [" + response.getStatus() + "]: " + uploadUrl);
         }

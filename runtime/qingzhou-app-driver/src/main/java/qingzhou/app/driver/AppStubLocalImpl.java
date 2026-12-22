@@ -3,7 +3,6 @@ package qingzhou.app.driver;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.*;
-import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
 import qingzhou.api.*;
@@ -14,20 +13,18 @@ import qingzhou.registry.AppStubLocal;
 import qingzhou.registry.I18nService;
 
 class AppStubLocalImpl implements AppStubLocal {
-    private final AppContextImpl appContext;
-    private final LocalMonitorTarget selection;
-    private final List<ActionFilter> systemFilters;
-    // 持有实时列表而非构造期快照：应用在启动之后新增的拦截器不应静默失效
-    private final List<ActionFilter> appFilters;
-
     // 默认 action 由转换器按 DefaultAction 方法名生成，按名索引一次即可
     private static final Map<String, Method> DEFAULT_ACTION_METHODS = Arrays.stream(DefaultAction.class.getMethods())
             .filter(m -> m.getParameterCount() == 2 && m.getParameterTypes()[1] == Request.class)
             .collect(Collectors.toMap(Method::getName, m -> m));
 
+    private final AppContextImpl appContext;
+    private final List<ActionFilter> systemFilters;
+    // 持有实时列表而非构造期快照：应用在启动之后新增的拦截器不应静默失效
+    private final List<ActionFilter> appFilters;
+
     AppStubLocalImpl(AppContextImpl appContext) {
         this.appContext = appContext;
-        this.selection = LocalMonitorTarget.of(appContext);
 
         I18nService i18nService = appContext.getService(I18nService.class);
         systemFilters = Collections.singletonList(new Validation(i18nService));
@@ -45,17 +42,7 @@ class AppStubLocalImpl implements AppStubLocal {
     }
 
     @Override
-    public String monitorTarget(boolean refresh) {
-        return selection == null ? null : selection.current(refresh);
-    }
-
-    @Override
     public void invokeApp(RequestImpl request) throws Throwable {
-        invokeApp(request, null);
-    }
-
-    @Override
-    public void invokeApp(RequestImpl request, BooleanSupplier stillCurrent) throws Throwable {
         for (Model m : appContext.appMeta.getApp().models) {
             if (m.code.equals(request.getModel())) {
                 for (ModelAction a : m.actions) {
@@ -73,10 +60,8 @@ class AppStubLocalImpl implements AppStubLocal {
                                     systemFilters.get(next).doFilter(request, this);
                                 } else if (next - systemFilters.size() < appFilters.size()) {
                                     appFilters.get(next - systemFilters.size()).doFilter(request, this);
-                                } else if (stillCurrent == null || stillCurrent.getAsBoolean()) {
-                                    invokeAction(request);
                                 } else {
-                                    request.getResponse().setSuccess(true);
+                                    invokeAction(request);
                                 }
                             }
                         };

@@ -72,7 +72,7 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
                 // TODO 分页模式（记录型）的模型暂不采集，直接跳过：记录型需按 id 逐条取数，分页实现评估后再开启
                 boolean isPageable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_PAGE.equals(action.code));
                 if (isMonitorable && !isPageable) {
-                    Target target = new Target(app, model, stub, false);
+                    Target target = new Target(app, model, stub);
                     Failure failure = failuresByTarget.get(target.key);
                     if (failure != null && target.equals(failure.target)) {
                         currentFailures.put(target.key, failure);
@@ -86,18 +86,6 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
     }
 
     @Override
-    boolean canSwitch(Target target) {
-        return target.instance instanceof String;
-    }
-
-    @Override
-    Target currentTarget(Target target, boolean refresh) {
-        AppStubLocal stub = registry.getLocalApp(target.app);
-        if (stub != target.stub || !AppStates.isRunning(stub.getAppMeta().getApp(), stub)) return null;
-        return new Target(target.app, target.model, stub, refresh);
-    }
-
-    @Override
     protected Set<Metric> collect(Target target) {
         // 后台定时任务调用，此处无法获取登录身份信息
         RequestImpl request = new RequestImpl();
@@ -105,9 +93,7 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         request.setModel(target.model.code);
         request.setAction(Constants.ACTION_CODE_MONITOR);
         try {
-            // 应用过滤器可能阻塞，执行模型前复核本轮是否仍需要这次调用。
-            target.stub.invokeApp(request, () -> isCollecting(target)
-                    && target.equals(currentTarget(target, true)) && isCollecting(target));
+            target.stub.invokeApp(request);
         } catch (Throwable e) {
             failed("invoke", target);
             logger.warn("failed to collect monitoring data of " + target + ": " + e.getMessage());
@@ -152,8 +138,6 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         Set<Metric> metrics = new HashSet<>();
         errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
                 Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
-        // 同轮其他模型可能已确认实例发生变化，不把上一个实例的失败次数发布给新实例。
-        failuresByTarget.values().removeIf(failure -> !failure.target.equals(currentTarget(failure.target, false)));
         failuresByTarget.forEach((key, failure) -> metrics.add(Metric.of("monitor_target_failures", failure.count,
                 Metric.Type.GAUGE, Collections.singletonMap("target", key))));
         return metrics;
@@ -199,49 +183,40 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         target.isFailed = true;
     }
 
-    private static String targetKey(String app, Model model) {
-        return app + "/" + model.code;
-    }
-
     private static final class Failure {
         final Target target;
         final long count;
 
-        private Failure(Target target, long count) {
+        Failure(Target target, long count) {
             this.target = target;
             this.count = count;
         }
     }
 
-    static final class Target {
+    public static final class Target {
         final String app;
         final Model model;
         final String key;
         final AppStubLocal stub;
-        final Object instance;
         boolean isFailed;
 
-        Target(String app, Model model, AppStubLocal stub, boolean refresh) {
+        Target(String app, Model model, AppStubLocal stub) {
             this.app = app;
             this.model = model;
-            this.key = targetKey(app, model);
+            this.key = app + "/" + model.code;
             this.stub = stub;
-            String selected = stub.monitorTarget(refresh);
-            // 普通探测型应用按进程区分，多实例应用以模型实际选中的目标为准。
-            this.instance = selected == null && stub.getAppMeta().getApp().detectionEnabled
-                    ? stub.getAppContext().getDetectedPid() : selected;
         }
 
         @Override
         public boolean equals(Object obj) {
             if (!(obj instanceof Target)) return false;
             Target other = (Target) obj;
-            return stub == other.stub && key.equals(other.key) && Objects.equals(instance, other.instance);
+            return stub == other.stub && key.equals(other.key);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(System.identityHashCode(stub), key, instance);
+            return Objects.hash(System.identityHashCode(stub), key);
         }
 
         @Override
