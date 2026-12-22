@@ -46,7 +46,7 @@ public class RegistryImpl implements Registry, MetricProvider {
 
     private final Map<String, InstanceInfo> remoteInstances = Collections.synchronizedMap(new LinkedHashMap<>());
 
-    // 最近下线的实例：键为主机:端口。只存基本字段，不保留应用元数据；访问须对该对象加锁
+    // 最近下线的实例：键为主机:端口。实例信息原样保留（含应用元数据与密钥），供实例中心展示与离线操作复用；访问须对该对象加锁
     private final LinkedHashMap<String, InstanceInfo> offlineInstances = new LinkedHashMap<>();
 
     @Activate
@@ -182,10 +182,22 @@ public class RegistryImpl implements Registry, MetricProvider {
     @Override
     public AppStubRemote getRemoteApp(String instanceId, String appCode) {
         InstanceInfo instanceInfo = remoteInstances.get(instanceId);
+        // 心跳中断的实例可能仍然存活：离线记录只读复用，调用失败由调用方容错
+        boolean offline = instanceInfo == null;
+        if (offline) instanceInfo = findOfflineInstance(instanceId);
         if (instanceInfo == null) return null;
         for (AppMeta appMeta : instanceInfo.getAppMetas()) {
             if (appMeta.getApp().code.equals(appCode)) {
-                return new AppStubRemoteImpl(this, instanceInfo, appMeta);
+                return new AppStubRemoteImpl(this, instanceInfo, appMeta, offline);
+            }
+        }
+        return null;
+    }
+
+    private InstanceInfo findOfflineInstance(String instanceId) {
+        synchronized (offlineInstances) {
+            for (InstanceInfo instanceInfo : offlineInstances.values()) {
+                if (instanceId.equals(instanceInfo.getId())) return instanceInfo;
             }
         }
         return null;
@@ -243,6 +255,8 @@ public class RegistryImpl implements Registry, MetricProvider {
         synchronized (offlineInstances) {
             int removed = offlineInstances.size();
             offlineInstances.clear();
+            // 离线记录是应用列表与离线操作的数据来源：内容变了必须递增版本，否则各端缓存不失效
+            if (removed > 0) registryDataVersion.incrementAndGet();
             return removed;
         }
     }
