@@ -1,4 +1,4 @@
-package qingzhou.ai.skill.mcp.connector;
+package qingzhou.ai.mcp.connector;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -20,7 +20,7 @@ import qingzhou.logger.Logger;
 /**
  * 按 mcp.json 动态注册技能：每个 MCP Server 注册为一个 SkillService。
  */
-@Component(configurationPid = "qingzhou-ai-skill-mcp-connector", configurationPolicy = ConfigurationPolicy.REQUIRE,
+@Component(configurationPid = "qingzhou-ai-mcp-connector", configurationPolicy = ConfigurationPolicy.REQUIRE,
         immediate = true, service = McpSkillRegistry.class) // 指标出口须按实现类引用技能清单
 public class McpSkillRegistry {
     @Reference
