@@ -35,6 +35,10 @@ public class HistoryMetricsCollector {
     private ScheduledExecutorService scheduler;
     private ExecutorService workers;
 
+    // 留存口径（start() 里定界后的值）：巡检接口回显给页面，说明统计覆盖的时间范围
+    private long intervalMillis;
+    private long retentionMillis;
+
     @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
     protected void bindMetricProvider(MetricProvider provider, Map<String, Object> properties) {
         providers.put(provider, (String) properties.get(MetricProvider.PROVIDER_ID));
@@ -50,6 +54,8 @@ public class HistoryMetricsCollector {
 
         long intervalMillis = TimeUnit.SECONDS.toMillis(configs.between("collect_interval_seconds", 5, 300, 30));
         long retentionMillis = TimeUnit.HOURS.toMillis(configs.between("retention_hours", 1, 72, 6));
+        this.intervalMillis = intervalMillis;
+        this.retentionMillis = retentionMillis;
         store.reset(retentionMillis, intervalMillis);
 
         workers = Executors.newCachedThreadPool(r -> daemonThread(r, "qz-metrics-provider"));
@@ -96,6 +102,50 @@ public class HistoryMetricsCollector {
         body.put("current", report.current);
         body.put("series", report.history);
         return body;
+    }
+
+    /**
+     * 系统巡检页面的数据：最近一次采集状态，以及各序列在时间范围内的统计（见 HistorySeriesStore.summarize）。
+     * 统计在请求时一次算完，不新增采集与存储；判定与展示由页面负责。
+     */
+    Map<String, Object> inspection(long from, long to, String lang) {
+        return inspection(from, to, lang, true);
+    }
+
+    /**
+     * 系统巡检页面的数据：最近一次采集状态，以及各序列在时间范围内的统计与分桶（见 HistorySeriesStore.summarize）。
+     * 统计在请求时一次算完，不新增采集与存储；判定由 InspectionEvaluator 完成。
+     * withText 为 false 时不带标题与说明，供巡检历史落盘（读取时按语言重新解析）。
+     */
+    Map<String, Object> inspection(long from, long to, String lang, boolean withText) {
+        // 窗口不超过留存时长：更早的采样已被留存策略丢弃，窗口按留存截断
+        long windowFrom = Math.max(from, to - retentionMillis);
+        Snapshot latest;
+        List<Map<String, Object>> items;
+        // 与 history 同一把锁：状态与留存要么整轮旧、要么整轮新
+        synchronized (store) {
+            latest = snapshot;
+            items = store.summarize(windowFrom, to, lang, withText, intervalMillis);
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("collectedAt", latest.collectedAt);
+        body.put("durationMillis", latest.durationMillis);
+        body.put("failedProviders", latest.failedProviders);
+        body.put("providers", MetricTextRegistry.providerTitles(lang));
+        body.put("intervalMillis", intervalMillis);
+        body.put("retentionMillis", retentionMillis);
+        body.put("from", windowFrom);
+        body.put("to", to);
+        body.put("items", items);
+        return body;
+    }
+
+    long intervalMillis() {
+        return intervalMillis;
+    }
+
+    long retentionMillis() {
+        return retentionMillis;
     }
 
     private void collect() {
