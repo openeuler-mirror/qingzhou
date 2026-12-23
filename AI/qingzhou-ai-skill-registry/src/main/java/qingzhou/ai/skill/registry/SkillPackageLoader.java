@@ -41,18 +41,22 @@ public class SkillPackageLoader {
         // 先全部解析再统一注册：解析期异常不会留下半套已注册技能
         List<SkillPackage> packages = new ArrayList<>();
         Set<String> names = new HashSet<>();
+        List<Path> zips = new ArrayList<>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(skillsDir, "*.zip")) {
-            for (Path file : stream) {
-                try {
-                    SkillPackage skill = SkillPackage.load(file, maxBytes);
-                    if (!names.add(skill.name())) {
-                        logger.warn("skip duplicated skill name [" + skill.name() + "] in " + file.getFileName());
-                        continue;
-                    }
-                    packages.add(skill);
-                } catch (Exception e) {
-                    logger.warn("skip invalid skill package [" + file.getFileName() + "]: " + e.getMessage());
+            stream.forEach(zips::add);
+        }
+        // 文件系统遍历顺序不稳定：重名时哪个包存活须跨机器可复现
+        zips.sort(Comparator.comparing(p -> p.getFileName().toString()));
+        for (Path file : zips) {
+            try {
+                SkillPackage skill = SkillPackage.load(file, maxBytes, logger);
+                if (!names.add(skill.name())) {
+                    logger.warn("skip duplicated skill name [" + skill.name() + "] in " + file.getFileName());
+                    continue;
                 }
+                packages.add(skill);
+            } catch (Exception e) {
+                logger.warn("skip invalid skill package [" + file.getFileName() + "]: " + e.getMessage());
             }
         }
 

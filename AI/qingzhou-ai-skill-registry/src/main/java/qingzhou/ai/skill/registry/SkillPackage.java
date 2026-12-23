@@ -12,6 +12,7 @@ import java.util.zip.ZipFile;
 import qingzhou.ai.PagedTextReader;
 import qingzhou.ai.SkillService;
 import qingzhou.ai.ToolService;
+import qingzhou.logger.Logger;
 
 /**
  * 技能包（zip）对应的静态技能：frontmatter 提供名称与描述，正文作为说明书；
@@ -24,6 +25,9 @@ final class SkillPackage implements SkillService {
     private static final String PARAMETER_PATH = "path";
     private static final String PARAMETER_OFFSET = "offset";
     private static final int READ_PAGE_CHARS = 8000; // 单次返回上限：文本页过大时模型无法消化，剩余部分由 offset 续读
+    private static final int MAX_TOTAL_BYTES = 4 * 1024 * 1024; // 包内文本总量上限：全部驻留内存，单文件限长挡不住海量小文件
+    private static final int MAX_FILES = 500; // 文本文件数上限：同时约束系统提示词中文件清单的规模
+    private static final int MAX_DESCRIPTION_CHARS = 1024; // Agent Skills 规范硬上限；description 常驻系统提示词
 
     private final String name;
     private final String description;
@@ -57,7 +61,7 @@ final class SkillPackage implements SkillService {
         return description;
     }
 
-    static SkillPackage load(Path zipFile, int maxBytes) throws IOException {
+    static SkillPackage load(Path zipFile, int maxBytes, Logger logger) throws IOException {
         try (ZipFile zip = new ZipFile(zipFile.toFile())) {
             Map<String, ZipEntry> entries = new TreeMap<>(); // 有序遍历，保证提示词里的文件清单稳定
             ZipEntry manifest = null;
@@ -67,7 +71,9 @@ final class SkillPackage implements SkillService {
                     if (manifest != null) throw new IllegalArgumentException("multiple " + MANIFEST + " found");
                     manifest = entry;
                 }
-                entries.put(entryName, entry);
+                if (entries.put(entryName, entry) != null) {
+                    logger.warn("duplicate zip entry [" + entryName + "] in " + zipFile.getFileName() + ", last one wins");
+                }
             }
             if (manifest == null) throw new IllegalArgumentException(MANIFEST + " not found");
 
@@ -84,6 +90,7 @@ final class SkillPackage implements SkillService {
             String manifestName = manifest.getName();
             String root = manifestName.substring(0, manifestName.lastIndexOf('/') + 1);
             Map<String, String> files = new LinkedHashMap<>();
+            int totalBytes = manifestBytes.length;
             for (Map.Entry<String, ZipEntry> entry : entries.entrySet()) {
                 String entryName = entry.getKey();
                 if (!entryName.startsWith(root) || entryName.equals(manifestName)) continue;
@@ -96,8 +103,20 @@ final class SkillPackage implements SkillService {
                 if (content == null) {
                     throw new IllegalArgumentException(relative + " exceeds " + maxBytes + " bytes");
                 }
+                totalBytes += content.length;
+                if (totalBytes > MAX_TOTAL_BYTES) {
+                    throw new IllegalArgumentException("package exceeds " + MAX_TOTAL_BYTES + " bytes in total");
+                }
                 String text = new String(content, StandardCharsets.UTF_8);
-                if (text.isEmpty() || text.indexOf('\u0000') >= 0 || text.indexOf('\uFFFD') >= 0) continue; // 跳过空文件与二进制
+                if (text.isEmpty()) continue;
+                if (text.indexOf('\u0000') >= 0 || text.indexOf('\uFFFD') >= 0) {
+                    // GBK 等非 UTF-8 文本按 UTF-8 解码必出替换符；静默消失无法排查，须留痕
+                    logger.warn("skip binary or non-UTF-8 file [" + relative + "] in " + zipFile.getFileName());
+                    continue;
+                }
+                if (files.size() >= MAX_FILES) {
+                    throw new IllegalArgumentException("package exceeds " + MAX_FILES + " files");
+                }
                 files.put(relative, text);
             }
             return new SkillPackage(head, files);
@@ -154,13 +173,14 @@ final class SkillPackage implements SkillService {
         }
     }
 
-    // frontmatter 仅取 name/description，其余键忽略；正文为第二个 --- 之后的全部内容，缺失即视为非法包
+    // frontmatter 仅取 name/description，其余键忽略；支持行内值与块标量（>/|），正文为第二个 --- 之后的全部内容
     private static final class Manifest {
         private final String name;
         private final String description;
         private final String body;
 
         private Manifest(String text) {
+            if (text.startsWith("\uFEFF")) text = text.substring(1); // Windows 记事本等写入的 UTF-8 BOM
             String[] lines = text.split("\\R", -1);
             if (!"---".equals(lines[0].trim())) {
                 throw new IllegalArgumentException("missing frontmatter in " + MANIFEST);
@@ -171,26 +191,75 @@ final class SkillPackage implements SkillService {
 
             String name = null;
             String description = null;
-            for (int i = 1; i < end; i++) {
-                int colon = lines[i].indexOf(':');
-                if (colon <= 0) continue;
-                String key = lines[i].substring(0, colon).trim();
-                if (!key.equals("name") && !key.equals("description")) continue;
+            int i = 1;
+            while (i < end) {
+                String line = lines[i];
+                int colon = line.indexOf(':');
+                if (colon <= 0) {
+                    i++;
+                    continue;
+                }
+                String key = line.substring(0, colon).trim();
+                if (!key.equals("name") && !key.equals("description")) {
+                    i++;
+                    continue;
+                }
 
-                String value = lines[i].substring(colon + 1).trim();
-                if (value.length() > 1 && (value.startsWith("\"") && value.endsWith("\"")
+                String value = line.substring(colon + 1).trim();
+                if (value.matches("[>|][+-]?")) {
+                    // 块标量：后续缩进行（含空行）属于值，Claude 官方示例的多行 description 常用此写法
+                    int from = i + 1;
+                    while (i + 1 < end && (lines[i + 1].trim().isEmpty()
+                            || Character.isWhitespace(lines[i + 1].charAt(0)))) i++;
+                    value = joinBlock(lines, from, i + 1, value.startsWith(">"));
+                } else if (value.length() > 1 && (value.startsWith("\"") && value.endsWith("\"")
                         || value.startsWith("'") && value.endsWith("'"))) {
                     value = value.substring(1, value.length() - 1);
                 }
                 if (key.equals("name")) name = value;
                 else description = value;
+                i++;
             }
-            if (name == null || description == null) {
+            if (name == null || description == null || description.isEmpty()) {
                 throw new IllegalArgumentException("missing name or description in " + MANIFEST);
+            }
+            if (description.length() > MAX_DESCRIPTION_CHARS) {
+                throw new IllegalArgumentException("description exceeds " + MAX_DESCRIPTION_CHARS + " characters");
             }
             this.name = name;
             this.description = description;
             this.body = String.join("\n", Arrays.copyOfRange(lines, end + 1, lines.length)).trim();
+        }
+
+        // 简化的块标量拼接：剥公共缩进；> 折叠为空格、| 保留换行；chomping 指示符统一按 trim 处理，描述场景足够
+        private static String joinBlock(String[] lines, int from, int to, boolean folded) {
+            int indent = Integer.MAX_VALUE;
+            for (int i = from; i < to; i++) {
+                String line = lines[i];
+                if (line.trim().isEmpty()) continue;
+                int lead = 0;
+                while (lead < line.length() && Character.isWhitespace(line.charAt(lead))) lead++;
+                indent = Math.min(indent, lead);
+            }
+            if (indent == Integer.MAX_VALUE) indent = 0;
+
+            StringBuilder joined = new StringBuilder();
+            for (int i = from; i < to; i++) {
+                String line = lines[i];
+                String stripped = line.substring(Math.min(indent, line.length()));
+                if (folded) {
+                    if (stripped.trim().isEmpty()) {
+                        joined.append('\n');
+                    } else {
+                        if (joined.length() > 0 && joined.charAt(joined.length() - 1) != '\n') joined.append(' ');
+                        joined.append(stripped.trim());
+                    }
+                } else {
+                    if (joined.length() > 0) joined.append('\n');
+                    joined.append(stripped);
+                }
+            }
+            return joined.toString().trim();
         }
     }
 }
