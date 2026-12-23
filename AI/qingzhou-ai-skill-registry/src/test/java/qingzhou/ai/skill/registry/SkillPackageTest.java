@@ -6,11 +6,8 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -165,6 +162,155 @@ public class SkillPackageTest {
         Assert.assertEquals(first.substring(0, 8000).length() + second.length(), 9000);
     }
 
+    @Test
+    public void directoryWithManifestAtRoot() throws Exception {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("SKILL.md", manifest("demo", "示例技能"));
+        files.put("guide.md", "使用指南");
+        files.put("sub/api.md", "接口说明");
+        files.put("deep/a/b.txt", "深层参考");
+        Path root = dir(files);
+        try {
+            SkillPackage skill = SkillRegistry.loadDir(root, MAX_BYTES, recordingLogger());
+            Assert.assertEquals(skill.name(), "demo");
+            Assert.assertTrue(skill.instruction().contains("guide.md"));
+            Assert.assertTrue(skill.instruction().contains("sub/api.md"));
+            Assert.assertFalse(skill.instruction().contains("deep/a/b.txt"));
+            Assert.assertEquals(readFile(skill, "deep/a/b.txt", null), "深层参考");
+            Assert.assertTrue(warnings.isEmpty());
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    @Test
+    public void directoryWithWrapperFolder() throws Exception {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("wrapper/SKILL.md", manifest("demo", "示例"));
+        files.put("wrapper/guide.md", "指南");
+        Path root = dir(files);
+        try {
+            SkillPackage skill = SkillRegistry.loadDir(root, MAX_BYTES, recordingLogger());
+            Assert.assertEquals(skill.name(), "demo");
+            Assert.assertEquals(readFile(skill, "guide.md", null), "指南"); // 根目录前缀被剥掉
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    @Test
+    public void hiddenDirectoryAndFilesAreSkipped() throws Exception {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("SKILL.md", manifest("demo", "示例"));
+        files.put(".git/config", "git 配置");
+        files.put(".hidden", "隐藏文件");
+        Path root = dir(files);
+        try {
+            SkillPackage skill = SkillRegistry.loadDir(root, MAX_BYTES, recordingLogger());
+            Assert.assertFalse(skill.instruction().contains(".git"));
+            Assert.assertFalse(skill.instruction().contains(".hidden"));
+            Assert.assertTrue(warnings.isEmpty());
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    @Test
+    public void directoryBinaryFileIsSkippedWithWarning() throws Exception {
+        Path root = dir(java.util.Collections.singletonMap("SKILL.md", manifest("demo", "示例")));
+        try {
+            Files.write(root.resolve("blob.bin"), new byte[]{'a', 0, 'b'});
+            SkillPackage skill = SkillRegistry.loadDir(root, MAX_BYTES, recordingLogger());
+            Assert.assertEquals(skill.name(), "demo");
+            Assert.assertEquals(warnings.size(), 1);
+            Assert.assertTrue(warnings.get(0).contains("blob.bin"));
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    @Test
+    public void directorySymlinkIsSkipped() throws Exception {
+        Path outside = Files.createTempFile("skill-outside", ".txt");
+        Files.write(outside, "外部内容".getBytes(StandardCharsets.UTF_8));
+        Path root = dir(java.util.Collections.singletonMap("SKILL.md", manifest("demo", "示例")));
+        try {
+            Files.createSymbolicLink(root.resolve("link.txt"), outside);
+            SkillPackage skill = SkillRegistry.loadDir(root, MAX_BYTES, recordingLogger());
+            Assert.assertFalse(skill.instruction().contains("link.txt"));
+        } finally {
+            deleteTree(root);
+            Files.deleteIfExists(outside);
+        }
+    }
+
+    @Test
+    public void directoryWithoutManifestIsRejected() throws Exception {
+        Path root = dir(java.util.Collections.singletonMap("guide.md", "指南"));
+        try {
+            SkillRegistry.loadDir(root, MAX_BYTES, recordingLogger());
+            Assert.fail("expected missing SKILL.md to be rejected");
+        } catch (IllegalArgumentException e) {
+            Assert.assertTrue(e.getMessage().contains("SKILL.md not found"));
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    @Test
+    public void directoryWithMultipleManifestsIsRejected() throws Exception {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("SKILL.md", manifest("demo", "示例"));
+        files.put("sub/SKILL.md", manifest("other", "嵌套"));
+        Path root = dir(files);
+        try {
+            SkillRegistry.loadDir(root, MAX_BYTES, recordingLogger());
+            Assert.fail("expected multiple SKILL.md to be rejected");
+        } catch (IllegalArgumentException e) {
+            Assert.assertTrue(e.getMessage().contains("multiple SKILL.md"));
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    @Test
+    public void directoryOversizedFileIsRejected() throws Exception {
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("SKILL.md", manifest("demo", "示例"));
+        files.put("big.txt", repeat("x", MAX_BYTES + 1));
+        Path root = dir(files);
+        try {
+            SkillRegistry.loadDir(root, MAX_BYTES, recordingLogger());
+            Assert.fail("expected oversized file to be rejected");
+        } catch (IllegalArgumentException e) {
+            Assert.assertTrue(e.getMessage().contains("exceeds"));
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    private static Path dir(Map<String, String> files) throws IOException {
+        Path root = Files.createTempDirectory("skill-dir-test");
+        for (Map.Entry<String, String> entry : files.entrySet()) {
+            Path file = root.resolve(entry.getKey());
+            Files.createDirectories(file.getParent());
+            Files.write(file, entry.getValue().getBytes(StandardCharsets.UTF_8));
+        }
+        return root;
+    }
+
+    private static void deleteTree(Path root) throws IOException {
+        if (!Files.exists(root)) return;
+        try (Stream<Path> walk = Files.walk(root)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.delete(path);
+                } catch (IOException ignored) {
+                }
+            });
+        }
+    }
+
     private static String manifest(String name, String description) {
         return "---\nname: " + name + "\ndescription: " + description + "\n---\n# 使用说明\n正文";
     }
@@ -178,7 +324,7 @@ public class SkillPackageTest {
     private SkillPackage loadBytes(Map<String, byte[]> entries) throws IOException {
         Path zip = zip(entries);
         try {
-            return SkillPackage.load(zip, MAX_BYTES, recordingLogger());
+            return SkillRegistry.loadZip(zip, MAX_BYTES, recordingLogger());
         } finally {
             Files.deleteIfExists(zip);
         }
@@ -227,9 +373,14 @@ public class SkillPackageTest {
                         return null;
                     }
                     if (method.getName().startsWith("is") && method.getReturnType() == boolean.class) return false;
-                    if ("hashCode".equals(method.getName())) return System.identityHashCode(proxy);
-                    if ("equals".equals(method.getName())) return args != null && args.length > 0 && proxy == args[0];
-                    if ("toString".equals(method.getName())) return "stub";
+                    switch (method.getName()) {
+                        case "hashCode":
+                            return System.identityHashCode(proxy);
+                        case "equals":
+                            return args != null && args.length > 0 && proxy == args[0];
+                        case "toString":
+                            return "stub";
+                    }
                     return null;
                 });
     }

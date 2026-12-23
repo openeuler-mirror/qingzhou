@@ -113,9 +113,6 @@ public final class MetricTextRegistry {
                 new MetricText("tool_forbidden_total", "工具拒绝调用总数", "被授权链拒绝的工具调用次数", "Tool Forbidden Total", "Tool calls denied by the authorization chain"),
                 new MetricText("tool_failures_total", "工具失败总数", "工具内部执行失败的工具调用次数", "Tool Failures Total", "Tool calls that failed inside the tool"));
 
-        put(texts, "ai_skill", "AI 技能包", "AI Skill",
-                new MetricText("packages", "技能包数量", "从 conf/skills 目录注册的技能包数量（内置技能不计入）", "Packages", "Skill packages registered from the conf/skills directory (built-in skills not counted)"));
-
         put(texts, "ai_mcp_connector", "MCP 技能连接器", "MCP Skill Connector",
                 new MetricText("servers_registered", "已注册服务器数", "以技能方式注册的 MCP 服务器数", "Servers Registered", "MCP servers registered as skills"),
                 new MetricText("tools_cached", "缓存工具数", "各服务器缓存中持有的 MCP 工具数", "Tools Cached", "MCP tools held in the per-server cache"),
