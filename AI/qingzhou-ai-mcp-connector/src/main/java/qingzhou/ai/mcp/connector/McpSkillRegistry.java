@@ -43,9 +43,9 @@ public class McpSkillRegistry {
         int readTimeoutMs = Math.toIntExact(TimeUnit.SECONDS.toMillis(
                 new Configs(config).between("read_timeout_seconds", 1, 600, 60)));
         Path mcpFile = Paths.get(config.get("qingzhou.instance"), "conf", "mcp.json");
-        for (McpConfig server : McpConfig.load(mcpFile, json, crypto)) {
+        for (McpConfig server : McpConfig.load(mcpFile, json, crypto, logger)) {
             McpClient client = new McpClient(server, httpClient, json, logger, qzVersion, readTimeoutMs);
-            McpSkillService skill = new McpSkillService(server, client, logger);
+            McpSkillService skill = new McpSkillService(server, client, logger, json);
 
             Hashtable<String, Object> properties = new Hashtable<>();
             properties.put(SkillService.SKILL_NAME, server.id);

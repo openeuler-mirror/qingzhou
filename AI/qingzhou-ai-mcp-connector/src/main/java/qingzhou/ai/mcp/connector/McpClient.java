@@ -17,6 +17,7 @@ final class McpClient {
     private static final String PROTOCOL_HEADER = "MCP-Protocol-Version";
     private static final int ERROR_BODY_CHARS = 200;
     private static final int MAX_RESULT_CHARS = 20_000;
+    private static final int MAX_TOOL_PAGES = 100; // 外部服务器行为不可信：分页不收敛时不得死循环
 
     private final McpConfig config;
     private final HttpClient httpClient;
@@ -41,18 +42,32 @@ final class McpClient {
     List<Map<String, Object>> listTools() throws Exception {
         return withSession(() -> {
             List<Map<String, Object>> tools = new ArrayList<>();
+
+            Set<String> seenCursors = new HashSet<>();
             String cursor = null;
-            do {
+            for (int page = 0; page < MAX_TOOL_PAGES; page++) {
                 Map<String, Object> params = cursor == null ? null : Collections.singletonMap("cursor", cursor);
                 Map<String, Object> result = request("tools/list", params);
-                Object page = result.get("tools");
-                if (page instanceof List) {
-                    for (Object item : (List<?>) page) {
+
+                Object items = result.get("tools");
+                if (items instanceof List) {
+                    for (Object item : (List<?>) items) {
                         if (item instanceof Map) tools.add((Map<String, Object>) item);
                     }
                 }
-                cursor = text(result.get("nextCursor"));
-            } while (cursor != null && !cursor.isEmpty());
+                String next = text(result.get("nextCursor"));
+                if (next == null || next.isEmpty()) return tools;
+
+                if (!seenCursors.add(next)) { // 重复 cursor 即不收敛，保留已收集部分并告警
+                    logger.warn("mcp server [" + config.id + "] tools/list returned a repeated cursor, "
+                            + "stopping pagination with " + tools.size() + " tools");
+                    return tools;
+                }
+                cursor = next;
+            }
+            
+            logger.warn("mcp server [" + config.id + "] tools/list exceeded " + MAX_TOOL_PAGES
+                    + " pages, stopping pagination with " + tools.size() + " tools");
             return tools;
         });
     }
