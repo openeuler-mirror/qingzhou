@@ -1,7 +1,5 @@
 package qingzhou.ai.mcp.connector;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -12,7 +10,6 @@ import qingzhou.logger.Logger;
 
 final class McpSkillService implements SkillService {
     private static final int MAX_NAME_LENGTH = 64; // OpenAI function name 约束
-    private static final int NAME_HASH_CHARS = 8; // 截断防碰撞的短哈希长度（十六进制字符数）
     private static final int MAX_SCHEMA_CHARS = 2000; // 附加 schema 的限长，避免工具声明过长挤占上下文
     private static final Pattern ILLEGAL_CHAR = Pattern.compile("[^a-zA-Z0-9_-]");
 
@@ -96,19 +93,12 @@ final class McpSkillService implements SkillService {
         return declared;
     }
 
-    // 直接截断会让共享长前缀的工具同名，上游按重名跳过后工具静默消失；以全名短哈希收尾保证确定性唯一
+    // 直接截断会让共享长前缀的工具同名，上游按重名跳过后工具静默消失；以全名短哈希收尾保证确定性唯一。
+    // 纯标识符去重非安全场景：String.hashCode 由 Java 规范固定，跨 JVM 确定，32 位与截断后的密码学哈希同级
     private static String exposeName(String name) {
         if (name.length() <= MAX_NAME_LENGTH) return name;
-
-        byte[] digest;
-        try {
-            digest = MessageDigest.getInstance("SHA-256").digest(name.getBytes(StandardCharsets.UTF_8));
-        } catch (Exception e) {
-            throw new IllegalStateException("SHA-256 unavailable", e); // JRE 规范保证可用，缺失即环境损坏
-        }
-        StringBuilder hash = new StringBuilder();
-        for (int i = 0; i < NAME_HASH_CHARS / 2; i++) hash.append(String.format("%02x", digest[i]));
-        return name.substring(0, MAX_NAME_LENGTH - NAME_HASH_CHARS - 1) + "_" + hash;
+        String hash = Integer.toHexString(name.hashCode()); // 最长 8 位十六进制，可能不足
+        return name.substring(0, MAX_NAME_LENGTH - hash.length() - 1) + "_" + hash;
     }
 
     // 参数含 type/description 以外的键（properties/items/enum/anyOf 等）即判定扁平化有信息丢失
