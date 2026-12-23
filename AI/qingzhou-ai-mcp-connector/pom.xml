@@ -4,10 +4,10 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>qingzhou</groupId>
-        <artifactId>qingzhou-ai-skills</artifactId>
+        <artifactId>AI</artifactId>
         <version>${revision}</version>
     </parent>
-    <artifactId>qingzhou-ai-skill-mcp-connector</artifactId>
+    <artifactId>qingzhou-ai-mcp-connector</artifactId>
     <packaging>bundle</packaging>
 
     <dependencies>
@@ -28,6 +28,11 @@
         </dependency>
         <dependency>
             <artifactId>qingzhou-common</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-ai</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>

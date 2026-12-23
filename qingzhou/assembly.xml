@@ -144,8 +144,7 @@
                 <include>${project.groupId}:qingzhou-ai-mcp-server</include>
                 <include>${project.groupId}:qingzhou-ai-chat</include>
                 <include>${project.groupId}:qingzhou-ai-memory</include>
-                <include>${project.groupId}:qingzhou-ai-skill-health-check</include>
-                <include>${project.groupId}:qingzhou-ai-skill-mcp-connector</include>
+                <include>${project.groupId}:qingzhou-ai-mcp-connector</include>
                 <include>${project.groupId}:qingzhou-ai-skill-registry</include>
             </includes>
             <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>

@@ -186,8 +186,8 @@ qingzhou-ai-memory.history_max_messages=注入模型的历史消息条数上限�
 # ai-skill-registry
 qingzhou-ai-skill-registry.doc_max_bytes=技能包 SKILL.md 的字节上限，超出则跳过该技能包，默认 98304（96KB），范围 1024~1048576
 
-# ai-skill-mcp-connector
-qingzhou-ai-skill-mcp-connector.read_timeout_seconds=单次 MCP 请求的读取超时，单位秒，范围 1~600，默认 60，超时按工具调用失败处理
+# ai-mcp-connector
+qingzhou-ai-mcp-connector.read_timeout_seconds=单次 MCP 请求的读取超时，单位秒，范围 1~600，默认 60，超时按工具调用失败处理
 
 # config
 qingzhou-config.remote.enabled=是否启用远程配置中心，启用后远程配置覆盖同名本地配置

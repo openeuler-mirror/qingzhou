@@ -1,4 +1,4 @@
-package qingzhou.ai.skill.mcp.connector;
+package qingzhou.ai.mcp.connector;
 
 import java.util.Collections;
 import java.util.HashSet;

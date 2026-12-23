@@ -192,7 +192,6 @@ public final class MetricTextRegistry {
                 new MetricText("remote_metrics_errors_total", "远程拉取错误总数", "失败的远程实例指标采集数", "Remote Metrics Errors Total", "Remote instance metric collections that failed"));
 
         put(texts, "app", "应用监控", "App Monitor",
-                new MetricText("monitor_targets", "监控目标数", "本轮抓取到的本地应用监控目标数", "Monitor Targets", "Local application monitoring targets fetched in this scrape"),
                 new MetricText("monitor_errors_total", "监控错误总数", "失败的监控采集数，按阶段", "Monitor Errors Total", "Monitoring collections that failed, by stage"),
                 new MetricText("monitor_target_failures", "目标失败次数", "各目标连续失败的监控采集次数", "Monitor Target Failures", "Consecutive failed monitoring collections, by target"),
                 new MetricText("monitor_age_seconds", "监控数据年龄", "距上次发布本地应用监控快照的秒数", "Monitor Age Seconds", "Seconds since the local application monitoring snapshot was last published"),

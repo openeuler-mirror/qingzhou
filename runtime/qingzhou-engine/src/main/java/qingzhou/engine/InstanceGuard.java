@@ -3,19 +3,10 @@ package qingzhou.engine;
 import java.io.File;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
+import java.nio.channels.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AccessDeniedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.nio.file.*;
+import java.util.concurrent.*;
 
 /**
  * 实例守卫：文件锁保证单实例单进程（冲突立即失败，而非静默等待 Felix 缓存锁）；
@@ -26,8 +17,6 @@ final class InstanceGuard {
     private static final String LOCK_FILE = "qingzhou.lock";
     private static final String PID_FILE = "qingzhou.pid";
     private static final String STOP_SIGNAL_FILE = "stop.signal";
-    private static final int PID_MOVE_RETRIES = 20;
-    private static final int PID_RETRY_MILLIS = 10;
 
     // 锁与通道须持有到进程结束：静态引用防止被回收；锁文件本身不删除，
     // 否则 Linux 下第二进程可对新建文件加锁，互斥即失效
@@ -58,7 +47,9 @@ final class InstanceGuard {
             // 必须先清理上次残留信号，否则可能误删新 PID 发布后收到的停止请求。
             stopSignalFile = tempDir.resolve(STOP_SIGNAL_FILE);
             Files.deleteIfExists(stopSignalFile);
+
             pidFile = publishPid(tempDir);
+
             lockChannel = channel;
             lock = fileLock;
         } catch (OverlappingFileLockException e) {
@@ -92,18 +83,21 @@ final class InstanceGuard {
     }
 
     private static Path replacePid(Path temp, Path target) throws IOException {
+        final int PID_REPLACE_RETRY_LIMIT = 20;
+        final long PID_REPLACE_RETRY_INTERVAL_MS = 10;
+        final boolean IS_WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
+
         for (int retry = 0; ; retry++) {
             try {
                 return Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AccessDeniedException e) {
-                // Windows 上旧 PID 文件被短暂打开时，原子替换会被拒绝。
-                if (retry >= PID_MOVE_RETRIES || !System.getProperty("os.name").startsWith("Windows")
-                        || !Files.isRegularFile(target)) throw e;
+                // Windows 上旧 PID 文件被短暂打开时，原子替换会被拒绝；仅在目标仍存在时有限重试
+                if (!IS_WINDOWS || retry >= PID_REPLACE_RETRY_LIMIT || !Files.isRegularFile(target)) throw e;
                 try {
-                    Thread.sleep(PID_RETRY_MILLIS);
+                    Thread.sleep(PID_REPLACE_RETRY_INTERVAL_MS);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
-                    throw new IOException("Interrupted while publishing PID", interrupted);
+                    throw new IOException("Interrupted while publishing PID to " + target, interrupted);
                 }
             }
         }
