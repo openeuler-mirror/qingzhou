@@ -33,10 +33,7 @@ public class JvmMetricProvider implements MetricProvider {
 
         ThreadMXBean threads = ManagementFactory.getThreadMXBean();
         metrics.add(Metric.of("threads_live", threads.getThreadCount(), GAUGE));
-        metrics.add(Metric.of("threads_daemon", threads.getDaemonThreadCount(), GAUGE));
         metrics.add(Metric.of("threads_peak", threads.getPeakThreadCount(), GAUGE));
-        metrics.add(Metric.of("classes_loaded_total",
-                ManagementFactory.getClassLoadingMXBean().getTotalLoadedClassCount(), COUNTER));
 
         // 按回收器分列：Young 与 Full 的耗时量级不同，合并成总量无法定界；label 值取值域由 JVM 实现固定，基数受控
         for (GarbageCollectorMXBean gc : ManagementFactory.getGarbageCollectorMXBeans()) {

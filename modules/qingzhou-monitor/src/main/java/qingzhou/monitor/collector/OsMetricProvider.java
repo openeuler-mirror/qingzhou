@@ -87,10 +87,9 @@ public class OsMetricProvider implements MetricProvider {
             metrics.add(Metric.of("memory_free_bytes", memory.freeBytes, GAUGE));
         }
 
-        // 交换区没有缓存可回收，空闲即可用，三项同出
+        // 交换区没有缓存可回收，空闲即可用；空闲量可由总量减已用得出，不单独输出
         if (memory.swapTotalBytes > 0 && memory.swapFreeBytes >= 0) {
             metrics.add(Metric.of("swap_total_bytes", memory.swapTotalBytes, GAUGE));
-            metrics.add(Metric.of("swap_free_bytes", memory.swapFreeBytes, GAUGE));
             metrics.add(Metric.of("swap_used_bytes", memory.swapTotalBytes - memory.swapFreeBytes, GAUGE));
         }
     }

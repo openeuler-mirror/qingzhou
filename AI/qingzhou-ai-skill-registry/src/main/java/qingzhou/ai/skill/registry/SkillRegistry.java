@@ -17,7 +17,7 @@ import qingzhou.common.Configs;
 import qingzhou.logger.Logger;
 
 /**
- * 按 conf/skills 下的技能包动态注册技能：投放 zip 即可上线
+ * 按 conf/skills 下的技能包动态注册技能：投放 zip 或目录即可上线
  */
 @Component(configurationPid = "qingzhou-ai-skill-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         immediate = true)

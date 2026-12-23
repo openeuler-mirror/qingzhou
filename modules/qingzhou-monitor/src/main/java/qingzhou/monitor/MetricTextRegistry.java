@@ -67,7 +67,6 @@ public final class MetricTextRegistry {
                 new MetricText("inflight_streams", "在途流式上传数", "当前持有并发许可的流式上传数", "Inflight Streams", "Streaming uploads currently holding a concurrency permit"),
                 new MetricText("reserved_bytes", "已预留请求体字节数", "当前为抵扣内存配额而预留的请求体总字节数", "Reserved Bytes", "Aggregated request-body bytes currently reserved against the memory quota"),
                 new MetricText("tracked_sources", "跟踪来源数", "当前被按来源限流器跟踪的远端主机数", "Tracked Sources", "Remote hosts currently tracked by the per-source limiter"),
-                new MetricText("routes", "已注册路由数", "当前已注册的 HTTP 路由数", "Routes", "HTTP routes currently registered"),
                 new MetricText("revoked_tokens", "已吊销令牌数", "已吊销但尚未过期的 Bearer 令牌数", "Revoked Tokens", "Bearer tokens revoked but not yet expired"),
                 new MetricText("locked_sources", "锁定来源数", "认证失败后当前被锁定的远端主机数", "Locked Sources", "Remote hosts currently locked out after authentication failures"),
                 new MetricText("locked_login_keys", "锁定登录密钥数", "凭证失败后当前被锁定的登录密钥数", "Locked Login Keys", "Login keys currently locked out after credential failures"),
@@ -97,7 +96,6 @@ public final class MetricTextRegistry {
 
         put(texts, "store", "存储", "Store",
                 new MetricText("entries", "存储键数", "存储当前持有的键数，按后端", "Entries", "Keys currently held by the store, by backend"),
-                new MetricText("instances", "存储实例数", "本进程创建的存储实例数，按后端", "Instances", "Store instances created in this process, by backend"),
                 new MetricText("temp_files", "临时文件数", "文件存储上被中断的原子写入遗留的文件数", "Temp Files", "Files left behind by interrupted atomic writes on file stores"),
                 new MetricText("scan_failures_total", "扫描失败总数", "本轮抓取中无法列出的文件存储目录数", "Scan Failures Total", "File store directories that could not be listed for this scrape"),
                 new MetricText("sweep_failures_total", "清理失败总数", "文件存储 TTL 清理任务失败的次数，非零说明过期清理可能已停摆", "Sweep Failures Total", "Failed file-store TTL sweeps; non-zero means expired-file cleanup may have stalled"));
@@ -108,14 +106,11 @@ public final class MetricTextRegistry {
                 new MetricText("worker_completed_total", "已完成请求总数", "工作线程池完成的工具请求数", "Worker Completed Total", "Tool requests completed by the worker pool"),
                 new MetricText("requests_rejected_total", "请求拒绝总数", "因工作线程池已满被拒绝的请求数", "Requests Rejected Total", "Requests rejected because the worker pool was full"),
                 new MetricText("requests_expired_total", "请求过期总数", "在工作队列等待超时的请求数", "Requests Expired Total", "Requests that waited in the worker queue beyond the queue timeout"),
-                new MetricText("tools_registered", "已注册工具数", "当前已注册的 MCP 工具数", "Tools Registered", "MCP tools currently registered"),
                 new MetricText("tool_calls_total", "工具调用总数", "通过 MCP 收到的工具调用次数", "Tool Calls Total", "Tool calls received over MCP"),
                 new MetricText("tool_forbidden_total", "工具拒绝调用总数", "被授权链拒绝的工具调用次数", "Tool Forbidden Total", "Tool calls denied by the authorization chain"),
                 new MetricText("tool_failures_total", "工具失败总数", "工具内部执行失败的工具调用次数", "Tool Failures Total", "Tool calls that failed inside the tool"));
 
         put(texts, "ai_mcp_connector", "MCP 技能连接器", "MCP Skill Connector",
-                new MetricText("servers_registered", "已注册服务器数", "以技能方式注册的 MCP 服务器数", "Servers Registered", "MCP servers registered as skills"),
-                new MetricText("tools_cached", "缓存工具数", "各服务器缓存中持有的 MCP 工具数", "Tools Cached", "MCP tools held in the per-server cache"),
                 new MetricText("requests_total", "请求总数", "发送到 MCP 服务器的 JSON-RPC 请求数", "Requests Total", "JSON-RPC requests sent to MCP servers"),
                 new MetricText("session_reconnects_total", "会话重连总数", "服务器断开后重新建立的 MCP 会话数", "Session Reconnects Total", "MCP sessions that were re-established after the server dropped them"),
                 new MetricText("failures_total", "失败总数", "失败的 MCP 连接器操作数，按原因", "Failures Total", "MCP connector operations that failed, by reason"));
@@ -146,9 +141,7 @@ public final class MetricTextRegistry {
                 new MetricText("memory_heap_committed_bytes", "堆内存已提交", "已提交给 JVM 的堆内存（字节）", "Memory Heap Committed Bytes", "Heap memory committed to the JVM in bytes"),
                 new MetricText("memory_non_heap_used_bytes", "非堆内存已使用", "当前已使用的非堆内存（字节）", "Memory Non Heap Used Bytes", "Non-heap memory currently used in bytes"),
                 new MetricText("threads_live", "存活线程数", "存活线程数", "Threads Live", "Live thread count"),
-                new MetricText("threads_daemon", "守护线程数", "存活的守护线程数", "Threads Daemon", "Live daemon thread count"),
                 new MetricText("threads_peak", "线程数峰值", "JVM 启动以来的存活线程数峰值", "Threads Peak", "Peak live thread count since JVM start"),
-                new MetricText("classes_loaded_total", "已加载类总数", "JVM 启动以来加载的类总数", "Classes Loaded Total", "Total number of classes loaded since JVM start"),
                 new MetricText("gc_collection_total", "GC 次数", "该收集器的垃圾回收总次数", "Gc Collection Total", "Total garbage collection count of the collector"),
                 new MetricText("gc_time_seconds_total", "GC 耗时", "该收集器的垃圾回收总耗时（秒）", "Gc Time Seconds Total", "Total garbage collection time in seconds of the collector"),
                 new MetricText("uptime_seconds", "JVM 运行时长", "JVM 运行时长（秒）", "Uptime Seconds", "JVM uptime in seconds"));
@@ -162,13 +155,11 @@ public final class MetricTextRegistry {
                 new MetricText("memory_total_bytes", "物理内存总量", "操作系统物理内存总量（字节）", "Memory Total Bytes", "Total physical memory of the operating system in bytes"),
                 new MetricText("memory_free_bytes", "物理内存空闲", "操作系统当前未被占用的物理内存（字节），不含可回收缓存", "Memory Free Bytes", "Physical memory not in use in bytes, excluding reclaimable cache"),
                 new MetricText("swap_total_bytes", "交换区总量", "交换区总量（字节），未启用交换区时无此值", "Swap Total Bytes", "Total swap space in bytes, absent when swap is not configured"),
-                new MetricText("swap_free_bytes", "交换区空闲", "交换区当前空闲量（字节）", "Swap Free Bytes", "Free swap space in bytes"),
                 new MetricText("swap_used_bytes", "交换区已用", "交换区已使用量（字节），持续增长说明物理内存承压", "Swap Used Bytes", "Swap space in use in bytes; steady growth means physical memory pressure"),
                 new MetricText("process_open_fds", "已打开文件描述符数", "本进程当前打开的文件描述符数，仅 Unix 平台有值", "Process Open Fds", "File descriptors currently open by this process, Unix only"),
                 new MetricText("process_max_fds", "文件描述符上限", "本进程可打开的文件描述符上限，仅 Unix 平台有值", "Process Max Fds", "Upper limit of file descriptors for this process, Unix only"));
 
         put(texts, "agent", "实例代理", "Instance Agent",
-                new MetricText("centers", "注册中心数", "该 Agent 配置的注册中心数", "Centers", "Registry centers configured for this agent"),
                 new MetricText("reregistrations_total", "重新注册总数", "本地实例指纹变化触发的完整注册次数", "Reregistrations Total", "Full registrations triggered because the local instance fingerprint changed"),
                 new MetricText("cipher_rebuilds_total", "密钥重建总数", "实例密钥变化触发的按实例密钥重建次数", "Cipher Rebuilds Total", "Per-instance ciphers rebuilt because the instance secret changed"),
                 new MetricText("invoke_total", "调用总数", "该 Agent 处理的调用请求数", "Invoke Total", "Invoke requests handled by this agent"),
@@ -196,7 +187,6 @@ public final class MetricTextRegistry {
 
         put(texts, "registry", "注册中心", "Registry",
                 new MetricText("remote_instances", "远程实例数", "当前已注册的远程实例数", "Remote Instances", "Remote instances currently registered"),
-                new MetricText("local_apps", "本地应用数", "本实例中注册的应用数", "Local Apps", "Applications registered in this instance"),
                 new MetricText("register_total", "注册总数", "处理的实例注册数，按类型", "Register Total", "Instance registrations handled, by type"),
                 new MetricText("instances_expired_total", "实例过期总数", "因心跳超时被逐出的远程实例数", "Instances Expired Total", "Remote instances evicted because their heartbeat timed out"),
                 new MetricText("remote_instances_stale", "过期远程实例数", "最后心跳已超过配置超时的远程实例数", "Remote Instances Stale", "Remote instances whose last heartbeat already exceeds the configured timeout"),

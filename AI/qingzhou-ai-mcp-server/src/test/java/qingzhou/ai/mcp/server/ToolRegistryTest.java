@@ -51,7 +51,7 @@ public class ToolRegistryTest {
         } catch (IllegalArgumentException e) {
             Assert.assertTrue(e.getMessage().contains("same"));
         }
-        Assert.assertEquals(registry.size(), 1);
+        Assert.assertEquals(registry.schemas().size(), 1);
     }
 
     @Test
@@ -60,7 +60,7 @@ public class ToolRegistryTest {
         ToolService service = newService();
         registry.put(new ToolCache(service, properties("t", "旧描述"), new ToolParameterParserImpl()));
         registry.put(new ToolCache(service, properties("t", "新描述"), new ToolParameterParserImpl()));
-        Assert.assertEquals(registry.size(), 1);
+        Assert.assertEquals(registry.schemas().size(), 1);
         Assert.assertEquals(registry.schemas().get(0).get("description"), "新描述");
     }
 

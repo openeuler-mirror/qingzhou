@@ -39,10 +39,6 @@ class ToolRegistry {
         return toolSchemas;
     }
 
-    int size() {
-        return tools.size();
-    }
-
     private void rebuild() {
         // 按工具名排序：ConcurrentHashMap 遍历顺序随哈希桶/注册顺序变化，客户端按清单 diff 判断工具变更，顺序须可复现
         List<ToolCache> sorted = new ArrayList<>(tools.values());

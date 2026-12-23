@@ -69,7 +69,6 @@ public class McpServer implements HttpHandler, MetricProvider {
         metrics.add(Metric.of("worker_completed_total", pool.completedCount(), Metric.Type.COUNTER));
         metrics.add(Metric.of("requests_rejected_total", rejected.get(), Metric.Type.COUNTER));
         metrics.add(Metric.of("requests_expired_total", expired.get(), Metric.Type.COUNTER));
-        metrics.add(Metric.of("tools_registered", toolRegistry.size(), Metric.Type.GAUGE));
         metrics.add(Metric.of("tool_calls_total", toolStats.calls(), Metric.Type.COUNTER));
         metrics.add(Metric.of("tool_forbidden_total", toolStats.forbidden(), Metric.Type.COUNTER));
         for (Map.Entry<String, Long> failure : toolStats.failures().entrySet()) {

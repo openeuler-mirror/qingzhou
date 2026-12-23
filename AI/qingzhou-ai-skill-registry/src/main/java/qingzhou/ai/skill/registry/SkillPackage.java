@@ -5,7 +5,7 @@ import java.util.*;
 import qingzhou.ai.*;
 
 /**
- * 技能包（zip）对应的静态技能：frontmatter 提供名称与描述，正文作为说明书；
+ * 技能包（zip 或目录）对应的静态技能：frontmatter 提供名称与描述，正文作为说明书；
  * 系统提示仅列出包根与一级子目录的文本文件清单，避免挤爆上下文；
  * 包内所有文本文件均可由 read-file 工具按路径按需读取（含深层目录如 API 源码）。
  */
