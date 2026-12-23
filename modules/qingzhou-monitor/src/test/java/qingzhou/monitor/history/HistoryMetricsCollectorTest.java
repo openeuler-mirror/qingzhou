@@ -90,6 +90,30 @@ public class HistoryMetricsCollectorTest {
     }
 
     @Test
+    public void inspection_afterCollect_returnsStatsWithRetentionScope() throws Exception {
+        HistoryMetricsCollector collector = newCollector();
+        try {
+            setField(collector, "intervalMillis", 30_000L);
+            setField(collector, "retentionMillis", TimeUnit.HOURS.toMillis(6));
+            bind(collector, new StubProvider(metrics("value_a", 42)), "src");
+            invokeCollect(collector);
+            Map<String, Object> body = collector.inspection(0, System.currentTimeMillis() + 1000, "zh");
+            Assert.assertTrue((Long) body.get("collectedAt") > 0);
+            Assert.assertEquals(body.get("intervalMillis"), 30_000L);
+            Assert.assertEquals(body.get("retentionMillis"), TimeUnit.HOURS.toMillis(6));
+            List<?> items = (List<?>) body.get("items");
+            Assert.assertEquals(items.size(), 1);
+            Map<?, ?> item = (Map<?, ?>) items.get(0);
+            Assert.assertEquals(item.get("count"), 1);
+            Assert.assertEquals(item.get("last"), 42d);
+            Assert.assertTrue((Long) item.get("lastAt") > 0);
+            Assert.assertFalse(body.containsKey("series"), "巡检不回历史点");
+        } finally {
+            shutdown(collector);
+        }
+    }
+
+    @Test
     public void stop_resetsSnapshotAndSeries() throws Exception {
         HistoryMetricsCollector collector = newCollector();
         bind(collector, new StubProvider(metrics("value_a", 42)), "src");
