@@ -30,7 +30,7 @@ public class AppList extends AbstractMetaHandler {
 
     private final Function<WebParameters, Object> function = context -> {
         String lang = context.getParameter("lang");
-        List<Map<String, String>> appBasicInfoList = new ArrayList<>();
+        List<Map<String, Object>> appBasicInfoList = new ArrayList<>();
         for (String localApp : registry.getAllLocalApps()) {
             AppStubLocal stub = registry.getLocalApp(localApp);
             if (stub == null || stub.getAppMeta() == null) continue;
@@ -56,29 +56,7 @@ public class AppList extends AbstractMetaHandler {
         return function;
     }
 
-    private Map<String, String> appInfo(InstanceInfo instanceInfo, App app, String lang, AppStubLocal appStubLocal) {
-        Map<String, String> appInfo = new HashMap<>();
-        appInfo.put(WebParameters.INSTANCE_ID, instanceInfo.getId());
-        appInfo.put(WebParameters.APP_CODE, app.code);
-        appInfo.put("icon", app.icon); // 只给图标名或路径，图片内容由客户端另行请求 /-/icon
-        appInfo.put("name", i18nService.getI18n(app.name, lang));
-        appInfo.put("info", i18nService.getI18n(app.info, lang));
-        // 应用标签，逗号分隔的字符串；没有设置标签时为空字符串
-        appInfo.put("labels", String.join(",", splitLabels(app.labels)));
-        // 探测型应用才有值，用于前端区分同名的多实例
-        appInfo.put("detectedPath", app.detectedPath);
-        appInfo.put("state", AppStates.getState(app, appStubLocal));
-
-        return appInfo;
-    }
-
-    static List<String> splitLabels(String labels) {
-        List<String> result = new ArrayList<>();
-        if (labels == null) return result;
-        for (String label : labels.split(",")) {
-            String trimmed = label.trim();
-            if (!trimmed.isEmpty() && !result.contains(trimmed)) result.add(trimmed);
-        }
-        return result;
+    private Map<String, Object> appInfo(InstanceInfo instanceInfo, App app, String lang, AppStubLocal appStubLocal) {
+        return AppInfo.basicInfo(instanceInfo.getId(), app, lang, AppStates.getState(app, appStubLocal), i18nService);
     }
 }

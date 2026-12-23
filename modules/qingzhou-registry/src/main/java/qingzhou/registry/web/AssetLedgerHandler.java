@@ -109,8 +109,8 @@ public class AssetLedgerHandler implements HttpHandler {
         Map<String, Object> item = new HashMap<>();
         item.put("instanceId", instance.getId());
         item.put("appCode", app.code);
-        item.put("name", i18nService.getI18n(app.name, lang));
-        item.put("labels", AppList.splitLabels(app.labels));
+        item.put("name", AppInfo.appName(app, lang, i18nService));
+        item.put("labels", AppInfo.splitLabels(app.labels));
         item.put("type", app.detectionEnabled ? "detected" : "builtin");
         // 实例离线时应用一定没有在运行，不再按进程号判定
         item.put("state", online ? AppStates.getState(app, appStubLocal) : "notRunning");
