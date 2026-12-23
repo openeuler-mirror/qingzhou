@@ -19,21 +19,17 @@ import qingzhou.registry.Constants;
 class AppStubRemoteImpl implements AppStubRemote {
     private static final int UPLOAD_CHUNK_BYTES = 256 * 1024; // 分片过小会让大文件按 8KB 逐片独立加密 POST，请求数激增
     private static final int PREVIEW_BYTES = 256; // 失败响应只取首段入日志：整段可能很大且多为对端 HTML 错误页
-    // 心跳中断的实例多半已不可达：连接阶段快速失败，不让请求长时间挂起；读超时不变，连上了说明实例存活
-    private static final int OFFLINE_CONNECT_TIMEOUT_MILLIS = 5_000;
 
     private final RegistryImpl registry;
     private final InstanceInfo instanceInfo;
     private final AppMeta appMeta;
-    private final boolean offline;
     private final String invokeUrl;
     private final String uploadUrl;
 
-    AppStubRemoteImpl(RegistryImpl registry, InstanceInfo instanceInfo, AppMeta appMeta, boolean offline) {
+    AppStubRemoteImpl(RegistryImpl registry, InstanceInfo instanceInfo, AppMeta appMeta) {
         this.registry = registry;
         this.instanceInfo = instanceInfo;
         this.appMeta = appMeta;
-        this.offline = offline;
 
         String protocol = instanceInfo.isSslEnabled() ? "https" : "http";
         String agentBaseUrl = protocol + "://" + instanceInfo.getHost() + ":" + instanceInfo.getPort()
@@ -56,7 +52,8 @@ class AppStubRemoteImpl implements AppStubRemote {
             byte[] data = registry.json.toJson(request).getBytes(StandardCharsets.UTF_8);
             byte[] aad = registry.agentDomainService.aadForAgent(instanceInfo.getId(), Constants.REMOTE_INVOKE_URI);
             byte[] encrypted = cipher.encrypt(data, aad);
-            Response response = registry.httpClient.send(buildRequest(invokeUrl, encrypted));
+            Response response = registry.httpClient.send(registry.httpClient.buildRequest(invokeUrl)
+                    .method(HttpMethod.POST).body(encrypted));
             if (response.getStatus() == 200) {
                 byte[] responseBody = response.getBody();
                 if (responseBody != null && responseBody.length > 0) {
@@ -72,14 +69,8 @@ class AppStubRemoteImpl implements AppStubRemote {
             responseError(request, "remote request failed [" + response.getStatus() + "]");
         } catch (Exception e) {
             registry.logger.error("remote processing error: " + invokeUrl, e);
-            responseError(request, offline ? "instance not responding (heartbeat lost)" : "remote request failed");
+            responseError(request, "remote request failed");
         }
-    }
-
-    private Request buildRequest(String url, byte[] body) {
-        Request request = registry.httpClient.buildRequest(url).method(HttpMethod.POST).body(body);
-        if (offline) request.connectTimeout(OFFLINE_CONNECT_TIMEOUT_MILLIS);
-        return request;
     }
 
     // 对外只回通用错误：内部地址、异常原文只进日志
@@ -157,7 +148,8 @@ class AppStubRemoteImpl implements AppStubRemote {
         byte[] encrypted = cipher.encrypt(chunk, aad);
         String url = uploadUrl + "?" + Constants.REMOTE_PARAMETER_FILE_KEY + "=" + encode(key)
                 + "&" + Constants.REMOTE_PARAMETER_FILE_OFFSET + "=" + offset;
-        Response response = registry.httpClient.send(buildRequest(url, encrypted));
+        Response response = registry.httpClient.send(registry.httpClient.buildRequest(url)
+                .method(HttpMethod.POST).body(encrypted));
         if (response.getStatus() != 200) {
             throw new IllegalStateException("upload failed [" + response.getStatus() + "]: " + uploadUrl);
         }

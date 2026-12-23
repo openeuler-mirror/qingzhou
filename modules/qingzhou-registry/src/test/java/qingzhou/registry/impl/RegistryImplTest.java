@@ -370,18 +370,32 @@ public class RegistryImplTest {
     @Test
     public void removeRemoteInstance_recordedAsOffline_untilSameHostAndPortRegistersAgain() {
         RegistryImpl registry = newRegistry();
-        registry.addRemoteInstance(newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1));
+        InstanceInfo remote = newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1);
+        remote.setOs("Linux 5.10 x86_64");
+        remote.setInstanceSecret("instance-secret");
+        remote.setPid(1234);
+        remote.setJvmVersion("1.8.0");
+        remote.setHome("/opt/qingzhou");
+        registry.addRemoteInstance(remote);
 
         registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
 
-        // 被移除的实例留一条离线记录：保留注册时的基本字段、应用清单与最后一次续期时间
+        // 被移除的实例留一条离线记录：只保留基本字段与下线时间，应用元数据、密钥和其余系统信息都不留
         Assert.assertEquals(registry.getOfflineInstances().size(), 1);
         InstanceInfo offline = registry.getOfflineInstances().get(0);
+        Assert.assertNotSame(offline, remote);
+        Assert.assertEquals(offline.getId(), REMOTE_INSTANCE_ID);
         Assert.assertEquals(offline.getHost(), "remote-host");
+        Assert.assertEquals(offline.getPort(), 7900);
+        Assert.assertEquals(offline.getDomain(), "remote-domain");
         Assert.assertEquals(offline.getPlatformVersion(), "version1.0");
+        Assert.assertEquals(offline.getOs(), "Linux 5.10 x86_64");
         Assert.assertTrue(offline.getRefreshTime() > 0);
-        Assert.assertEquals(offline.getAppMetas().size(), 1);
-        Assert.assertEquals(offline.getAppMetas().get(0).getApp().code, APP_CODE_1);
+        Assert.assertTrue(offline.getAppMetas().isEmpty());
+        Assert.assertNull(offline.getInstanceSecret());
+        Assert.assertEquals(offline.getPid(), 0);
+        Assert.assertNull(offline.getJvmVersion());
+        Assert.assertNull(offline.getHome());
 
         // 同一主机和端口的实例重新上线后，离线记录清除
         registry.addRemoteInstance(newRemoteInstance("another-instance", APP_CODE_1));
@@ -417,20 +431,6 @@ public class RegistryImplTest {
         Assert.assertEquals(registry.getAllRemoteApps("online-instance").size(), 1);
         // 幂等：没有离线记录时再清一次返回 0
         Assert.assertEquals(registry.clearOfflineInstances(), 0);
-    }
-
-    @Test
-    public void clearOfflineInstances_registryDataVersion_changed() throws InterruptedException {
-        RegistryImpl registry = newRegistry();
-        registry.addRemoteInstance(newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1));
-        registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
-        long before = registry.getRegistryDataVersion();
-
-        Thread.sleep(10);
-        Assert.assertEquals(registry.clearOfflineInstances(), 1);
-
-        // 离线记录是应用列表与离线操作的数据来源：清理后版本必须递增，否则各端缓存不失效
-        Assert.assertTrue(registry.getRegistryDataVersion() > before);
     }
 
     // ===================== 远程应用列表与远程 AppStub =====================
@@ -483,26 +483,12 @@ public class RegistryImplTest {
     }
 
     @Test
-    public void getRemoteApp_offlineInstance_returnStub() {
+    public void getRemoteApp_offlineInstance_returnNull() {
         RegistryImpl registry = newRegistry();
         registry.addRemoteInstance(newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1));
         registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
 
-        // 心跳中断的实例可能仍然存活：离线记录仍能取到应用桩
-        AppStubRemote remoteApp = registry.getRemoteApp(REMOTE_INSTANCE_ID, APP_CODE_1);
-
-        Assert.assertNotNull(remoteApp);
-        Assert.assertEquals(remoteApp.getAppMeta().getApp().code, APP_CODE_1);
-    }
-
-    @Test
-    public void getRemoteApp_offlineInstanceAfterClear_returnNull() {
-        RegistryImpl registry = newRegistry();
-        registry.addRemoteInstance(newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1));
-        registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
-
-        registry.clearOfflineInstances();
-
+        // 离线记录只存基本字段：离线实例不再提供应用桩
         Assert.assertNull(registry.getRemoteApp(REMOTE_INSTANCE_ID, APP_CODE_1));
     }
 
