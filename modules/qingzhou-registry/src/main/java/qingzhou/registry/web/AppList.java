@@ -36,19 +36,19 @@ public class AppList extends AbstractMetaHandler {
             if (stub == null || stub.getAppMeta() == null) continue;
             App app = stub.getAppMeta().getApp();
             if (app != null) {
-                appBasicInfoList.add(appInfo(registry.getLocalInstance(), app, lang, stub, false));
+                appBasicInfoList.add(appInfo(registry.getLocalInstance(), app, lang, stub));
             }
         }
         registry.getAllRemoteInstances().forEach(instance -> {
             InstanceInfo remoteInstance = registry.getRemoteInstance(instance);
             // 实例可能被健康检查并发移除，实例信息可能为 null
             if (remoteInstance == null) return;
-            addRemoteApps(appBasicInfoList, remoteInstance, lang, false);
+            // 直接从 InstanceInfo 取 meta，避免为读元数据组装重量级远程调用桩
+            for (qingzhou.dto.meta.AppMeta appMeta : remoteInstance.getAppMetas()) {
+                if (appMeta == null || appMeta.getApp() == null) continue;
+                appBasicInfoList.add(appInfo(remoteInstance, appMeta.getApp(), lang, null));
+            }
         });
-        // 心跳中断的实例可能仍然存活：离线记录里的应用同样列出，仍可打开与操作
-        for (InstanceInfo offlineInstance : registry.getOfflineInstances()) {
-            addRemoteApps(appBasicInfoList, offlineInstance, lang, true);
-        }
         return appBasicInfoList;
     };
 
@@ -56,15 +56,7 @@ public class AppList extends AbstractMetaHandler {
         return function;
     }
 
-    // 直接从 InstanceInfo 取 meta，避免为读元数据组装重量级远程调用桩
-    private void addRemoteApps(List<Map<String, String>> appBasicInfoList, InstanceInfo instanceInfo, String lang, boolean offline) {
-        for (qingzhou.dto.meta.AppMeta appMeta : instanceInfo.getAppMetas()) {
-            if (appMeta == null || appMeta.getApp() == null) continue;
-            appBasicInfoList.add(appInfo(instanceInfo, appMeta.getApp(), lang, null, offline));
-        }
-    }
-
-    private Map<String, String> appInfo(InstanceInfo instanceInfo, App app, String lang, AppStubLocal appStubLocal, boolean offline) {
+    private Map<String, String> appInfo(InstanceInfo instanceInfo, App app, String lang, AppStubLocal appStubLocal) {
         Map<String, String> appInfo = new HashMap<>();
         appInfo.put(WebParameters.INSTANCE_ID, instanceInfo.getId());
         appInfo.put(WebParameters.APP_CODE, app.code);
@@ -75,13 +67,7 @@ public class AppList extends AbstractMetaHandler {
         appInfo.put("labels", String.join(",", splitLabels(app.labels)));
         // 探测型应用才有值，用于前端区分同名的多实例
         appInfo.put("detectedPath", app.detectedPath);
-        // 离线实例的应用统一记为未运行（与台账口径一致），不再按进程号判定
-        appInfo.put("state", offline ? AppStates.NOT_RUNNING : AppStates.getState(app, appStubLocal));
-        if (offline) {
-            // 前端的实例地址表只含在线实例：离线应用自带地址
-            appInfo.put("host", instanceInfo.getHost());
-            appInfo.put("port", String.valueOf(instanceInfo.getPort()));
-        }
+        appInfo.put("state", AppStates.getState(app, appStubLocal));
 
         return appInfo;
     }

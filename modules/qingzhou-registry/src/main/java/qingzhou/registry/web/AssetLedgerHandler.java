@@ -13,7 +13,7 @@ import qingzhou.registry.impl.AppStates;
 
 /**
  * 资产台账：把实例和应用整理成一份台账，供控制台「资产台账」页展示。
- * 数据全部来自注册中心内存，不对实例发起调用，所以离线实例及其上的应用也能列出。
+ * 数据全部来自注册中心内存，不对实例发起调用，所以离线实例也能列出；离线记录只存基本字段，其上的应用不再列出。
  * 在线状态和心跳时间实时变化，所以不走 cache_key 缓存，每次都返回完整数据。
  */
 @Component(property = HttpHandler.HANDLE_PATH + "=/ledger",
@@ -73,7 +73,7 @@ public class AssetLedgerHandler implements HttpHandler {
         return data;
     }
 
-    // 写入一个远端实例（在线或离线）及其应用；应用数按实际列出的应用统计。
+    // 写入一个远端实例（在线或离线）及其应用；应用数按实际列出的应用统计，离线实例没有应用记录，应用数为 0
     // 远程实例的应用元数据随注册报文上报，直接从实例信息里取，不发起远程调用。
     // 探测型应用的进程号由实例随注册报文更新（状态变化会触发重新注册），与应用列表接口的判定依据相同
     private void addInstance(List<Map<String, Object>> instances, List<Map<String, Object>> apps,
