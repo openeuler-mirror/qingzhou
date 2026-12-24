@@ -4,6 +4,7 @@ import java.util.*;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
+import qingzhou.ai.ToolArgs;
 import qingzhou.ai.ToolService;
 import qingzhou.json.Json;
 import qingzhou.monitor.inspection.InspectionService;
@@ -65,13 +66,13 @@ public class InspectionTool implements ToolService {
     @Override
     public String invoke(Map<String, Object> toolArgs) throws Exception {
         Map<String, Object> args = toolArgs == null ? new LinkedHashMap<>() : toolArgs;
-        Long from = longArg(args.get("from"));
-        Long to = longArg(args.get("to"));
-        String app = text(args.get("app"));
-        String model = text(args.get("model"));
-        String metric = text(args.get("metric"));
-        String recordId = text(args.get("recordId"));
-        String lang = text(args.get("lang"));
+        Long from = ToolArgs.longArg(args.get("from"));
+        Long to = ToolArgs.longArg(args.get("to"));
+        String app = ToolArgs.text(args.get("app"));
+        String model = ToolArgs.text(args.get("model"));
+        String metric = ToolArgs.text(args.get("metric"));
+        String recordId = ToolArgs.text(args.get("recordId"));
+        String lang = ToolArgs.text(args.get("lang"));
         int limit = intArg(args.get("limit"));
 
         Map<String, Object> listed = service.listRecords();
@@ -79,7 +80,7 @@ public class InspectionTool implements ToolService {
 
         List<Map<String, Object>> matched = new ArrayList<>();
         for (Map<String, Object> head : heads) {
-            if (recordId != null && !recordId.equals(text(head.get("id")))) continue;
+            if (recordId != null && !recordId.equals(ToolArgs.text(head.get("id")))) continue;
             if (!overlaps(head, from, to)) continue;
             matched.add(head);
         }
@@ -107,7 +108,7 @@ public class InspectionTool implements ToolService {
             Map<String, Object> entry = new LinkedHashMap<>(head);
             entry.put("source", source(head));
             // 只展开最新 limit 条正文，其余仅回头部，避免一次塞爆上下文
-            Map<String, Object> detail = i < limit ? service.recordDetail(text(head.get("id")), lang) : null;
+            Map<String, Object> detail = i < limit ? service.recordDetail(ToolArgs.text(head.get("id")), lang) : null;
             if (detail == null) {
                 entry.put("expanded", false);
                 entry.put("citationStatus", i < limit ? "缺失/未读取" : "正文未展开");
@@ -175,9 +176,9 @@ public class InspectionTool implements ToolService {
         List<Map<String, Object>> kept = new ArrayList<>();
         for (Map<String, Object> item : items) {
             Map<?, ?> labels = item.get("labels") instanceof Map ? (Map<?, ?>) item.get("labels") : new LinkedHashMap<>();
-            if (app != null && !app.equalsIgnoreCase(text(labels.get("app")))) continue;
-            if (model != null && !model.equalsIgnoreCase(text(labels.get("model")))) continue;
-            if (metric != null && !text(item.get("metricName")).toLowerCase(Locale.ROOT).contains(metric.toLowerCase(Locale.ROOT)))
+            if (app != null && !app.equalsIgnoreCase(ToolArgs.text(labels.get("app")))) continue;
+            if (model != null && !model.equalsIgnoreCase(ToolArgs.text(labels.get("model")))) continue;
+            if (metric != null && !ToolArgs.text(item.get("metricName")).toLowerCase(Locale.ROOT).contains(metric.toLowerCase(Locale.ROOT)))
                 continue;
             kept.add(item);
         }
@@ -195,38 +196,21 @@ public class InspectionTool implements ToolService {
     }
 
     private static void addIfPresent(Set<String> set, Object value) {
-        String text = text(value);
+        String text = ToolArgs.text(value);
         if (text != null && !text.isEmpty()) set.add(text);
     }
 
     // 来源位置复用巡检存储常量：store 名 + 正文键（BODY_PREFIX + id），不另写一份
     private static Map<String, Object> source(Map<String, Object> head) {
-        String id = text(head.get("id"));
+        String id = ToolArgs.text(head.get("id"));
         Map<String, Object> source = new LinkedHashMap<>();
         source.put("store", InspectionService.STORE_NAME);
         source.put("key", InspectionService.BODY_PREFIX + id);
         return source;
     }
 
-    private static String text(Object value) {
-        if (value == null) return null;
-        String text = String.valueOf(value).trim();
-        return text.isEmpty() ? null : text;
-    }
-
-    private static Long longArg(Object value) {
-        if (value instanceof Number) return ((Number) value).longValue();
-        String text = text(value);
-        if (text == null) return null;
-        try {
-            return Long.parseLong(text);
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
     private static int intArg(Object value) {
-        Long parsed = longArg(value);
+        Long parsed = ToolArgs.longArg(value);
         if (parsed == null) return DEFAULT_LIMIT;
         return (int) Math.max(1, Math.min(MAX_LIMIT, parsed));
     }

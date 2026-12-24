@@ -15,11 +15,12 @@ import qingzhou.json.Json;
  * 审计记录查询，按时间范围、操作人、操作、结果、关键字分页查询本实例的审计日志。
  */
 @Component(configurationPid = "qingzhou-audit", configurationPolicy = ConfigurationPolicy.REQUIRE,
-        property = {HttpHandler.HANDLE_PATH + "=/query"})
+        property = {HttpHandler.HANDLE_PATH + "=/query"},
+        service = {AuditLogHandler.class, HttpHandler.class})
 public class AuditLogHandler implements HttpHandler {
-    private static final long DAY_MILLIS = 24L * 60 * 60 * 1000;
+    public static final long DAY_MILLIS = 24L * 60 * 60 * 1000;
     private static final int MAX_PAGE_SIZE = 200;
-    private static final int DEFAULT_PAGE_SIZE = 20;
+    public static final int DEFAULT_PAGE_SIZE = 20;
     private static final long QUERY_TIMEOUT_MILLIS = 10_000L;
 
     @Reference
@@ -48,44 +49,58 @@ public class AuditLogHandler implements HttpHandler {
 
     @Override
     public void handle(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
-        // 审计记录里有操作人和来源地址，只允许配置的角色查看；* 表示所有已登录用户
-        String[] roles = httpRequest.getRoles();
-        boolean allowed = allowedRoles.contains("*")
-                ? httpRequest.getPrincipal() != null
-                : roles != null && !Collections.disjoint(allowedRoles, Arrays.asList(roles));
-        if (!allowed) {
+        if (!isAllowed(httpRequest.getPrincipal(), httpRequest.getRoles())) {
             httpResponse.status(403).send("Forbidden");
             return;
         }
-
-        long maxDays = maxRangeMillis / DAY_MILLIS;
         long to = longParam(httpRequest, "to", System.currentTimeMillis());
         long from = longParam(httpRequest, "from", to - DAY_MILLIS);
+        long page = longParam(httpRequest, "page", 1);
+        long size = longParam(httpRequest, "size", DEFAULT_PAGE_SIZE);
+        try {
+            Map<String, Object> data = query(from, to,
+                    param(httpRequest, "actor"), param(httpRequest, "action"), param(httpRequest, "result"),
+                    param(httpRequest, "keyword"), page, size);
+            httpResponse.contentTypeJsonUtf8().send(json.toJson(Collections.singletonMap("data", data)));
+        } catch (IllegalArgumentException e) {
+            sendClientError(httpResponse, e.getMessage());
+        }
+    }
+
+    /**
+     * 审计记录含操作人与来源地址，只允许配置的角色查看；* 表示所有已登录用户。
+     * HTTP 与 AI 工具共用此闸门，避免任一通道绕过 audit_roles。
+     */
+    public boolean isAllowed(String principal, String[] roles) {
+        return allowedRoles.contains("*")
+                ? principal != null
+                : roles != null && !Collections.disjoint(allowedRoles, Arrays.asList(roles));
+    }
+
+    /**
+     * 按时间范围与条件分页查询本实例审计日志，返回 total/truncated/maxDays/items。
+     * 时间范围超限或分页非法抛 IllegalArgumentException：HTTP 回 400，AI 工具回错误提示。
+     */
+    public Map<String, Object> query(long from, long to, String actor, String action, String result,
+                                     String keyword, long page, long size) throws IOException {
+        long maxDays = maxRangeMillis / DAY_MILLIS;
         if (from > to || to - from > maxRangeMillis) {
-            sendClientError(httpResponse, "time range too long, max " + maxDays + " days");
-            return;
+            throw new IllegalArgumentException("time range too long, max " + maxDays + " days");
         }
-
         // 页码收敛到 int 范围，分页位置 (page - 1) * size 因此不会溢出
-        long page = Math.min(longParam(httpRequest, "page", 1), Integer.MAX_VALUE);
-        int size = (int) Math.min(longParam(httpRequest, "size", DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE);
-        if (page < 1 || size < 1) {
-            sendClientError(httpResponse, "page and size must be positive");
-            return;
+        long p = Math.min(page, Integer.MAX_VALUE);
+        int s = (int) Math.min(size, MAX_PAGE_SIZE);
+        if (p < 1 || s < 1) {
+            throw new IllegalArgumentException("page and size must be positive");
         }
-
-        AuditLogReader.Result result = reader.query(from, to,
-                param(httpRequest, "actor"), param(httpRequest, "action"), param(httpRequest, "result"),
-                param(httpRequest, "keyword"),
-                (page - 1) * size, size, System.currentTimeMillis() + QUERY_TIMEOUT_MILLIS);
-
+        AuditLogReader.Result r = reader.query(from, to, actor, action, result, keyword,
+                (p - 1) * s, s, System.currentTimeMillis() + QUERY_TIMEOUT_MILLIS);
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("total", result.total);
-        data.put("truncated", result.truncated);
+        data.put("total", r.total);
+        data.put("truncated", r.truncated);
         data.put("maxDays", maxDays); // 最长可查的天数，页面据此限制时间范围
-        data.put("items", result.items);
-        httpResponse.contentTypeJsonUtf8()
-                .send(json.toJson(Collections.singletonMap("data", data)));
+        data.put("items", r.items);
+        return data;
     }
 
     private void sendClientError(HttpResponse httpResponse, String message) throws Exception {
