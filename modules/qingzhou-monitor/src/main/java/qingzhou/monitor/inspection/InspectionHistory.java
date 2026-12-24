@@ -1,27 +1,23 @@
-package qingzhou.monitor.history;
-
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Reference;
-import qingzhou.json.Json;
-import qingzhou.logger.Logger;
-import qingzhou.monitor.MetricTextRegistry;
-import qingzhou.store.Store;
-import qingzhou.store.StoreFactory;
+package qingzhou.monitor.inspection;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Base64;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
+
+import org.osgi.service.component.annotations.*;
+import qingzhou.common.Configs;
+import qingzhou.json.Json;
+import qingzhou.logger.Logger;
+import qingzhou.monitor.MetricTextRegistry;
+import qingzhou.monitor.history.HistoryMetricsCollector;
+import qingzhou.monitor.history.HistorySeriesStore;
+import qingzhou.store.Store;
+import qingzhou.store.StoreFactory;
 
 /**
  * 巡检历史：每次巡检（定时 / 手动）判定后落盘一份完整记录，页面可查看全部保留记录。
@@ -43,6 +39,13 @@ public class InspectionHistory {
     private static final String KEY_INDEX = "index";
     private static final String BODY_PREFIX = "r-";
 
+    // 巡检统计里"最近是否仍在增长"的观察窗口：累计型序列的 recent 取末值与该窗口起点值之差
+    private static final long RECENT_MILLIS = 5 * 60 * 1000L;
+    // 分桶数：趋势（最近 1 小时）与数据窗口各 12 桶，判定器按桶算持续性、斜率与显著性
+    public static final int BUCKETS = 12;
+    // 趋势桶宽：默认 5 分钟；采集间隔超过 2.5 分钟时取 2 × 间隔，保证每桶至少两个采样点
+    static final long TREND_BUCKET_MILLIS = 5 * 60 * 1000L;
+
     static final int MIN_INTERVAL_HOURS = 1;
     static final int MAX_INTERVAL_HOURS = 72;
     static final int DEFAULT_INTERVAL_HOURS = 6;
@@ -58,11 +61,23 @@ public class InspectionHistory {
     @Reference
     private Logger logger;
 
+    long intervalMillis;
+    private long retentionMillis;
+
     // 巡检与读写共用一把锁：定时与手动不会并发执行，索引与正文不会被写花
     private final Object lock = new Object();
     private volatile Settings settings;
 
-    /** 周期巡检设置：默认开启、默认周期 6 小时（等于默认留存时长）、默认保留 200 条 */
+    @Activate
+    public void start(Map<String, String> config) {
+        Configs configs = new Configs(config);
+        intervalMillis = TimeUnit.SECONDS.toMillis(configs.between("collect_interval_seconds", 5, 300, 30));
+        retentionMillis = TimeUnit.HOURS.toMillis(configs.between("retention_hours", 1, 72, 6));
+    }
+
+    /**
+     * 周期巡检设置：默认开启、默认周期 6 小时（等于默认留存时长）、默认保留 200 条
+     */
     static final class Settings {
         static final Settings DEFAULT = new Settings(true, DEFAULT_INTERVAL_HOURS, DEFAULT_RETENTION);
 
@@ -84,7 +99,9 @@ public class InspectionHistory {
             return map;
         }
 
-        /** 解析并校验；非法值抛 IllegalArgumentException，由接口回 400 */
+        /**
+         * 解析并校验；非法值抛 IllegalArgumentException，由接口回 400
+         */
         static Settings of(Map<?, ?> map) {
             Object enabled = map.get("enabled");
             Object hours = map.get("intervalHours");
@@ -146,6 +163,149 @@ public class InspectionHistory {
     }
 
     /**
+     * 各序列在 [from, to] 内的统计：点数、首末时间与数值、最小、最大、平均，另加两组分桶。
+     * 累计型序列另给 recent（末值减去 RECENT_MILLIS 之前的值，窗口不足该时长时取窗口首值）与 resets（整窗内计数下降次数），状态型不给。
+     * 窗口内无点的序列不出现。须与状态快照同锁读取，时间点以本 store 自身为准。
+     * withText 为 false 时不带标题与说明（历史记录只存数值与标识，读取时按语言重新解析）。
+     */
+    synchronized List<Map<String, Object>> summarize(long from, long to, String lang) {
+        return summarize(from, to, lang, true, TREND_BUCKET_MILLIS / 2);
+    }
+
+    synchronized List<Map<String, Object>> summarize(long from, long to, String lang, boolean withText,
+                                                     long intervalMillis) {
+        long windowWidth = Math.max(1, (to - from) / BUCKETS);
+        // 趋势桶覆盖最近一小时；数据窗口不足一小时时与窗口同范围（周期 1 小时时两组桶完全相同）
+        long trendFrom = Math.max(from, to - trendBucketMillis(intervalMillis) * BUCKETS);
+        long trendWidth = Math.max(1, (to - trendFrom) / BUCKETS);
+
+        Map<String, HistorySeriesStore.Series> series = collector.store.series;
+        List<Map<String, Object>> items = new ArrayList<>(series.size());
+        for (HistorySeriesStore.Series item : series.values()) {
+            int first = item.firstIndexAtOrAfter(from);
+            int last = item.lastIndexAtOrBefore(to);
+            if (first > last) continue;
+
+            boolean counter = "counter".equals(item.type);
+            // 按物理槽位连续遍历：窗口最多跨数组末尾一次，分两段读。
+            // 不逐点走 valueAt(i)：每个点省掉两次取模，巡检要扫全量点，差别是数倍
+            int count = last - first + 1;
+            double min = Double.POSITIVE_INFINITY;
+            double max = Double.NEGATIVE_INFINITY;
+            double sum = 0;
+            double[] windowSum = new double[BUCKETS];
+            int[] windowCount = new int[BUCKETS];
+            boolean[] windowHas = new boolean[BUCKETS];
+            double[] trendSum = new double[BUCKETS];
+            int[] trendCount = new int[BUCKETS];
+            boolean[] trendHas = new boolean[BUCKETS];
+            double previous = Double.NaN;
+            int resets = 0;
+            int remaining = count;
+            int slot = (item.head + first) % item.times.length;
+            while (remaining > 0) {
+                int run = Math.min(remaining, item.times.length - slot);
+                for (int end = slot + run; slot < end; slot++) {
+                    double value = item.values[slot];
+                    long time = item.times[slot];
+                    if (value < min) min = value;
+                    if (value > max) max = value;
+                    sum += value;
+
+                    // 分桶与统计同一趟遍历完成：gauge 累加桶内均值，累计型累加桶内增量
+                    double contribution = value;
+                    if (counter) {
+                        if (Double.isNaN(previous)) {
+                            contribution = 0; // 窗口首点没有基准，不产生增量
+                        } else {
+                            double delta = value - previous;
+                            if (delta < 0) {
+                                // 计数被重置：只累加其后的增量，本次下降不计入
+                                resets++;
+                                delta = 0;
+                            }
+                            contribution = delta;
+                        }
+                        previous = value;
+                    }
+                    int windowIndex = bucketIndex(time, from, windowWidth);
+                    windowSum[windowIndex] += contribution;
+                    windowCount[windowIndex]++;
+                    windowHas[windowIndex] = true;
+                    if (time >= trendFrom) {
+                        int trendIndex = bucketIndex(time, trendFrom, trendWidth);
+                        trendSum[trendIndex] += contribution;
+                        trendCount[trendIndex]++;
+                        trendHas[trendIndex] = true;
+                    }
+                }
+                remaining -= run;
+                slot = 0; // 跨过数组末尾后从头继续
+            }
+
+            double firstValue = item.valueAt(first);
+            double lastValue = item.valueAt(last);
+            Map<String, Object> entry = HistorySeriesStore.describe(item, "first", firstValue, lang, false);
+            entry.put("last", lastValue);
+            entry.put("count", count);
+            entry.put("firstAt", item.timeAt(first));
+            entry.put("lastAt", item.timeAt(last));
+            entry.put("min", min);
+            entry.put("max", max);
+            entry.put("avg", sum / count);
+            // 读取历史记录时按语言重新解析标题与来源名
+            entry.put("providerId", item.providerId);
+            entry.put("metricName", item.metricName);
+            entry.put("window", buckets(windowSum, windowCount, windowHas, counter));
+            entry.put("trend", buckets(trendSum, trendCount, trendHas, counter));
+            if (counter) {
+                // 序列只有 5 分钟内的点时上界定位返回 -1，取窗口首值作基准
+                int base = Math.max(first, item.lastIndexAtOrBefore(item.timeAt(last) - RECENT_MILLIS));
+                entry.put("recent", lastValue - item.valueAt(base));
+                entry.put("resets", resets);
+            }
+            items.add(entry);
+        }
+        return items;
+    }
+
+    /**
+     * 趋势桶宽：默认 5 分钟；采集间隔超过 2.5 分钟时取 2 × 间隔，保证每桶至少两个采样点。
+     */
+    static long trendBucketMillis(long intervalMillis) {
+        return Math.max(TREND_BUCKET_MILLIS, intervalMillis * 2);
+    }
+
+
+    private static int bucketIndex(long time, long start, long width) {
+        int index = (int) ((time - start) / width);
+        if (index < 0) return 0;
+        if (index >= BUCKETS) return BUCKETS - 1;
+        return index;
+    }
+
+    /**
+     * 桶值：gauge 取桶内均值，累计型取桶内增量；缺采样的桶为 null。保留 4 位有效数字以控制报文与落盘体积。
+     */
+    private static Double[] buckets(double[] sum, int[] count, boolean[] has, boolean counter) {
+        Double[] values = new Double[BUCKETS];
+        for (int i = 0; i < BUCKETS; i++) {
+            if (!has[i]) {
+                values[i] = null;
+                continue;
+            }
+            values[i] = round(counter ? sum[i] : sum[i] / count[i]);
+        }
+        return values;
+    }
+
+    private static double round(double value) {
+        if (value == 0 || !Double.isFinite(value)) return value;
+        double scale = Math.pow(10, 3 - (int) Math.floor(Math.log10(Math.abs(value))));
+        return Math.round(value * scale) / scale;
+    }
+
+    /**
      * 执行一次巡检并记录：数据窗口 = 最近一个周期（不超过留存时长），判定后先写正文再更新索引。
      * 还没有任何留存数据时返回 null（不写空记录）。
      */
@@ -153,14 +313,13 @@ public class InspectionHistory {
         synchronized (lock) {
             Settings current = settings();
             long to = System.currentTimeMillis();
-            long window = Math.min(TimeUnit.HOURS.toMillis(current.intervalHours), collector.retentionMillis());
+            long window = Math.min(TimeUnit.HOURS.toMillis(current.intervalHours), retentionMillis);
             long from = to - Math.max(1, window);
             // 落盘不带标题文案：读取时按请求语言重新解析
-            Map<String, Object> data = collector.inspection(from, to, null, false);
+            Map<String, Object> data = inspection(from, to, null, false);
             List<Map<String, Object>> items = itemsOf(data.get("items"));
             if (items.isEmpty()) return null;
 
-            long intervalMillis = collector.intervalMillis();
             long collectedAt = number(data.get("collectedAt"));
             InspectionEvaluator.evaluate(items,
                     new InspectionEvaluator.Context(from, to, intervalMillis, collectedAt));
@@ -179,22 +338,59 @@ public class InspectionHistory {
         }
     }
 
-    /** 全部保留记录的头部（最新在前）、当前设置、留存口径与最近一条的 id */
+    /**
+     * 系统巡检页面的数据：最近一次采集状态，以及各序列在时间范围内的统计（见 HistorySeriesStore.summarize）。
+     * 统计在请求时一次算完，不新增采集与存储；判定与展示由页面负责。
+     */
+    Map<String, Object> inspection(long from, long to, String lang) {
+        return inspection(from, to, lang, true);
+    }
+
+    /**
+     * 系统巡检页面的数据：最近一次采集状态，以及各序列在时间范围内的统计与分桶（见 HistorySeriesStore.summarize）。
+     * 统计在请求时一次算完，不新增采集与存储；判定由 InspectionEvaluator 完成。
+     * withText 为 false 时不带标题与说明，供巡检历史落盘（读取时按语言重新解析）。
+     */
+    public Map<String, Object> inspection(long from, long to, String lang, boolean withText) {
+        // 窗口不超过留存时长：更早的采样已被留存策略丢弃，窗口按留存截断
+        long windowFrom = Math.max(from, to - retentionMillis);
+        HistoryMetricsCollector.Snapshot latest;
+        List<Map<String, Object>> items;
+        latest = collector.snapshot;
+        items = summarize(windowFrom, to, lang, withText, intervalMillis);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("collectedAt", latest.collectedAt);
+        body.put("durationMillis", latest.durationMillis);
+        body.put("failedProviders", latest.failedProviders);
+        body.put("providers", MetricTextRegistry.providerTitles(lang));
+        body.put("intervalMillis", intervalMillis);
+        body.put("retentionMillis", retentionMillis);
+        body.put("from", windowFrom);
+        body.put("to", to);
+        body.put("items", items);
+        return body;
+    }
+
+    /**
+     * 全部保留记录的头部（最新在前）、当前设置、留存口径与最近一条的 id
+     */
     Map<String, Object> list() throws Exception {
         synchronized (lock) {
             List<Map<String, Object>> index = index();
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("records", index);
             body.put("settings", settings().toMap());
-            body.put("intervalMillis", collector.intervalMillis());
-            body.put("retentionMillis", collector.retentionMillis());
+            body.put("intervalMillis", intervalMillis);
+            body.put("retentionMillis", retentionMillis);
             body.put("latestId", index.isEmpty() ? null : index.get(0).get("id"));
             body.put("rulesVersion", InspectionEvaluator.RULES_VERSION);
             return body;
         }
     }
 
-    /** 某次巡检的完整正文，标题按语言解析；记录不存在时返回 null */
+    /**
+     * 某次巡检的完整正文，标题按语言解析；记录不存在时返回 null
+     */
     Map<String, Object> detail(String id, String lang) throws Exception {
         synchronized (lock) {
             Map<String, Object> head = find(id);
@@ -205,7 +401,9 @@ public class InspectionHistory {
         }
     }
 
-    /** 删除一条记录（正文与索引一起删）；记录不存在时返回 false */
+    /**
+     * 删除一条记录（正文与索引一起删）；记录不存在时返回 false
+     */
     boolean delete(String id) throws Exception {
         synchronized (lock) {
             List<Map<String, Object>> index = index();
@@ -223,7 +421,9 @@ public class InspectionHistory {
         }
     }
 
-    /** 上次巡检时间（索引第一条的 at）；没有记录或读取失败时为 0，调度据此判断是否到点 */
+    /**
+     * 上次巡检时间（索引第一条的 at）；没有记录或读取失败时为 0，调度据此判断是否到点
+     */
     long lastRecordAt() {
         try {
             synchronized (lock) {
@@ -277,7 +477,9 @@ public class InspectionHistory {
         return head;
     }
 
-    /** 详情响应与实时接口同构（前端复用同一套报告构建），另带 record 头部 */
+    /**
+     * 详情响应与实时接口同构（前端复用同一套报告构建），另带 record 头部
+     */
     private Map<String, Object> body(Map<String, Object> head, List<Map<String, Object>> items, String lang) {
         for (Map<String, Object> item : items) {
             String providerId = String.valueOf(item.get("providerId"));
@@ -291,7 +493,7 @@ public class InspectionHistory {
         body.put("failedProviders", head.get("failedProviders"));
         body.put("providers", MetricTextRegistry.providerTitles(lang));
         body.put("intervalMillis", head.get("intervalMillis"));
-        body.put("retentionMillis", collector.retentionMillis());
+        body.put("retentionMillis", retentionMillis);
         body.put("from", head.get("rangeFrom"));
         body.put("to", head.get("rangeTo"));
         body.put("record", head);
@@ -311,7 +513,9 @@ public class InspectionHistory {
         return null;
     }
 
-    /** 索引里没有的正文一并删除（写正文成功但更新索引失败时留下的残留） */
+    /**
+     * 索引里没有的正文一并删除（写正文成功但更新索引失败时留下的残留）
+     */
     private void removeOrphans(List<Map<String, Object>> index) {
         Set<String> keep = new HashSet<>();
         for (Map<String, Object> head : index) {

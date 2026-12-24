@@ -10,7 +10,6 @@ import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.json.Json;
 import qingzhou.registry.*;
-import qingzhou.registry.impl.AppStates;
 
 @Component(property = HttpHandler.HANDLE_PATH + "=/app/list",
         service = {AppList.class, HttpHandler.class})
@@ -31,14 +30,16 @@ public class AppList extends AbstractMetaHandler {
     private final Function<WebParameters, Object> function = context -> {
         String lang = context.getParameter("lang");
         List<Map<String, Object>> appBasicInfoList = new ArrayList<>();
+
         for (String localApp : registry.getAllLocalApps()) {
             AppStubLocal stub = registry.getLocalApp(localApp);
             if (stub == null || stub.getAppMeta() == null) continue;
             App app = stub.getAppMeta().getApp();
             if (app != null) {
-                appBasicInfoList.add(appInfo(registry.getLocalInstance(), app, lang, stub));
+                appBasicInfoList.add(buildAppInfo(registry.getLocalInstance(), app, lang, stub));
             }
         }
+
         registry.getAllRemoteInstances().forEach(instance -> {
             InstanceInfo remoteInstance = registry.getRemoteInstance(instance);
             // 实例可能被健康检查并发移除，实例信息可能为 null
@@ -46,9 +47,10 @@ public class AppList extends AbstractMetaHandler {
             // 直接从 InstanceInfo 取 meta，避免为读元数据组装重量级远程调用桩
             for (qingzhou.dto.meta.AppMeta appMeta : remoteInstance.getAppMetas()) {
                 if (appMeta == null || appMeta.getApp() == null) continue;
-                appBasicInfoList.add(appInfo(remoteInstance, appMeta.getApp(), lang, null));
+                appBasicInfoList.add(buildAppInfo(remoteInstance, appMeta.getApp(), lang, null));
             }
         });
+
         return appBasicInfoList;
     };
 
@@ -56,7 +58,9 @@ public class AppList extends AbstractMetaHandler {
         return function;
     }
 
-    private Map<String, Object> appInfo(InstanceInfo instanceInfo, App app, String lang, AppStubLocal appStubLocal) {
-        return AppInfo.basicInfo(instanceInfo.getId(), app, lang, AppStates.getState(app, appStubLocal), i18nService);
+    private Map<String, Object> buildAppInfo(InstanceInfo instanceInfo, App app, String lang, AppStubLocal appStubLocal) {
+        return AppInfo.appInfo(instanceInfo.getId(), app,
+                i18nService, lang,
+                appStubLocal, true);
     }
 }

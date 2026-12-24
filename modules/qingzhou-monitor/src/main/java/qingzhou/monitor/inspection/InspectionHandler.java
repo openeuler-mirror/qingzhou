@@ -1,23 +1,14 @@
-package qingzhou.monitor.history;
-
-import org.osgi.service.component.annotations.Activate;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Deactivate;
-import org.osgi.service.component.annotations.Reference;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
-import qingzhou.json.Json;
-import qingzhou.logger.Logger;
+package qingzhou.monitor.inspection;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
+import java.util.*;
+import java.util.concurrent.*;
+
+import org.osgi.service.component.annotations.*;
+import qingzhou.http.server.*;
+import qingzhou.json.Json;
+import qingzhou.logger.Logger;
+import qingzhou.monitor.history.HistoryMetricsCollector;
 
 /**
  * 系统巡检接口。同一个 handler 按请求路径与方法分发——注册路径只能有一个：父子路径重叠会在注册期冲突。
@@ -117,7 +108,9 @@ public class InspectionHandler implements HttpHandler {
         response.status(404).contentType(TEXT).send("not found");
     }
 
-    /** 实时巡检：统计与判定都在请求时一次算完（与 v2 一致，不落盘） */
+    /**
+     * 实时巡检：统计与判定都在请求时一次算完（与 v2 一致，不落盘）
+     */
     private void realtime(HttpRequest request, HttpResponse response) throws Exception {
         long to = parse(request.getParameter("to"), System.currentTimeMillis());
         long from = parse(request.getParameter("from"), 0);
@@ -125,18 +118,20 @@ public class InspectionHandler implements HttpHandler {
             response.status(400).contentType(TEXT).send("\"from\" must be earlier than \"to\"");
             return;
         }
-        Map<String, Object> body = collector.inspection(from, to, request.getParameter("lang"));
+        Map<String, Object> body = history.inspection(from, to, request.getParameter("lang"));
         evaluate(body);
         send(response, body);
     }
 
-    /** 按响应里实际生效的窗口（不超过留存时长）做判定 */
+    /**
+     * 按响应里实际生效的窗口（不超过留存时长）做判定
+     */
     private void evaluate(Map<String, Object> body) {
         List<Map<String, Object>> items = InspectionHistory.itemsOf(body.get("items"));
         InspectionEvaluator.evaluate(items, new InspectionEvaluator.Context(
                 number(body.get("from"), 0),
                 number(body.get("to"), System.currentTimeMillis()),
-                collector.intervalMillis(),
+                history.intervalMillis,
                 number(body.get("collectedAt"), 0)));
     }
 
@@ -144,7 +139,7 @@ public class InspectionHandler implements HttpHandler {
         Map<String, Object> body = history.record("manual", lang);
         if (body == null) {
             // 还没有任何留存数据：回实时口径的空结果，页面照常显示「暂无数据」，不写空记录
-            Map<String, Object> empty = collector.inspection(0, System.currentTimeMillis(), lang);
+            Map<String, Object> empty = history.inspection(0, System.currentTimeMillis(), lang);
             evaluate(empty);
             send(response, empty);
             return;
@@ -193,7 +188,9 @@ public class InspectionHandler implements HttpHandler {
         response.contentTypeJsonUtf8().send(json.toJson(body));
     }
 
-    /** 读盘与落盘不在网络 IO 线程上做：业务线程写完响应后自行收尾 */
+    /**
+     * 读盘与落盘不在网络 IO 线程上做：业务线程写完响应后自行收尾
+     */
     private void async(HttpResponse response, Task task) {
         response.async();
         try {
@@ -225,7 +222,9 @@ public class InspectionHandler implements HttpHandler {
         response.status(405).contentType(TEXT).send("method not allowed");
     }
 
-    /** 注册路径之后的部分：/monitor/inspection/history/xxx → /history/xxx */
+    /**
+     * 注册路径之后的部分：/monitor/inspection/history/xxx → /history/xxx
+     */
     private static String rest(String path) {
         if (path == null) return "";
         int index = path.indexOf(PATH);

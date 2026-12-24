@@ -1,9 +1,6 @@
 package qingzhou.registry.web;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.function.Function;
 
 import org.osgi.service.component.annotations.Component;
@@ -12,11 +9,7 @@ import qingzhou.dto.meta.App;
 import qingzhou.dto.meta.ModelAction;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.json.Json;
-import qingzhou.registry.AppStub;
-import qingzhou.registry.AppStubLocal;
-import qingzhou.registry.Constants;
-import qingzhou.registry.I18nService;
-import qingzhou.registry.Registry;
+import qingzhou.registry.*;
 import qingzhou.registry.impl.AppStates;
 
 @Component(property = HttpHandler.HANDLE_PATH + "=/app/info",
@@ -49,8 +42,9 @@ public class AppInfo extends AbstractMetaHandler {
         // 本机应用传本地 stub 以读取运行时进程号；远端实例的进程号随注册报文上报，传 null 走元数据
         AppStubLocal localStub = Constants.LOCAL_INSTANCE_ID.equals(instanceId) ? registry.getLocalApp(appCode) : null;
         // 与 /app/list 共用同一份基础字段，口径一致（含标签、探测路径与运行状态）
-        Map<String, Object> appMetaInfo = basicInfo(instanceId, app, lang,
-                AppStates.getState(app, localStub), i18nService);
+        Map<String, Object> appMetaInfo = appInfo(instanceId, app,
+                i18nService, lang,
+                localStub, true);
 
         List<Map<String, Object>> models = new ArrayList<>();
         app.models.forEach(model -> {
@@ -105,7 +99,7 @@ public class AppInfo extends AbstractMetaHandler {
      * 输出：实例编号、应用编码、图标名或路径、名称、描述、标签（逗号分隔）、探测路径、运行状态；
      * 图标内容不在这里，客户端另行请求 /-/icon。
      */
-    static Map<String, Object> basicInfo(String instanceId, App app, String lang, String state, I18nService i18nService) {
+    static Map<String, Object> appInfo(String instanceId, App app, I18nService i18nService, String lang, AppStubLocal localStub, boolean online) {
         Map<String, Object> info = new HashMap<>();
         info.put(WebParameters.INSTANCE_ID, instanceId);
         info.put(WebParameters.APP_CODE, app.code);
@@ -114,19 +108,21 @@ public class AppInfo extends AbstractMetaHandler {
         info.put("info", i18nService.getI18n(app.info, lang));
         // 应用标签，逗号分隔的字符串；没有设置标签时为空字符串
         info.put("labels", String.join(",", splitLabels(app.labels)));
+        info.put("type", app.detectionEnabled ? "detected" : "builtin");
         // 探测型应用才有值，用于前端区分同名的多实例；没有时为空字符串
         info.put("detectedPath", app.detectedPath == null ? "" : app.detectedPath);
-        info.put("state", state);
+        info.put("state", AppStates.getState(app, localStub, online));
         return info;
     }
 
-    static String appName(App app, String lang, I18nService i18nService) {
+    private static String appName(App app, String lang, I18nService i18nService) {
         return i18nService.getI18n(app.name, lang);
     }
 
-    static List<String> splitLabels(String labels) {
+    private static List<String> splitLabels(String labels) {
         List<String> result = new ArrayList<>();
         if (labels == null) return result;
+
         for (String label : labels.split(",")) {
             String trimmed = label.trim();
             if (!trimmed.isEmpty() && !result.contains(trimmed)) result.add(trimmed);

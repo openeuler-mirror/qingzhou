@@ -12,7 +12,8 @@ import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
-import qingzhou.http.client.*;
+import qingzhou.http.client.HttpMethod;
+import qingzhou.http.client.Response;
 import qingzhou.registry.AppStubRemote;
 import qingzhou.registry.Constants;
 

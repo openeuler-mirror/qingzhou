@@ -21,6 +21,7 @@ abstract class SnapshotPoller<T> {
     private volatile long lastCollectedAt;
     private volatile ThreadPoolExecutor workers;
     private volatile ScheduledExecutorService poller;
+    private final Set<T> inFlight = ConcurrentHashMap.newKeySet();
     private Logger logger;
 
     /**
@@ -86,8 +87,19 @@ abstract class SnapshotPoller<T> {
                 }
 
                 List<CompletableFuture<Set<Metric>>> tasks = new ArrayList<>(targetList.size());
+                List<T> runningTargets = new ArrayList<>(targetList.size());
                 for (T target : targetList) {
-                    tasks.add(CompletableFuture.supplyAsync(() -> collect(target), pool));
+                    // 上轮未返回的目标本轮不再提交：cancel 打不断阻塞调用，重复提交只会叠加挂起线程
+                    if (!inFlight.add(target)) continue;
+                    CompletableFuture<Set<Metric>> task = CompletableFuture.supplyAsync(() -> {
+                        try {
+                            return collect(target);
+                        } finally {
+                            inFlight.remove(target);
+                        }
+                    }, pool);
+                    tasks.add(task);
+                    runningTargets.add(target);
                 }
 
                 long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(POLL_BUDGET_MILLIS);
@@ -97,14 +109,16 @@ abstract class SnapshotPoller<T> {
                     long remaining = Math.max(0L, deadline - System.nanoTime());
                     try {
                         merged.addAll(task.get(remaining, TimeUnit.NANOSECONDS));
-                        onCollected(targetList.get(i), true);
+                        onCollected(runningTargets.get(i), true);
                     } catch (TimeoutException e) {
-                        task.cancel(true);
-                        onCollected(targetList.get(i), false);
+                        // 不取消：cancel 打不断阻塞调用，反而会让排队中的任务跳过执行，
+                        // 其 finally 不再清理 inFlight，目标被永久跳过。放任自行返回，
+                        // inFlight 保证同一目标不叠加提交（与 HistoryMetricsCollector 同策）。
+                        onCollected(runningTargets.get(i), false);
                         failures.incrementAndGet();
                         logger.warn(getClass().getSimpleName() + " did not finish within " + POLL_BUDGET_MILLIS + "ms, skipped");
                     } catch (ExecutionException e) {
-                        onCollected(targetList.get(i), false);
+                        onCollected(runningTargets.get(i), false);
                         failures.incrementAndGet();
                         logger.warn(getClass().getSimpleName() + " collect failed: " + e.getCause());
                     } catch (InterruptedException e) {

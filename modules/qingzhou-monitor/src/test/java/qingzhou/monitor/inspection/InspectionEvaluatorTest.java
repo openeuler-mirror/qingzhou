@@ -1,12 +1,9 @@
-package qingzhou.monitor.history;
+package qingzhou.monitor.inspection;
+
+import java.util.*;
 
 import org.testng.Assert;
 import org.testng.annotations.Test;
-
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * 通用风险判定：按「类型 + 名称词 + 语义标签 + 配对上限」归族，阈值按族统一。
@@ -17,7 +14,7 @@ public class InspectionEvaluatorTest {
     private static final long WINDOW = 6 * 3_600_000L;
     private static final long INTERVAL = 5_000L;
     private static final int POINTS = (int) (WINDOW / INTERVAL);
-    private static final int BUCKETS = HistorySeriesStore.BUCKETS;
+    private static final int BUCKETS = InspectionHistory.BUCKETS;
 
     @Test
     public void percent_sustainedAboveCritical_isCritical() {

@@ -1,4 +1,4 @@
-package qingzhou.monitor.history;
+package qingzhou.monitor.inspection;
 
 import java.util.*;
 
@@ -16,14 +16,16 @@ import java.util.*;
  * JVM 规则集、Atlassian 应用指标、GC 开销惯例；趋势显著性用 Mann–Kendall，斜率用 Theil–Sen。
  */
 final class InspectionEvaluator {
-    /** 规则版本号：规则或词表调整后递增，历史记录仍显示当时的判定 */
+    /**
+     * 规则版本号：规则或词表调整后递增，历史记录仍显示当时的判定
+     */
     static final String RULES_VERSION = "4";
 
     private static final String NORMAL = "normal";
     private static final String WARN = "warn";
     private static final String CRITICAL = "critical";
 
-    private static final int BUCKETS = HistorySeriesStore.BUCKETS;
+    private static final int BUCKETS = InspectionHistory.BUCKETS;
     // 趋势判定至少要 8 个有效桶（12 桶中允许缺 4 个）
     private static final int MIN_TREND_BUCKETS = 8;
     // Mann–Kendall 正态近似：z ≥ 1.96 约 p < 0.05，z ≥ 2.58 约 p < 0.01
@@ -128,14 +130,18 @@ final class InspectionEvaluator {
             return windowMillis() / 3_600_000.0;
         }
 
-        /** 窗口桶宽（毫秒） */
+        /**
+         * 窗口桶宽（毫秒）
+         */
         long windowBucketMillis() {
             return Math.max(1, windowMillis() / BUCKETS);
         }
 
-        /** 趋势桶宽（毫秒）：与 HistorySeriesStore.trendBucketMillis 同口径 */
+        /**
+         * 趋势桶宽（毫秒）：与 HistorySeriesStore.trendBucketMillis 同口径
+         */
         long trendBucketMillis() {
-            return HistorySeriesStore.trendBucketMillis(intervalMillis);
+            return InspectionHistory.trendBucketMillis(intervalMillis);
         }
 
         long staleLimitMillis() {
@@ -221,7 +227,9 @@ final class InspectionEvaluator {
         spike(series, hits);
     }
 
-    /** 词表命中：语义标签取值优先（先整值、再按 _ 拆词），其次名称词；多词命中取 安全 > 故障 > 自愈 > 噪声 */
+    /**
+     * 词表命中：语义标签取值优先（先整值、再按 _ 拆词），其次名称词；多词命中取 安全 > 故障 > 自愈 > 噪声
+     */
     private static Tier tierOf(Series series) {
         Tier best = null;
         for (Map.Entry<String, String> entry : series.labels.entrySet()) {
@@ -249,7 +257,9 @@ final class InspectionEvaluator {
         return b.ordinal() < a.ordinal() ? b : a;
     }
 
-    /** E1 错误增量：最近 5 分钟仍在新增到达异常线为异常；仍在新增但未到线、已停止但整窗有新增为关注 */
+    /**
+     * E1 错误增量：最近 5 分钟仍在新增到达异常线为异常；仍在新增但未到线、已停止但整窗有新增为关注
+     */
     private static void errorIncrease(Series series, List<Hit> hits, Tier tier) {
         double window = series.last - series.first;
         if (!(window >= 0)) return; // 计数被重置：增量不可信（Q5 已标）
@@ -282,7 +292,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** E2 增速突增（任意累计型）：最近 15 分钟增量 ≥ 之前 45 分钟每 15 分钟均值的 3 倍，且 ≥ 20 */
+    /**
+     * E2 增速突增（任意累计型）：最近 15 分钟增量 ≥ 之前 45 分钟每 15 分钟均值的 3 倍，且 ≥ 20
+     */
     private static void spike(Series series, List<Hit> hits) {
         Double recent15 = tailSum(series.trend, SUSTAIN_BUCKETS);
         if (recent15 == null || recent15 < SPIKE_FLOOR) return;
@@ -301,7 +313,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** J1 GC 耗时占比：Σ GC 耗时整窗增量 ÷ 运行时长整窗增量；结论挂在增量最大的那条 GC 耗时序列上 */
+    /**
+     * J1 GC 耗时占比：Σ GC 耗时整窗增量 ÷ 运行时长整窗增量；结论挂在增量最大的那条 GC 耗时序列上
+     */
     private static void gcTimeRatio(Series series, List<Hit> hits, Index index) {
         Instance instance = index.instance(series);
         if (instance.gcTimeTop != series || !instance.gcTimeTrustworthy) return;
@@ -315,7 +329,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** J2 老年代或整堆回收频率：gc 标签值含 old / full / major / mark sweep，最近 15 分钟 ≥ 15 次 */
+    /**
+     * J2 老年代或整堆回收频率：gc 标签值含 old / full / major / mark sweep，最近 15 分钟 ≥ 15 次
+     */
     private static void oldGcFrequency(Series series, List<Hit> hits) {
         String gc = series.labels.get("gc");
         if (gc == null) return;
@@ -329,7 +345,9 @@ final class InspectionEvaluator {
         hits.add(hit("J2", WARN, "count", recent15, "limit", OLD_GC_LIMIT, "gc", gc));
     }
 
-    /** J5 类加载速率异常：最近 15 分钟 > 100 个/秒 且整窗显著 */
+    /**
+     * J5 类加载速率异常：最近 15 分钟 > 100 个/秒 且整窗显著
+     */
     private static void classLoadRate(Series series, List<Hit> hits, Context context, Index index) {
         if (!trendAllowed(series, context, index)) return;
         Double recent15 = tailSum(series.trend, SUSTAIN_BUCKETS);
@@ -415,7 +433,9 @@ final class InspectionEvaluator {
         generalTrend(series, hits, context, index);
     }
 
-    /** C1–C4 容量占比：用量序列与同来源同标签的上限序列配对 */
+    /**
+     * C1–C4 容量占比：用量序列与同来源同标签的上限序列配对
+     */
     private static void capacity(Series series, Series limit, List<Hit> hits, Context context, Index index) {
         double current = series.last / limit.last;
         Double[] ratioTrend = ratio(series.trend, limit.trend);
@@ -465,7 +485,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** 整窗最大占比：优先按桶比值（同一时刻的用量 ÷ 上限），桶缺失时退化为整窗最大值之比 */
+    /**
+     * 整窗最大占比：优先按桶比值（同一时刻的用量 ÷ 上限），桶缺失时退化为整窗最大值之比
+     */
     private static double peak(Double[] ratioWindow, Series series, Series limit) {
         double peak = 0;
         for (Double value : ratioWindow) {
@@ -475,7 +497,9 @@ final class InspectionEvaluator {
         return limit.max > 0 ? series.max / limit.max : 0;
     }
 
-    /** C4 相对口径：有用量词但没有配对上限（连接数、在用量等） */
+    /**
+     * C4 相对口径：有用量词但没有配对上限（连接数、在用量等）
+     */
     private static void relativeRise(Series series, List<Hit> hits, Context context, Index index) {
         if (!trendAllowed(series, context, index) || validCount(series.window) < MIN_TREND_BUCKETS) return;
         if (mannKendall(series.window) < Z_SIGNIFICANT) return;
@@ -485,7 +509,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** U1 利用率持续达线：连续 3 桶均值；进程级先 ÷ 核数 */
+    /**
+     * U1 利用率持续达线：连续 3 桶均值；进程级先 ÷ 核数
+     */
     private static void utilization(Series series, List<Hit> hits, Index index) {
         double divisor = series.processPrefix ? index.instance(series).cpuCount : 1;
         Double tail = tailMean(scale(series.trend, divisor), SUSTAIN_BUCKETS);
@@ -497,7 +523,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** U2 进程 CPU 单核打满：原始值（单核 = 100%）≥ 80% 持续 15 分钟 */
+    /**
+     * U2 进程 CPU 单核打满：原始值（单核 = 100%）≥ 80% 持续 15 分钟
+     */
     private static void processCpu(Series series, List<Hit> hits) {
         Double tail = tailMean(series.trend, SUSTAIN_BUCKETS);
         if (tail != null && tail >= PROCESS_CPU_WARN) {
@@ -505,7 +533,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** U1 负载：÷ 核数后 0.7 关注 / 1.0 异常 */
+    /**
+     * U1 负载：÷ 核数后 0.7 关注 / 1.0 异常
+     */
     private static void load(Series series, List<Hit> hits, Index index) {
         double cpuCount = index.instance(series).cpuCount;
         Double tail = tailMean(scale(series.trend, cpuCount), SUSTAIN_BUCKETS);
@@ -517,7 +547,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** S1 持续积压、S2 积压扩大 */
+    /**
+     * S1 持续积压、S2 积压扩大
+     */
     private static void backlog(Series series, List<Hit> hits, Context context, Index index) {
         double floor = series.bytes ? BACKLOG_FLOOR_BYTES : BACKLOG_FLOOR;
         int over = 0;
@@ -537,7 +569,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** F1 数据超龄、F2 采集停滞（年龄持续变大） */
+    /**
+     * F1 数据超龄、F2 采集停滞（年龄持续变大）
+     */
     private static void dataAge(Series series, List<Hit> hits) {
         if (!(series.last > AGE_LIMIT_SECONDS)) return;
         hits.add(hit("F1", WARN, "last", series.last, "limit", AGE_LIMIT_SECONDS));
@@ -547,7 +581,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** J3 线程数：持续增长，或末值超过 300 */
+    /**
+     * J3 线程数：持续增长，或末值超过 300
+     */
     private static void threads(Series series, List<Hit> hits, Context context, Index index) {
         if (series.last > THREAD_LIMIT) {
             hits.add(hit("J3", WARN, "last", series.last, "limit", THREAD_LIMIT));
@@ -563,7 +599,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** G1 规模族只判下降：跌零（末值 0 且整窗最大 > 0）直接关注，腰斩需整窗显著 */
+    /**
+     * G1 规模族只判下降：跌零（末值 0 且整窗最大 > 0）直接关注，腰斩需整窗显著
+     */
     private static void sizeTrend(Series series, List<Hit> hits, Context context, Index index) {
         if (series.last == 0 && series.max > 0) {
             hits.add(hit("G1", WARN, "dir", "zero", "max", series.max, "last", series.last));
@@ -577,7 +615,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** G1 通用趋势兜底：整窗显著 + 幅度门槛；只给关注，不给异常 */
+    /**
+     * G1 通用趋势兜底：整窗显著 + 幅度门槛；只给关注，不给异常
+     */
     private static void generalTrend(Series series, List<Hit> hits, Context context, Index index) {
         if (!trendAllowed(series, context, index) || validCount(series.window) < MIN_TREND_BUCKETS) return;
         if (mannKendall(series.window) < Z_SIGNIFICANT) return;
@@ -610,7 +650,9 @@ final class InspectionEvaluator {
         return count;
     }
 
-    /** Theil–Sen 斜率（每桶）：成对斜率的中位数，崩溃点约 29%，抗离群点 */
+    /**
+     * Theil–Sen 斜率（每桶）：成对斜率的中位数，崩溃点约 29%，抗离群点
+     */
     private static double theilSen(Double[] buckets) {
         List<Double> slopes = new ArrayList<>();
         for (int i = 0; i < buckets.length; i++) {
@@ -626,7 +668,9 @@ final class InspectionEvaluator {
         return slopes.size() % 2 == 1 ? slopes.get(middle) : (slopes.get(middle - 1) + slopes.get(middle)) / 2;
     }
 
-    /** Mann–Kendall 检验的 z 值绝对值（正态近似，含结修正与连续性修正）；方向由斜率另行判定 */
+    /**
+     * Mann–Kendall 检验的 z 值绝对值（正态近似，含结修正与连续性修正）；方向由斜率另行判定
+     */
     private static double mannKendall(Double[] buckets) {
         List<Double> values = new ArrayList<>();
         for (Double value : buckets) {
@@ -657,18 +701,24 @@ final class InspectionEvaluator {
         return Math.abs((s - Math.signum(s)) / Math.sqrt(variance));
     }
 
-    /** 桶斜率换算成每小时变化量 */
+    /**
+     * 桶斜率换算成每小时变化量
+     */
     private static double perHour(double slopePerBucket, long bucketMillis) {
         return slopePerBucket * 3_600_000.0 / bucketMillis;
     }
 
-    /** 最近 n 个桶的均值；任一桶缺采样时返回 null */
+    /**
+     * 最近 n 个桶的均值；任一桶缺采样时返回 null
+     */
     private static Double tailMean(Double[] buckets, int n) {
         Double sum = tailSum(buckets, n);
         return sum == null ? null : sum / n;
     }
 
-    /** 最近 n 个桶的和；任一桶缺采样时返回 null */
+    /**
+     * 最近 n 个桶的和；任一桶缺采样时返回 null
+     */
     private static Double tailSum(Double[] buckets, int n) {
         double sum = 0;
         for (int i = buckets.length - n; i < buckets.length; i++) {
@@ -717,12 +767,16 @@ final class InspectionEvaluator {
         return FLOOR_OTHER;
     }
 
-    /** 毫秒指标换算成秒，保证 GC 耗时与运行时长同单位 */
+    /**
+     * 毫秒指标换算成秒，保证 GC 耗时与运行时长同单位
+     */
     private static double seconds(Series series, double value) {
         return series.metricName.endsWith("_millis") ? value / 1000.0 : value;
     }
 
-    /** 配对键：去掉单位词、用量词、上限词后的基名 + 来源 + 标签集（标签完全相同才成对） */
+    /**
+     * 配对键：去掉单位词、用量词、上限词后的基名 + 来源 + 标签集（标签完全相同才成对）
+     */
     private static String pairKey(Series series) {
         StringBuilder key = new StringBuilder(series.providerId).append('\u0001');
         for (String word : series.rawWords) {
@@ -738,7 +792,9 @@ final class InspectionEvaluator {
 
     // ------------------------------------------------------------------ 解析与结构
 
-    /** 一条序列的解析结果：统计量、分桶与名称词 */
+    /**
+     * 一条序列的解析结果：统计量、分桶与名称词
+     */
     private static final class Series {
         final Map<String, Object> raw;
         final String metricName;
@@ -757,9 +813,13 @@ final class InspectionEvaluator {
         final int resets;
         final Double[] trend;
         final Double[] window;
-        /** 名称词：累计型剥掉 _total 后再剥单位词，瞬时型只剥单位词 */
+        /**
+         * 名称词：累计型剥掉 _total 后再剥单位词，瞬时型只剥单位词
+         */
         final List<String> words;
-        /** 原始名称词（未剥离），配对上限序列时用 */
+        /**
+         * 原始名称词（未剥离），配对上限序列时用
+         */
         final List<String> rawWords;
         final String lastWord;
         final boolean percent;
@@ -815,7 +875,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** 判定要用的跨序列索引：配对上限，以及每实例的运行时长 / 核数 / GC 耗时 */
+    /**
+     * 判定要用的跨序列索引：配对上限，以及每实例的运行时长 / 核数 / GC 耗时
+     */
     private static final class Index {
         final Map<String, Series> limits = new HashMap<>();
         final Map<String, Instance> instances = new HashMap<>();
@@ -879,7 +941,9 @@ final class InspectionEvaluator {
         }
     }
 
-    /** 依据按「键, 值」成对传入；键序即前端文案模板的参数顺序 */
+    /**
+     * 依据按「键, 值」成对传入；键序即前端文案模板的参数顺序
+     */
     private static Hit hit(String rule, String level, Object... evidence) {
         Map<String, Object> map = new LinkedHashMap<>();
         for (int i = 0; i + 1 < evidence.length; i += 2) {
@@ -888,7 +952,9 @@ final class InspectionEvaluator {
         return new Hit(rule, level, map);
     }
 
-    /** 取最严重的一条；同级保留先命中的那条 */
+    /**
+     * 取最严重的一条；同级保留先命中的那条
+     */
     private static Hit pick(List<Hit> hits) {
         Hit best = null;
         for (Hit hit : hits) {

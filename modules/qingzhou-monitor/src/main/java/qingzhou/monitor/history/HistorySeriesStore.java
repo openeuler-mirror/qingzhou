@@ -1,16 +1,16 @@
 package qingzhou.monitor.history;
 
+import java.util.*;
+
 import qingzhou.monitor.MetricTextRegistry;
 import qingzhou.monitor.SeriesNaming;
 import qingzhou.monitor.api.Metric;
-
-import java.util.*;
 
 /**
  * 采集结果的内存留存：每个序列一段定长环形缓冲，按保留时长与序列数上限淘汰。
  * 采集线程写入、接口线程读取，两者在实例锁上互斥。
  */
-final class HistorySeriesStore {
+public final class HistorySeriesStore {
     // 序列数上限：达到后移除最久没有更新的序列，给新序列腾出位置，避免内存被撑爆
     private static final int MAX_SERIES = 5000;
     // 单个序列一次返回的最大点数：不足时全量返回，超过时按下标均分抽稀，末点总是保留。
@@ -18,18 +18,12 @@ final class HistorySeriesStore {
     private static final int MAX_POINTS = 300;
     // 缓冲冗余量：写满后仍按保留时长淘汰，边界上的点不会被立刻覆盖
     private static final int EXTRA_CAPACITY = 16;
-    // 巡检统计里"最近是否仍在增长"的观察窗口：累计型序列的 recent 取末值与该窗口起点值之差
-    private static final long RECENT_MILLIS = 5 * 60 * 1000L;
-    // 分桶数：趋势（最近 1 小时）与数据窗口各 12 桶，判定器按桶算持续性、斜率与显著性
-    static final int BUCKETS = 12;
-    // 趋势桶宽：默认 5 分钟；采集间隔超过 2.5 分钟时取 2 × 间隔，保证每桶至少两个采样点
-    static final long TREND_BUCKET_MILLIS = 5 * 60 * 1000L;
     // 全部序列的点数预算：单点占 16 字节（long + double），此上限对应约 366MB 的最坏占用。
     // 保留时长与采集间隔由各自配置项定界，组合起来（如 72h/5s）能到 GB 级，须在分配前拦下
     private static final long MAX_TOTAL_POINTS = 24_000_000L;
 
     // 访问序：appendPoint 的 get 会把序列移到表尾，表头即最久未更新的序列，evictOldest 据此 O(1) 淘汰
-    private final Map<String, Series> series = new LinkedHashMap<>(16, 0.75f,
+    public final Map<String, Series> series = new LinkedHashMap<>(16, 0.75f,
             true // 访问顺序（accessOrder = true）
     );
     // 最近一次 append 的时间点：report 的"当前值"以它为准，调用方无需外传时间戳
@@ -96,154 +90,13 @@ final class HistorySeriesStore {
         Report report = new Report();
         for (Series item : series.values()) {
             if (item.lastAt == lastAppendAt) {
-                report.current.add(describe(item, "value", item.valueAt(item.size - 1), lang));
+                report.current.add(describe(item, "value", item.valueAt(item.size - 1), lang, true));
             }
             if (!withHistory) continue;
             Map<String, Object> range = range(item, from, to, lang);
             if (range != null) report.history.add(range);
         }
         return report;
-    }
-
-    /**
-     * 各序列在 [from, to] 内的统计：点数、首末时间与数值、最小、最大、平均，另加两组分桶。
-     * 累计型序列另给 recent（末值减去 RECENT_MILLIS 之前的值，窗口不足该时长时取窗口首值）与 resets（整窗内计数下降次数），状态型不给。
-     * 窗口内无点的序列不出现。须与状态快照同锁读取，时间点以本 store 自身为准。
-     * withText 为 false 时不带标题与说明（历史记录只存数值与标识，读取时按语言重新解析）。
-     */
-    synchronized List<Map<String, Object>> summarize(long from, long to, String lang) {
-        return summarize(from, to, lang, true, TREND_BUCKET_MILLIS / 2);
-    }
-
-    synchronized List<Map<String, Object>> summarize(long from, long to, String lang, boolean withText,
-                                                    long intervalMillis) {
-        long windowWidth = Math.max(1, (to - from) / BUCKETS);
-        // 趋势桶覆盖最近一小时；数据窗口不足一小时时与窗口同范围（周期 1 小时时两组桶完全相同）
-        long trendFrom = Math.max(from, to - trendBucketMillis(intervalMillis) * BUCKETS);
-        long trendWidth = Math.max(1, (to - trendFrom) / BUCKETS);
-
-        List<Map<String, Object>> items = new ArrayList<>(series.size());
-        for (Series item : series.values()) {
-            int first = item.firstIndexAtOrAfter(from);
-            int last = item.lastIndexAtOrBefore(to);
-            if (first > last) continue;
-
-            boolean counter = "counter".equals(item.type);
-            // 按物理槽位连续遍历：窗口最多跨数组末尾一次，分两段读。
-            // 不逐点走 valueAt(i)：每个点省掉两次取模，巡检要扫全量点，差别是数倍
-            int count = last - first + 1;
-            double min = Double.POSITIVE_INFINITY;
-            double max = Double.NEGATIVE_INFINITY;
-            double sum = 0;
-            double[] windowSum = new double[BUCKETS];
-            int[] windowCount = new int[BUCKETS];
-            boolean[] windowHas = new boolean[BUCKETS];
-            double[] trendSum = new double[BUCKETS];
-            int[] trendCount = new int[BUCKETS];
-            boolean[] trendHas = new boolean[BUCKETS];
-            double previous = Double.NaN;
-            int resets = 0;
-            int remaining = count;
-            int slot = (item.head + first) % item.times.length;
-            while (remaining > 0) {
-                int run = Math.min(remaining, item.times.length - slot);
-                for (int end = slot + run; slot < end; slot++) {
-                    double value = item.values[slot];
-                    long time = item.times[slot];
-                    if (value < min) min = value;
-                    if (value > max) max = value;
-                    sum += value;
-
-                    // 分桶与统计同一趟遍历完成：gauge 累加桶内均值，累计型累加桶内增量
-                    double contribution = value;
-                    if (counter) {
-                        if (Double.isNaN(previous)) {
-                            contribution = 0; // 窗口首点没有基准，不产生增量
-                        } else {
-                            double delta = value - previous;
-                            if (delta < 0) {
-                                // 计数被重置：只累加其后的增量，本次下降不计入
-                                resets++;
-                                delta = 0;
-                            }
-                            contribution = delta;
-                        }
-                        previous = value;
-                    }
-                    int windowIndex = bucketIndex(time, from, windowWidth);
-                    windowSum[windowIndex] += contribution;
-                    windowCount[windowIndex]++;
-                    windowHas[windowIndex] = true;
-                    if (time >= trendFrom) {
-                        int trendIndex = bucketIndex(time, trendFrom, trendWidth);
-                        trendSum[trendIndex] += contribution;
-                        trendCount[trendIndex]++;
-                        trendHas[trendIndex] = true;
-                    }
-                }
-                remaining -= run;
-                slot = 0; // 跨过数组末尾后从头继续
-            }
-
-            double firstValue = item.valueAt(first);
-            double lastValue = item.valueAt(last);
-            Map<String, Object> entry = describe(item, "first", firstValue, lang, withText);
-            entry.put("last", lastValue);
-            entry.put("count", count);
-            entry.put("firstAt", item.timeAt(first));
-            entry.put("lastAt", item.timeAt(last));
-            entry.put("min", min);
-            entry.put("max", max);
-            entry.put("avg", sum / count);
-            // 读取历史记录时按语言重新解析标题与来源名
-            entry.put("providerId", item.providerId);
-            entry.put("metricName", item.metricName);
-            entry.put("window", buckets(windowSum, windowCount, windowHas, counter));
-            entry.put("trend", buckets(trendSum, trendCount, trendHas, counter));
-            if (counter) {
-                // 序列只有 5 分钟内的点时上界定位返回 -1，取窗口首值作基准
-                int base = Math.max(first, item.lastIndexAtOrBefore(item.timeAt(last) - RECENT_MILLIS));
-                entry.put("recent", lastValue - item.valueAt(base));
-                entry.put("resets", resets);
-            }
-            items.add(entry);
-        }
-        return items;
-    }
-
-    /**
-     * 趋势桶宽：默认 5 分钟；采集间隔超过 2.5 分钟时取 2 × 间隔，保证每桶至少两个采样点。
-     */
-    static long trendBucketMillis(long intervalMillis) {
-        return Math.max(TREND_BUCKET_MILLIS, intervalMillis * 2);
-    }
-
-    private static int bucketIndex(long time, long start, long width) {
-        int index = (int) ((time - start) / width);
-        if (index < 0) return 0;
-        if (index >= BUCKETS) return BUCKETS - 1;
-        return index;
-    }
-
-    /**
-     * 桶值：gauge 取桶内均值，累计型取桶内增量；缺采样的桶为 null。保留 4 位有效数字以控制报文与落盘体积。
-     */
-    private static Double[] buckets(double[] sum, int[] count, boolean[] has, boolean counter) {
-        Double[] values = new Double[BUCKETS];
-        for (int i = 0; i < BUCKETS; i++) {
-            if (!has[i]) {
-                values[i] = null;
-                continue;
-            }
-            values[i] = round(counter ? sum[i] : sum[i] / count[i]);
-        }
-        return values;
-    }
-
-    private static double round(double value) {
-        if (value == 0 || !Double.isFinite(value)) return value;
-        double scale = Math.pow(10, 3 - (int) Math.floor(Math.log10(Math.abs(value))));
-        return Math.round(value * scale) / scale;
     }
 
     private void appendPoint(String key, String providerId, Metric metric, long at) {
@@ -298,16 +151,12 @@ final class HistorySeriesStore {
         times[pointCount - 1] = item.timeAt(last);
         values[pointCount - 1] = item.valueAt(last);
         // 数组已按精确点数填满，无需再拷贝裁剪
-        Map<String, Object> entry = describe(item, "times", times, lang);
+        Map<String, Object> entry = describe(item, "times", times, lang, true);
         entry.put("values", values);
         return entry;
     }
 
-    private static Map<String, Object> describe(Series item, String field, Object value, String lang) {
-        return describe(item, field, value, lang, true);
-    }
-
-    private static Map<String, Object> describe(Series item, String field, Object value, String lang, boolean withText) {
+    public static Map<String, Object> describe(Series item, String field, Object value, String lang, boolean withText) {
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("name", item.name);
         entry.put("type", item.type);
@@ -332,20 +181,20 @@ final class HistorySeriesStore {
      * 单条序列。times 与 values 按同一逻辑顺序配对：逻辑下标 index 对应的物理槽位为
      * (head + index) % times.length，因此逻辑顺序与物理顺序只在未写满时一致。
      */
-    private static final class Series {
+    public static final class Series {
         final String name;
-        final String providerId;
-        final String metricName;
-        final String type;
+        public final String providerId;
+        public final String metricName;
+        public final String type;
         final Map<String, String> labels;
         // 定长环形缓冲：写满后覆盖最旧的点，不产生中间对象
-        final long[] times;
-        final double[] values;
+        public final long[] times;
+        public final double[] values;
 
         // 有效点数，也就是逻辑下标的取值范围上界 [0, size)
         int size;
         // 最旧的点所在的物理槽位：写满后每写一个点前移一格，越过末尾回绕到 0
-        int head;
+        public int head;
         long lastAt;
 
         Series(String providerId, Metric metric, int capacity) {
@@ -376,12 +225,12 @@ final class HistorySeriesStore {
          * 取模用 times.length 而非 size：写满后槽位数恒为数组长度，未写满时 head 为 0 且 index < size <= length。
          * index 须在 [0, size) 内，越界不会报错，会读到被覆盖的旧值或另一个点。
          */
-        long timeAt(int index) {
+        public long timeAt(int index) {
             return times[(head + index) % times.length];
         }
 
         // 与 timeAt 同一映射，保证数值与时间戳一一对应
-        double valueAt(int index) {
+        public double valueAt(int index) {
             return values[(head + index) % times.length];
         }
 
@@ -392,7 +241,7 @@ final class HistorySeriesStore {
          * 全部点都早于 time 时返回 size，此时调用方拿到的窗口为空，无需另外的空判分支。
          * 返回 size 而非 size - 1 也是为了让 lastIndexAtOrBefore 的哨兵 -1 与之配对：first > last 即窗口内无点。
          */
-        int firstIndexAtOrAfter(long time) {
+        public int firstIndexAtOrAfter(long time) {
             int low = 0;
             int high = size;
             while (low < high) {
@@ -408,7 +257,7 @@ final class HistorySeriesStore {
          * 窗口终点的二分：返回最后一个时间戳不大于 time 的逻辑下标，即上界；全部点都晚于 time 时返回 -1。
          * 不写成 firstIndexAtOrAfter(time + 1) - 1：time 来自外部输入，可能已是 Long.MAX_VALUE，加一会溢出成负数。
          */
-        int lastIndexAtOrBefore(long time) {
+        public int lastIndexAtOrBefore(long time) {
             int low = 0;
             int high = size;
             while (low < high) {
