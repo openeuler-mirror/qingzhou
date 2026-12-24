@@ -54,6 +54,7 @@ public class AppInfo extends AbstractMetaHandler {
             modelBasicInfo.put("menu", model.menu);
             modelBasicInfo.put("order", model.order + "");
             modelBasicInfo.put("name", i18nService.getI18n(model.name, lang));
+            modelBasicInfo.put("overview", model.overview);
 
             List<String> actionCodes = new ArrayList<>();
             for (ModelAction action : model.actions) {

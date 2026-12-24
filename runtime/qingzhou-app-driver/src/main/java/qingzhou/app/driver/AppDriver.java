@@ -10,6 +10,7 @@ import org.osgi.framework.*;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
 import qingzhou.api.*;
+import qingzhou.api.action.Overview;
 import qingzhou.common.FileUtil;
 import qingzhou.crypto.Crypto;
 import qingzhou.dto.meta.*;
@@ -231,6 +232,11 @@ public class AppDriver implements BundleActivator {
                 modelBase.setAppContext(appContext);
                 appContext.modelInstances.put(model, modelBase);
 
+                // 概览组成只在初始化时取一次（模型实例已创建）；失败只记录并置空，不阻断应用启动
+                if (modelBase instanceof Overview) {
+                    initOverview(model, (Overview) modelBase);
+                }
+
                 model.fields.forEach(modelField -> {
                     try {
                         // code 是请求参数与返回 Map 的键，可与 Java 字段名不同，取值只能按字段名反射
@@ -263,5 +269,41 @@ public class AppDriver implements BundleActivator {
 
     static String resolveActionKey(Model model, ModelAction action) {
         return model.code + "->" + action.code;
+    }
+
+    // 概览组成只在初始化时取一次；失败只记录并置空，引用不存在的模型只记录不剔除，
+    // 前端对失效分区单独提示，不影响应用启动与其他分区
+    private void initOverview(Model model, Overview overview) {
+        try {
+            String[] references = overview.monitorModels();
+            model.overview = references != null ? references : new String[0];
+        } catch (Throwable e) {
+            model.overview = new String[0];
+            logOverviewIssue("failed to resolve overview models, model: " + model.code, e);
+            return;
+        }
+
+        Set<String> codes = new HashSet<>();
+        appMeta.getApp().models.forEach(m -> codes.add(m.code));
+        for (String reference : model.overview) {
+            if (reference == null || reference.isEmpty() || codes.contains(reference)) continue;
+            logOverviewIssue("overview references unknown model: " + model.code + " -> " + reference, null);
+        }
+    }
+
+    // 概览只用于展示：日志能力缺失时放弃记录，不得反过来阻断应用启动
+    private void logOverviewIssue(String message, Throwable error) {
+        try {
+            Logger logger = getService(Logger.class, null);
+            if (logger == null) {
+                if (error != null) error.printStackTrace();
+                else System.err.println(message);
+                return;
+            }
+            if (error == null) logger.warn(message);
+            else logger.warn(message, error);
+        } catch (Exception ignored) {
+            // 记录失败不影响主流程
+        }
     }
 }

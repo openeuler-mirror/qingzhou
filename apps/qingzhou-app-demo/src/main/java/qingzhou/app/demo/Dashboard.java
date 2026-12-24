@@ -5,6 +5,7 @@ import java.util.Map;
 
 import qingzhou.api.*;
 import qingzhou.api.action.Monitor;
+import qingzhou.api.action.Overview;
 import qingzhou.api.action.Show;
 import qingzhou.api.annotations.*;
 
@@ -17,7 +18,7 @@ import qingzhou.api.annotations.*;
         name = {"首页", "en:Dashboard"},
         info = {"数据概览", "en:Dashboard Overview"},
         icon = "HomeFilled")
-public class Dashboard extends qingzhou.api.ModelBase implements Show, Monitor {
+public class Dashboard extends qingzhou.api.ModelBase implements Show, Monitor, Overview {
 
     @ModelField(id = true, name = {"编号", "en:ID"}, field_type = FieldType.monitor, show = true)
     public String id;
@@ -122,6 +123,11 @@ public class Dashboard extends qingzhou.api.ModelBase implements Show, Monitor {
     @Override
     public Map<String, String> show(String id) {
         return monitor(id);
+    }
+
+    @Override
+    public String[] monitorModels() {
+        return new String[]{"jvm", "os", "disk"};
     }
 
     /**
