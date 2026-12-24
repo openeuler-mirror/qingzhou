@@ -33,10 +33,10 @@ import qingzhou.store.StoreFactory;
  */
 @Component(service = InspectionService.class)
 public class InspectionService {
-    private static final String STORE_NAME = "qingzhou-inspection-history";
+    public static final String STORE_NAME = "qingzhou-inspection-history";
     private static final String KEY_SETTINGS = "settings";
     private static final String KEY_INDEX = "index";
-    private static final String BODY_PREFIX = "r-";
+    public static final String BODY_PREFIX = "r-";
 
     // 巡检统计里"最近是否仍在增长"的观察窗口：累计型序列的 recent 取末值与该窗口起点值之差
     private static final long RECENT_MILLIS = 5 * 60 * 1000L;
@@ -356,7 +356,7 @@ public class InspectionService {
     /**
      * 全部保留记录的头部（最新在前）、当前设置、留存口径与最近一条的 id
      */
-    Map<String, Object> listRecords() throws Exception {
+    public Map<String, Object> listRecords() throws Exception {
         synchronized (lock) {
             List<Map<String, Object>> index = index();
             Map<String, Object> body = new LinkedHashMap<>();
@@ -373,7 +373,7 @@ public class InspectionService {
     /**
      * 某次巡检的完整正文，标题按语言解析；记录不存在时返回 null
      */
-    Map<String, Object> recordDetail(String id, String lang) throws Exception {
+    public Map<String, Object> recordDetail(String id, String lang) throws Exception {
         synchronized (lock) {
             Map<String, Object> head = find(id);
             if (head == null) return null;
@@ -511,7 +511,7 @@ public class InspectionService {
     }
 
     @SuppressWarnings("unchecked")
-    static List<Map<String, Object>> itemsOf(Object value) {
+    public static List<Map<String, Object>> itemsOf(Object value) {
         List<Map<String, Object>> items = new ArrayList<>();
         if (value instanceof List) {
             for (Object element : (List<?>) value) {
