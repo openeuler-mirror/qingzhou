@@ -46,7 +46,7 @@ public class ChatConfig implements HttpHandler {
                 Map<String, Object> item = new HashMap<>();
                 item.put("name", skill.name());
                 item.put("description", skill.description());
-                if (Boolean.parseBoolean(entry.getValue().getProperty(Constants.IS_MCP_SKILL))) {
+                if (Boolean.parseBoolean(entry.getValue().getProperty(Constants.IS_MCP_CONNECTOR))) {
                     mcpList.add(item);
                 } else {
                     skillList.add(item);
