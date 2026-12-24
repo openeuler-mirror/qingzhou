@@ -56,13 +56,17 @@ public class ModelActionToolsRegistry {
         AtomicInteger p = new AtomicInteger();
         Hashtable<String, String> sharedProperties = new Hashtable<>();
         sharedProperties.put(ToolService.PARAMETER_NAME + "." + p.incrementAndGet(), WebParameters.INSTANCE_ID);
-        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "应用所在的轻舟实例的 ID，每个应用都有所属的轻舟实例，只有先确定实例，才能确定应用。");
+        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "应用所在的轻舟实例的 ID。每个应用都归属于一个轻舟实例，执行任何操作前必须先确定实例："
+                + "用户给出 IP 或服务器时，先调用 InstanceTool 按 host 匹配出 instanceId（本机实例的 ID 固定为 -）；"
+                + "同一应用可能部署在多个实例上，用户未指明实例且存在多个候选时，先向用户确认，不得擅自挑选实例。");
 
         sharedProperties.put(ToolService.PARAMETER_NAME + "." + p.incrementAndGet(), WebParameters.APP_CODE);
-        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "应用的唯一编码，该编码在同一个轻舟实例下不会重复。");
+        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "应用的唯一编码，该编码仅在同一个轻舟实例下不会重复。"
+                + "用户只给出应用名称时，先调用 AppListTool 查出 appCode 及其所属实例。");
 
         sharedProperties.put(ToolService.PARAMETER_NAME + "." + p.incrementAndGet(), WebParameters.MODEL_CODE);
-        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "模型的唯一编码，该编码在同一个应用内不会重复。");
+        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "模型的唯一编码，该编码在同一个应用内不会重复。"
+                + "不确定编码时，先调用 AppInfoTool 查看应用的模型清单。");
 
         sharedProperties.put(ToolService.PARAMETER_NAME + "." + p.incrementAndGet(), WebParameters.DATA_ID);
         sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "模型内某条业务数据的唯一ID。如果当前调用的模型同时支持 list 和 show 两种动作，并且用户当前调用的动作不是 list（即为 show 或其他动作），那么此参数为必需参数；否则（即模型不同时具备这两种动作，或当前动作是 list），此参数为非必需参数。");
@@ -76,8 +80,11 @@ public class ModelActionToolsRegistry {
                 + "3. 如果返回内容被截断，如实说明本页有部分数据未能显示，不要推测被截断的内容，也不要为补全而重复调用工具。"
                 + "4. 回复末尾注明“第 X/Y 页”（最后一页注明“已是最后一页”），并提示用户可回复页码（如“第 2 页”或“下一页”）查看其他页；页码超出范围时，告知用户有效的页码范围。"
                 + "5. 用户指定页码后，使用相同的参数并传入 " + AI_REQUEST_PARAMETER_PAGE_NUM + " 再次调用本工具。");
-        tools.put(Constants.ACTION_CODE_SHOW, "该接口返回某模型或模型内某业务数据或资源的详细信息。");
-        tools.put(Constants.ACTION_CODE_MONITOR, "该接口用于获取某模型或模型内某业务数据或资源的实时状态，用来反映资源用量、检查系统健康、告警安全阈值等。");
+        tools.put(Constants.ACTION_CODE_SHOW, "该接口返回指定实例上指定应用的某模型或模型内某条业务数据/资源的详细信息。");
+        tools.put(Constants.ACTION_CODE_MONITOR, "该接口返回指定实例上指定应用的某模型或模型内某条业务数据/资源的实时状态，"
+                + "用于查看资源用量、检查系统健康、校验告警安全阈值等监控类问题。"
+                + "调用前必须先限定实例，再确定应用与支持 monitor 动作的模型（可用 ActionCheckTool 检查）；"
+                + "用户要查看多个实例或多个应用的监控状态时，须按实例逐个调用后汇总回答，并说明各结果分别属于哪个实例（IP）。");
 
         tools.put(Constants.ACTION_CODE_NAMESPACE, "该接口将应用的模型切换到指定的业务域上。");
         tools.put(Constants.ACTION_CODE_CURRENT, "该接口返回应用当前使用的模型业务域。");

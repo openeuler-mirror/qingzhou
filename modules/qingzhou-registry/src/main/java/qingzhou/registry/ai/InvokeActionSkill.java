@@ -14,7 +14,13 @@ import qingzhou.ai.ToolService;
 
 @Component(property = {
         SkillService.SKILL_NAME + "=执行操作",
-        SkillService.SKILL_DESCRIPTION + "=该技能可查询轻舟平台实例、注册应用、应用详情、应用模型详情；支持获取应用模型业务资源列表、资源详情，可读取模型及业务资源实时状态，用于查看资源用量、系统健康检查、安全告警阈值校验。"})
+        SkillService.SKILL_DESCRIPTION + "=该技能可查询轻舟平台的实例、应用、模型与业务数据，并读取实时监控状态。" +
+                "平台层级为：实例（一台服务器，有唯一 instanceId 和 IP）→ 应用（归属于某个实例，appCode 仅在实例内唯一，同一应用可部署在多个实例上）→ 模型 → 业务数据。" +
+                "执行任何操作都必须先限定实例，再确定应用和模型：用户给出 IP 时，先用 InstanceTool 把 IP（host）换算成 instanceId；" +
+                "用户给出应用名称时，先用 AppListTool 查出 appCode 及其所属实例。" +
+                "可回答：平台有几个实例、实例的 IP 是什么、某个 IP/实例上部署了几个应用、某个应用在几个实例上运行、" +
+                "应用详情与模型详情、业务资源列表与详情，以及资源用量、系统健康、告警安全阈值等实时状态（monitor 动作）。" +
+                "涉及跨实例的统计（如某应用共部署在几个实例）须汇总所有实例的数据后再回答，不得只看单个实例。"})
 public class InvokeActionSkill implements SkillService {
     public static final String TOOL_LABEL = Constants.TOOL_LABEL_INVOKE_ACTION;
 
