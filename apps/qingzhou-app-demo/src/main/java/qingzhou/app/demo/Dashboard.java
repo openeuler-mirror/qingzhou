@@ -13,6 +13,8 @@ import qingzhou.api.annotations.*;
  * 首页仪表盘：聚合各业务模型的内存数据生成统计图表（饼图 / 柱状图 / 卡片）。
  *
  * <p>跨模型读取通过 {@code new Xxx().data()} 获取其静态内存表（见各 CRUD 模型）。
+ * <p>实现 {@link Overview}，是一个概览页：JVM、OS、磁盘模型的监视字段用 {@code @ModelField.overview = "dashboard"}
+ * 标注后，与本模型自己的监视字段一起显示在首页概览上。
  */
 @Model(code = "dashboard", order = 1,
         name = {"首页", "en:Dashboard"},
@@ -123,11 +125,6 @@ public class Dashboard extends qingzhou.api.ModelBase implements Show, Monitor, 
     @Override
     public Map<String, String> show(String id) {
         return monitor(id);
-    }
-
-    @Override
-    public String[] monitorModels() {
-        return new String[]{"jvm", "os", "disk"};
     }
 
     /**

@@ -93,6 +93,16 @@ public class DefaultAction {
     }
 
     @ModelAction(
+            code = Constants.ACTION_CODE_OVERVIEW, icon = "Monitor",
+            name = {"概览", "en:Overview"},
+            info = {"一次返回进入这个概览的全部监视数据。", "en:Return all monitoring data of this overview in one response."})
+    public static void defaultOverview(Overview overview, Request request) {
+        // 概览数据由注册中心组合：它逐个模型校验当前用户的角色后再取数。
+        // 绕过注册中心直接调用时拿不到各模型的权限判定，不得把无权访问的模型数据一并返回
+        request.getResponse().error("overview must be invoked through registry");
+    }
+
+    @ModelAction(
             code = Constants.ACTION_CODE_PAGE, icon = "List",
             name = {"列表", "en:List"},
             info = {"展示该类型的所有组件数据或界面。", "en:Show all component data or interfaces of this type."})

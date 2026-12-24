@@ -232,11 +232,6 @@ public class AppDriver implements BundleActivator {
                 modelBase.setAppContext(appContext);
                 appContext.modelInstances.put(model, modelBase);
 
-                // 概览组成只在初始化时取一次（模型实例已创建）；失败只记录并置空，不阻断应用启动
-                if (modelBase instanceof Overview) {
-                    initOverview(model, (Overview) modelBase);
-                }
-
                 model.fields.forEach(modelField -> {
                     try {
                         // code 是请求参数与返回 Map 的键，可与 Java 字段名不同，取值只能按字段名反射
@@ -265,29 +260,34 @@ public class AppDriver implements BundleActivator {
                 throw new RuntimeException(e);
             }
         });
+        validateOverviewFields();
     }
 
     static String resolveActionKey(Model model, ModelAction action) {
         return model.code + "->" + action.code;
     }
 
-    // 概览组成只在初始化时取一次；失败只记录并置空，引用不存在的模型只记录不剔除，
-    // 前端对失效分区单独提示，不影响应用启动与其他分区
-    private void initOverview(Model model, Overview overview) {
-        try {
-            String[] references = overview.monitorModels();
-            model.overview = references != null ? references : new String[0];
-        } catch (Throwable e) {
-            model.overview = new String[0];
-            logOverviewIssue("failed to resolve overview models, model: " + model.code, e);
-            return;
-        }
-
-        Set<String> codes = new HashSet<>();
-        appMeta.getApp().models.forEach(m -> codes.add(m.code));
-        for (String reference : model.overview) {
-            if (reference == null || reference.isEmpty() || codes.contains(reference)) continue;
-            logOverviewIssue("overview references unknown model: " + model.code + " -> " + reference, null);
+    // 概览标注只影响展示：标注错误只记录，不剔除也不阻断应用启动；
+    // 指向不存在或不是概览的模型时，该字段不会出现在任何概览页上
+    private void validateOverviewFields() {
+        Set<String> overviewModels = new HashSet<>();
+        appContext.modelInstances.forEach((model, instance) -> {
+            if (instance instanceof Overview) overviewModels.add(model.code);
+        });
+        for (Model model : appMeta.getApp().models) {
+            for (ModelField field : model.fields) {
+                for (String code : field.overview) {
+                    if (code == null || code.isEmpty()) continue;
+                    if (field.field_type != FieldType.monitor) {
+                        logOverviewIssue("overview requires monitor field, field: " + model.code + "." + field.code, null);
+                        break;
+                    }
+                    if (!overviewModels.contains(code)) {
+                        logOverviewIssue("overview references unknown overview model: " + model.code + "." + field.code
+                                + " -> " + code, null);
+                    }
+                }
+            }
         }
     }
 

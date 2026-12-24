@@ -17,13 +17,15 @@ public interface Constants {
     String ACTION_CODE_PAGE = "page";
     String ACTION_CODE_CURRENT = "current";
     String ACTION_CODE_MONITOR = "monitor";
+    String ACTION_CODE_OVERVIEW = "overview";
     String ACTION_CODE_NAMESPACE = "namespace";
     String ACTION_CODE_FILE = "file";
     String ACTION_CODE_DOWNLOAD = "download";
 
     // 只读动作不审计：web 通道与 AI 工具通道共用此口径，避免两处各维护一份白名单
     Set<String> READ_ONLY_ACTIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            ACTION_CODE_PAGE, ACTION_CODE_SHOW, ACTION_CODE_MONITOR, ACTION_CODE_FILE, ACTION_CODE_CURRENT)));
+            ACTION_CODE_PAGE, ACTION_CODE_SHOW, ACTION_CODE_MONITOR, ACTION_CODE_OVERVIEW,
+            ACTION_CODE_FILE, ACTION_CODE_CURRENT)));
 
     // 单应用图标原文上限：应用侧编码前按此丢弃，中心侧按 Base64 膨胀 4/3 换算后校验，两侧共用同一个值
     int MAX_ICON_BYTES = 64 * 1024;

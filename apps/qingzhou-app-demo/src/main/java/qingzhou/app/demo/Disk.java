@@ -27,15 +27,15 @@ public class Disk extends ModelBase implements Page, Show {
     @ModelField(list = true, show = true, readonly = true, numeric = true, name = {"可用(GB)", "en:Free (GB)"}, info = {"可用容量", "en:Free capacity"})
     public String free;
 
-    @ModelField(name = {"统计时间", "en:Stats Time"}, info = {"监控数据采集时间", "en:Statistics generation time"}, field_type = FieldType.monitor, group = "Basic")
+    @ModelField(name = {"统计时间", "en:Stats Time"}, info = {"监控数据采集时间", "en:Statistics generation time"}, field_type = FieldType.monitor, overview = "dashboard", group = "Basic")
     public String statsTime;
-    @ModelField(name = {"总容量(GB)", "en:Total (GB)"}, field_type = FieldType.monitor, numeric = true, chart_type = ChartType.stat, group = "Capacity")
+    @ModelField(name = {"总容量(GB)", "en:Total (GB)"}, field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.stat, group = "Capacity")
     public String totalGb;
-    @ModelField(name = {"已用(GB)", "en:Used (GB)"}, field_type = FieldType.monitor, numeric = true, chart_type = ChartType.bar, group = "Capacity")
+    @ModelField(name = {"已用(GB)", "en:Used (GB)"}, field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.bar, group = "Capacity")
     public String usedGb;
-    @ModelField(name = {"可用(GB)", "en:Free (GB)"}, field_type = FieldType.monitor, numeric = true, chart_type = ChartType.bar, group = "Capacity")
+    @ModelField(name = {"可用(GB)", "en:Free (GB)"}, field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.bar, group = "Capacity")
     public String freeGb;
-    @ModelField(name = {"使用率(%)", "en:Used (%)"}, field_type = FieldType.monitor, numeric = true, chart_type = ChartType.gauge, group = "Capacity")
+    @ModelField(name = {"使用率(%)", "en:Used (%)"}, field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.gauge, group = "Capacity")
     public String usedPercent;
 
     private static final long GB = 1024L * 1024L * 1024L;

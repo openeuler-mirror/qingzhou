@@ -164,6 +164,18 @@ public @interface ModelField {
     String chart_title() default "";
 
     /**
+     * 该字段进入哪些概览页：概览模型（实现 {@code Overview}）的 code 数组，可写多个。
+     * 仅在 {@link #field_type()} 为 {@code monitor} 时有效；不写即不进入任何概览。
+     */
+    String[] overview() default {};
+
+    /**
+     * 概览分组，取值为 {@link I18n#code()}。进入同一个概览、分组相同的字段合成一个面板，可以跨模型；
+     * 不写时只与同一模型、同一 {@link #group()} 的字段合成面板。仅在 {@link #field_type()} 为 {@code monitor} 时有效。
+     */
+    String overview_group() default "";
+
+    /**
      * 值到颜色的样式映射，形式为 {@code {"字段值:#RRGGBB"}}，未命中时使用中性色。
      */
     String[] color() default {};

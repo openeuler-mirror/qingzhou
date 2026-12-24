@@ -65,7 +65,6 @@ public class AppModel extends AbstractMetaHandler {
         modelMetaInfo.put("icon", model.icon);
         modelMetaInfo.put("name", i18nService.getI18n(model.name, lang));
         modelMetaInfo.put("info", i18nService.getI18n(model.info, lang));
-        modelMetaInfo.put("overview", model.overview);
 
         List<ModelFieldView> fieldsView = new ArrayList<>();
         model.fields.forEach(src -> fieldsView.add(cloneView(src, ModelFieldView.class, i18nService, lang)));
