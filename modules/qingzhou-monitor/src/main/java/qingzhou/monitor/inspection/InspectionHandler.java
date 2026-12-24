@@ -131,7 +131,7 @@ public class InspectionHandler implements HttpHandler {
         InspectionEvaluator.evaluate(items, new InspectionEvaluator.Context(
                 number(body.get("from"), 0),
                 number(body.get("to"), System.currentTimeMillis()),
-                history.intervalMillis,
+                collector.intervalMillis(),
                 number(body.get("collectedAt"), 0)));
     }
 

@@ -16,7 +16,7 @@ import qingzhou.registry.Registry;
 /**
  * 实例元数据（在线 + 离线）。
  * <p>
- * GET：带 detail 参数时返回实例详情（含离线实例），不带时只返回实例编号与地址；
+ * GET：统一返回实例信息（在线情况、上次心跳时间、系统信息，含离线实例）；要实时心跳的调用方不要传 cache_key。
  * DELETE：清空离线实例记录。
  */
 @Component(property = {HttpHandler.HANDLE_PATH + "=/instance", HttpHandler.HANDLE_METHODS + "=GET,DELETE"},
@@ -60,15 +60,17 @@ public class Instance extends AbstractMetaHandler {
         instanceList.sort(Comparator.comparing(InstanceInfo::getHost));
         instanceList.add(0, registry.getLocalInstance());
 
-        // 实例中心：带 detail 参数时返回实时状态（在线情况、上次心跳时间、系统信息）和离线实例。
-        // 心跳时间每次都在变，所以调用方不要传 cache_key，不走缓存
-        List<Map<String, Object>> details = new ArrayList<>();
-        for (InstanceInfo info : instanceList) details.add(instanceInfo(info, true));
-        for (InstanceInfo info : registry.getOfflineInstances()) details.add(instanceInfo(info, false));
-        return details;
+        // 统一返回实例信息（在线 + 离线），不再按 detail 参数分两档：
+        // 只取 instanceId/host/port 的调用方拿到的是超集，多余字段与离线条目不影响其用途。
+        // 心跳时间每次都在变，要实时状态的调用方（实例中心）不要传 cache_key，不走缓存
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (InstanceInfo info : instanceList) result.add(instanceInfo(info, true));
+        for (InstanceInfo info : registry.getOfflineInstances()) result.add(instanceInfo(info, false));
+        return result;
     };
 
-    // 本实例的编号固定为 "-"（见 Constants.LOCAL_INSTANCE_ID），它不上报心跳，视为始终在线
+    // 本实例的编号固定为 "-"（见 Constants.LOCAL_INSTANCE_ID），它不上报心跳，视为始终在线。
+    // 台账接口复用同一 builder：实例字段统一为字符串（含 online/port 等），类型归一由前端在数据边界完成
     static Map<String, Object> instanceInfo(InstanceInfo info, boolean online) {
         boolean local = Constants.LOCAL_INSTANCE_ID.equals(info.getId());
         Map<String, Object> item = new HashMap<>();

@@ -23,17 +23,21 @@ public class HistoryMetricsCollector {
     private Logger logger;
 
     private final Map<MetricProvider, String> providers = new ConcurrentHashMap<>();
-    public final HistorySeriesStore store = new HistorySeriesStore();
+    private final HistorySeriesStore store = new HistorySeriesStore();
 
     // 上一轮未返回的来源本轮跳过，不在工作线程里越积越多。仍在采集中的来源：按实例身份标记（identity，不受 equals/hashCode 覆写影响），
     private final Set<MetricProvider> running =
             Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
 
-    // 最近一次采集的状态快照：与 store 留存同锁发布/读取（见 collect/history/stop），读侧不会看到跨轮混搭
-    public Snapshot snapshot = Snapshot.EMPTY;
+    // 最近一次采集的状态快照：与 store 留存同锁发布/读取（见 collect/history/read/stop），读侧不会看到跨轮混搭
+    private Snapshot snapshot = Snapshot.EMPTY;
 
     private ScheduledExecutorService scheduler;
     private ExecutorService workers;
+
+    // 留存口径（start() 里定界后的值）：巡检等消费方回显给页面，说明统计覆盖的时间范围
+    private long intervalMillis;
+    private long retentionMillis;
 
     @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
     protected void bindMetricProvider(MetricProvider provider, Map<String, Object> properties) {
@@ -50,6 +54,8 @@ public class HistoryMetricsCollector {
 
         long intervalMillis = TimeUnit.SECONDS.toMillis(configs.between("collect_interval_seconds", 5, 300, 30));
         long retentionMillis = TimeUnit.HOURS.toMillis(configs.between("retention_hours", 1, 72, 6));
+        this.intervalMillis = intervalMillis;
+        this.retentionMillis = retentionMillis;
         store.reset(retentionMillis, intervalMillis);
 
         workers = Executors.newCachedThreadPool(r -> daemonThread(r, "qz-metrics-provider"));
@@ -96,6 +102,30 @@ public class HistoryMetricsCollector {
         body.put("current", report.current);
         body.put("series", report.history);
         return body;
+    }
+
+    /**
+     * 与采集发布同锁读取状态快照与留存数据：要么整轮旧、要么整轮新（与 history 同一约束）。
+     * reader 在留存锁内执行，只做内存读取与统计，不做耗时 IO；统计口径由消费方自定，本层不感知。
+     */
+    public <R> R read(StateReader<R> reader) {
+        synchronized (store) {
+            return reader.read(snapshot, store);
+        }
+    }
+
+    /** 一致性读回调：快照与留存同锁配对，见 {@link #read} */
+    @FunctionalInterface
+    public interface StateReader<R> {
+        R read(Snapshot snapshot, HistorySeriesStore store);
+    }
+
+    public long intervalMillis() {
+        return intervalMillis;
+    }
+
+    public long retentionMillis() {
+        return retentionMillis;
     }
 
     private void collect() {

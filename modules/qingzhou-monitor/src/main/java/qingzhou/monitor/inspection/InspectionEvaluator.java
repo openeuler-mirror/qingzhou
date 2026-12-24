@@ -138,7 +138,7 @@ final class InspectionEvaluator {
         }
 
         /**
-         * 趋势桶宽（毫秒）：与 HistorySeriesStore.trendBucketMillis 同口径
+         * 趋势桶宽（毫秒）：与 InspectionHistory.trendBucketMillis 同口径
          */
         long trendBucketMillis() {
             return InspectionHistory.trendBucketMillis(intervalMillis);
