@@ -12,7 +12,7 @@ import java.util.Map;
 @Component(property = {
         ToolService.TOOL_LABEL + "=" + InvokeActionSkill.TOOL_LABEL,
 
-        ToolService.TOOL_NAME + "=AppModelTool",
+        ToolService.TOOL_NAME + "=" + AppModelTool.NAME,
         ToolService.TOOL_DESCRIPTION + "=该接口返回特定应用的特定模型的详细信息，内容包括：模型的概要信息和模型内定义的数据字段列表和支持的动作列表。对于数据字段，可提供每个字段的数据类型、显示行为、取值校验等信息，每个动作包含代码、图标、顺序、动作名称、描述，以及该动作在列表头、列表行或批处理场景下的可用性标识。通过该接口可理解一个功能模型有哪些可用的数据字段、每个字段的填写和展示规则，以及该模型支持哪些动作，从而动态生成数据管理界面或执行相应的数据操作。" +
                 "执行 page、show、monitor、add 等动作前，先用本接口确认模型支持该动作并了解字段规则；若只需判断模型是否具有某动作，改用 " + IfActionExistsTool.NAME + "，不必调用本接口。",
 
@@ -25,6 +25,8 @@ import java.util.Map;
         ToolService.PARAMETER_NAME + ".3=" + WebParameters.MODEL_CODE,
         ToolService.PARAMETER_DESCRIPTION + ".3=模型的唯一编码，该编码在同一个应用内不会重复。"})
 public class AppModelTool implements ToolService {
+    static final String NAME = "AppModelTool";
+
     @Reference
     private Json json;
     @Reference

@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class ActionsToolRegistry {
     // 业务字段集合：写操作的字段清单依模型而定，无法静态声明，故收敛为一个 JSON 对象字符串参数
     private static final String DATA = "data";
-    private static final String TOOL_NAME_PREFIX = "qingzhou_action_";
+    static final String TOOL_NAME_PREFIX = "qingzhou_action_";
     private static final String AI_REQUEST_PARAMETER_PAGE_NUM = "pageNum";
 
     @Reference

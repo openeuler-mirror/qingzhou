@@ -13,15 +13,13 @@ import qingzhou.ai.SkillService;
 import qingzhou.ai.ToolService;
 
 @Component(property = {
-        SkillService.SKILL_NAME + "=执行操作",
-        SkillService.SKILL_DESCRIPTION + "=该技能可查询轻舟平台的实例、应用、模型与业务数据，并读取实时监控状态。" +
-                "平台层级为：实例（一台服务器，有唯一 instanceId 和 IP）→ 应用（归属于某个实例，appCode 仅在实例内唯一，同一应用可部署在多个实例上）→ 模型 → 业务数据。" +
-                "执行任何操作都必须先限定实例，再确定应用和模型：用户给出 IP 时，先用 " + InstanceListTool.NAME + " 把 IP（host）换算成 instanceId；" +
-                "用户给出应用名称时，先用 " + AppListTool.NAME + " 查出 appCode 及其所属实例。" +
-                "统计类问题用专用工具一次作答，数量由服务端算好：某 IP/实例上部署了几个应用用 " + InstanceAppsTool.NAME + "；" +
-                "某应用部署/运行在几个实例上用 " + AppDeploymentsTool.NAME + "；实例总数与 IP 列表用 " + InstanceListTool.NAME + "。" +
-                "其余可回答：应用详情与模型详情、业务资源列表与详情，以及资源用量、系统健康、告警安全阈值等实时状态（monitor 动作）。"})
+        SkillService.SKILL_NAME + "=" + InvokeActionSkill.NAME,
+        // 描述只供技能匹配器路由（每次提问都会连同全部技能描述送入一次匹配调用，且按长度挤占对话历史预算），
+        // 详细操作手册放 instruction()，激活后才注入
+        SkillService.SKILL_DESCRIPTION + "=查询与操作轻舟平台的实例、应用、模型和业务数据：实例列表与 IP、某实例/IP 上的应用数量、" +
+                "某应用的跨实例部署分布、应用与模型详情、业务数据列表/详情/新建、实时监控（资源用量、系统健康、告警阈值）。"})
 public class InvokeActionSkill implements SkillService {
+    static final String NAME = "执行操作";
     public static final String TOOL_LABEL = Constants.TOOL_LABEL_INVOKE_ACTION;
 
     private final Map<ToolService, Map<String, Object>> aiTools = new ConcurrentHashMap<>();
@@ -41,5 +39,29 @@ public class InvokeActionSkill implements SkillService {
     @Override
     public Map<ToolService, Map<String, Object>> tools() {
         return Collections.unmodifiableMap(aiTools); // 只读视图：外部不得修改内部注册表
+    }
+
+    // 技能激活后注入系统提示词的操作手册：层级与铁律、问题到工具的路由、统计口径。
+    // 分页规则等单工具细节写在各工具描述里，此处不重复
+    @Override
+    public String instruction() {
+        return "【平台层级】实例（一台服务器，有唯一 instanceId 和 IP，本机实例 ID 固定为 -）→ 应用（归属于某个实例，"
+                + "appCode 仅在实例内唯一，同一应用可部署在多个实例上）→ 模型 → 业务数据。\n"
+                + "【铁律】执行任何操作必须先限定实例，再确定应用和模型：用户给出 IP 时，先用 " + InstanceListTool.NAME
+                + " 把 IP（host）换算成 instanceId；给出应用名称时，先用 " + AppListTool.NAME
+                + " 查出 appCode 及其所属实例；存在多个候选实例或应用时，先向用户确认，不得擅自挑选。\n"
+                + "【问题→工具】\n"
+                + "- 实例总数、各实例 IP 与在线状态：" + InstanceListTool.NAME + "\n"
+                + "- 某 IP/实例上部署了几个应用、哪些在运行：" + InstanceAppsTool.NAME + "（可直接传 IP）\n"
+                + "- 某应用部署/运行在几个实例、都在哪些 IP：" + AppDeploymentsTool.NAME + "（可传编码或名称）\n"
+                + "- 应用详情与模型清单：" + AppInfoTool.NAME + "；模型字段与动作规则：" + AppModelTool.NAME
+                + "；只判断模型是否有某动作：" + IfActionExistsTool.NAME + "\n"
+                + "- 业务数据列表：" + ActionsToolRegistry.TOOL_NAME_PREFIX + qingzhou.registry.Constants.ACTION_CODE_PAGE
+                + "；详情：" + ActionsToolRegistry.TOOL_NAME_PREFIX + qingzhou.registry.Constants.ACTION_CODE_SHOW
+                + "；实时状态/监控：" + ActionsToolRegistry.TOOL_NAME_PREFIX + qingzhou.registry.Constants.ACTION_CODE_MONITOR
+                + "；新建：" + ActionsToolRegistry.TOOL_NAME_PREFIX + qingzhou.registry.Constants.ACTION_CODE_ADD + "\n"
+                + "【口径】部署（登记）数不等于运行数；state：running 运行中 / notRunning 未运行 / notFound 未探测到程序；"
+                + "实例离线时其上应用一律按未运行计。数量统计以工具返回的服务端计数为准，不要自行对列表计数。\n"
+                + "【监控】查看多个实例或多个应用的监控状态时，按实例逐个调用 monitor 后汇总，并注明各结果所属的实例（IP）。";
     }
 }
