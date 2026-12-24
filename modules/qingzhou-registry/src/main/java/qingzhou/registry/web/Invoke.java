@@ -1,5 +1,12 @@
 package qingzhou.registry.web;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Paths;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+
 import org.osgi.service.component.annotations.*;
 import qingzhou.api.FieldType;
 import qingzhou.api.InputType;
@@ -7,31 +14,16 @@ import qingzhou.common.ExpiredFileCleaner;
 import qingzhou.common.Logs;
 import qingzhou.dto.RequestImpl;
 import qingzhou.dto.ResponseImpl;
-import qingzhou.dto.meta.App;
-import qingzhou.dto.meta.Model;
-import qingzhou.dto.meta.ModelAction;
-import qingzhou.dto.meta.ModelField;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.dto.meta.*;
+import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.logger.audit.AuditEvent;
 import qingzhou.logger.audit.AuditLogger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
-import qingzhou.registry.AppStub;
-import qingzhou.registry.Constants;
-import qingzhou.registry.PermissionChecker;
-import qingzhou.registry.Registry;
+import qingzhou.registry.*;
 import qingzhou.registry.impl.builtin.BuiltinAppHandler;
-
-import java.io.File;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Paths;
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST",
@@ -228,7 +220,8 @@ public class Invoke implements HttpHandler, MetricProvider {
         Set<String> codes = new LinkedHashSet<>();
         model.fields.forEach(field -> {
             if (field.field_type != FieldType.monitor) return;
-            if (model.code.equals(overviewCode) || Arrays.asList(field.overview).contains(overviewCode)) codes.add(field.code);
+            if (model.code.equals(overviewCode) || Arrays.asList(field.overview).contains(overviewCode))
+                codes.add(field.code);
         });
         return codes;
     }

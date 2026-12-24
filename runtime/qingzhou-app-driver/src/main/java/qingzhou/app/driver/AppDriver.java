@@ -260,6 +260,7 @@ public class AppDriver implements BundleActivator {
                 throw new RuntimeException(e);
             }
         });
+
         validateOverviewFields();
     }
 
