@@ -15,6 +15,11 @@ import qingzhou.registry.impl.AppStates;
 @Component(property = HttpHandler.HANDLE_PATH + "=/app/info",
         service = {AppInfo.class, HttpHandler.class})
 public class AppInfo extends AbstractMetaHandler {
+    // 应用基础字段名：AI 查询工具（LedgerQueries）跨包消费，由产生方定义
+    public static final String NAME = "name";
+    public static final String STATE = "state";
+    public static final String DETECTED_PATH = "detectedPath";
+
     @Reference
     private I18nService i18nService;
 
@@ -112,14 +117,14 @@ public class AppInfo extends AbstractMetaHandler {
         info.put(WebParameters.INSTANCE_ID, instanceId);
         info.put(WebParameters.APP_CODE, app.code);
         info.put("icon", app.icon); // 只给图标名或路径，图片内容由客户端另行请求 /-/icon
-        info.put("name", appName(app, lang, i18nService));
+        info.put(NAME, appName(app, lang, i18nService));
         info.put("info", i18nService.getI18n(app.info, lang));
         // 应用标签，逗号分隔的字符串；没有设置标签时为空字符串
         info.put("labels", String.join(",", splitLabels(app.labels)));
         info.put("type", app.detectionEnabled ? "detected" : "builtin");
         // 探测型应用才有值，用于前端区分同名的多实例；没有时为空字符串
-        info.put("detectedPath", app.detectedPath == null ? "" : app.detectedPath);
-        info.put("state", AppStates.getState(app, localStub, online));
+        info.put(DETECTED_PATH, app.detectedPath == null ? "" : app.detectedPath);
+        info.put(STATE, AppStates.getState(app, localStub, online));
         return info;
     }
 

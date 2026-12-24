@@ -24,6 +24,11 @@ import qingzhou.registry.Registry;
 @Component(property = {HttpHandler.HANDLE_PATH + "=/instance", HttpHandler.HANDLE_METHODS + "=GET,DELETE"},
         service = {Instance.class, HttpHandler.class})
 public class Instance extends AbstractMetaHandler {
+    // 实例信息字段名：AI 查询工具（LedgerQueries）跨包消费，由产生方定义
+    public static final String HOST = "host";
+    public static final String PORT = "port";
+    public static final String ONLINE = "online";
+
     @Reference
     private AuditLogger auditLogger;
 

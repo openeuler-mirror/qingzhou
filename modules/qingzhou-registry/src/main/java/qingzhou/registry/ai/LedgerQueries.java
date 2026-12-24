@@ -4,11 +4,15 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 import qingzhou.registry.impl.AppStates;
+import qingzhou.registry.web.AppInfo;
+import qingzhou.registry.web.AssetLedgerHandler;
+import qingzhou.registry.web.Instance;
 import qingzhou.registry.web.WebParameters;
 
 /**
  * 台账统计查询：仅供本包 AI 工具使用。数据来自 AssetLedgerHandler 的台账（纯内存），
  * 解析、匹配与计数在此完成，调用方只拿最终结果；数量由服务端算好，避免大模型对长列表计数出错。
+ * 台账键名一律引用产生方常量；本类自产、仅供大模型消费的输出键无 Java 消费者，保持字面量。
  */
 final class LedgerQueries {
     private LedgerQueries() {
@@ -25,13 +29,13 @@ final class LedgerQueries {
             return result;
         }
 
-        List<Map<String, Object>> instances = entries(ledger, "instances");
-        List<Map<String, Object>> apps = entries(ledger, "apps");
+        List<Map<String, Object>> instances = entries(ledger, AssetLedgerHandler.INSTANCES);
+        List<Map<String, Object>> apps = entries(ledger, AssetLedgerHandler.APPS);
         List<Map<String, Object>> matched = new ArrayList<>();
         for (Map<String, Object> instance : instances) {
             boolean hit = instanceId != null
                     ? instanceId.equals(instance.get(WebParameters.INSTANCE_ID))
-                    : ip.equals(instance.get("host"));
+                    : ip.equals(instance.get(Instance.HOST));
             if (hit) matched.add(instance);
         }
         result.put("matched", matched.size());
@@ -49,17 +53,17 @@ final class LedgerQueries {
             List<Map<String, Object>> instanceApps = appsByInstance.getOrDefault(instance.get(WebParameters.INSTANCE_ID), Collections.emptyList());
             Map<String, Object> item = new HashMap<>();
             item.put(WebParameters.INSTANCE_ID, instance.get(WebParameters.INSTANCE_ID));
-            item.put("host", instance.get("host"));
-            item.put("port", instance.get("port"));
-            item.put("online", instance.get("online"));
+            item.put(Instance.HOST, instance.get(Instance.HOST));
+            item.put(Instance.PORT, instance.get(Instance.PORT));
+            item.put(Instance.ONLINE, instance.get(Instance.ONLINE));
             item.put("appCount", instanceApps.size());
             item.put("runningCount", countRunning(instanceApps));
             List<Map<String, Object>> briefApps = new ArrayList<>();
             for (Map<String, Object> app : instanceApps) {
                 Map<String, Object> brief = new HashMap<>();
                 brief.put(WebParameters.APP_CODE, app.get(WebParameters.APP_CODE));
-                brief.put("name", app.get("name"));
-                brief.put("state", app.get("state"));
+                brief.put(AppInfo.NAME, app.get(AppInfo.NAME));
+                brief.put(AppInfo.STATE, app.get(AppInfo.STATE));
                 briefApps.add(brief);
             }
             item.put("apps", briefApps);
@@ -80,18 +84,18 @@ final class LedgerQueries {
             return result;
         }
 
-        List<Map<String, Object>> apps = entries(ledger, "apps");
+        List<Map<String, Object>> apps = entries(ledger, AssetLedgerHandler.APPS);
         List<Map<String, Object>> matched = apps.stream()
                 .filter(app -> key.equals(app.get(WebParameters.APP_CODE))).collect(Collectors.toList());
         String matchType = WebParameters.APP_CODE;
         if (matched.isEmpty()) {
             matchType = "name";
             matched = apps.stream()
-                    .filter(app -> key.equalsIgnoreCase((String) app.get("name"))).collect(Collectors.toList());
+                    .filter(app -> key.equalsIgnoreCase((String) app.get(AppInfo.NAME))).collect(Collectors.toList());
             if (matched.isEmpty()) {
                 String lowerKey = key.toLowerCase();
                 matched = apps.stream()
-                        .filter(app -> ((String) app.get("name")).toLowerCase().contains(lowerKey)).collect(Collectors.toList());
+                        .filter(app -> ((String) app.get(AppInfo.NAME)).toLowerCase().contains(lowerKey)).collect(Collectors.toList());
             }
         }
         result.put("matchType", matchType);
@@ -102,7 +106,7 @@ final class LedgerQueries {
         }
 
         Map<String, Map<String, Object>> instanceById = new HashMap<>();
-        for (Map<String, Object> instance : entries(ledger, "instances")) {
+        for (Map<String, Object> instance : entries(ledger, AssetLedgerHandler.INSTANCES)) {
             instanceById.put((String) instance.get(WebParameters.INSTANCE_ID), instance);
         }
 
@@ -114,18 +118,18 @@ final class LedgerQueries {
                 Map<String, Object> instance = instanceById.get(app.get(WebParameters.INSTANCE_ID));
                 Map<String, Object> deployment = new HashMap<>();
                 deployment.put(WebParameters.INSTANCE_ID, app.get(WebParameters.INSTANCE_ID));
-                deployment.put("host", instance.get("host"));
-                deployment.put("port", instance.get("port"));
-                deployment.put("online", instance.get("online"));
-                deployment.put("state", app.get("state"));
-                deployment.put("detectedPath", app.get("detectedPath"));
+                deployment.put(Instance.HOST, instance.get(Instance.HOST));
+                deployment.put(Instance.PORT, instance.get(Instance.PORT));
+                deployment.put(Instance.ONLINE, instance.get(Instance.ONLINE));
+                deployment.put(AppInfo.STATE, app.get(AppInfo.STATE));
+                deployment.put(AppInfo.DETECTED_PATH, app.get(AppInfo.DETECTED_PATH));
                 deployments.add(deployment);
             }
-            deployments.sort(Comparator.comparing(d -> String.valueOf(d.get("host"))));
+            deployments.sort(Comparator.comparing(d -> String.valueOf(d.get(Instance.HOST))));
 
             Map<String, Object> candidate = new HashMap<>();
             candidate.put(WebParameters.APP_CODE, entry.getKey());
-            candidate.put("name", entry.getValue().get(0).get("name"));
+            candidate.put(AppInfo.NAME, entry.getValue().get(0).get(AppInfo.NAME));
             candidate.put("instanceCount", entry.getValue().size());
             candidate.put("runningCount", countRunning(entry.getValue()));
             candidate.put("deployments", deployments);
@@ -154,7 +158,7 @@ final class LedgerQueries {
     }
 
     private static long countRunning(List<Map<String, Object>> apps) {
-        return apps.stream().filter(app -> AppStates.RUNNING.equals(app.get("state"))).count();
+        return apps.stream().filter(app -> AppStates.RUNNING.equals(app.get(AppInfo.STATE))).count();
     }
 
     private static String trimToNull(String value) {
