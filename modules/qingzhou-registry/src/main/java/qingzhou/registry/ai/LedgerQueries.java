@@ -15,6 +15,9 @@ import qingzhou.registry.web.WebParameters;
  * 台账键名一律引用产生方常量；本类自产、仅供大模型消费的输出键无 Java 消费者，保持字面量。
  */
 final class LedgerQueries {
+    // 未命中时随错误返回的现有条目上限：够模型核对纠正即可，不得退化成全量列表
+    private static final int MISS_SAMPLE_LIMIT = 5;
+
     private LedgerQueries() {
     }
 
@@ -40,7 +43,11 @@ final class LedgerQueries {
         }
         result.put("matched", matched.size());
         if (matched.isEmpty()) {
-            result.put("message", "未找到匹配的实例，请核对实例 ID 或 IP（可调用 " + InstanceListTool.NAME + " 查看全部实例）。");
+            // 附部分现有实例供模型核对自纠，省一轮向用户反问；在线优先，上限防退化成全量列表
+            List<Map<String, Object>> onlineFirst = new ArrayList<>(instances);
+            onlineFirst.sort(Comparator.comparing(i -> !"true".equals(i.get(Instance.ONLINE))));
+            result.put("existingInstances", briefSamples(onlineFirst, WebParameters.INSTANCE_ID, Instance.HOST, Instance.PORT, Instance.ONLINE));
+            result.put("message", "未找到匹配的实例，请核对实例 ID 或 IP。existingInstances 为部分现有实例（非匹配结果），可据此纠正；完整列表调用 " + InstanceListTool.NAME + "。");
             return result;
         }
         if (matched.size() > 1) {
@@ -100,8 +107,14 @@ final class LedgerQueries {
         }
         result.put("matchType", matchType);
         if (matched.isEmpty()) {
+            // 附部分现有应用供模型核对自纠；按 appCode 去重，同一应用多实例部署只列一次
+            List<Map<String, Object>> distinctApps = new ArrayList<>();
+            for (List<Map<String, Object>> group : groupBy(apps, WebParameters.APP_CODE).values()) {
+                distinctApps.add(group.get(0));
+            }
             result.put("candidateCount", 0);
-            result.put("message", "未找到匹配的应用，请核对应用编码或名称（可调用 " + AppListTool.NAME + " 查看全部应用）。");
+            result.put("existingApps", briefSamples(distinctApps, WebParameters.APP_CODE, AppInfo.NAME));
+            result.put("message", "未找到匹配的应用，请核对应用编码或名称。existingApps 为部分现有应用（非匹配结果），可据此纠正；完整列表调用 " + AppListTool.NAME + "。");
             return result;
         }
 
@@ -155,6 +168,18 @@ final class LedgerQueries {
             grouped.computeIfAbsent((String) item.get(key), k -> new ArrayList<>()).add(item);
         }
         return grouped;
+    }
+
+    // 未命中自纠样本：只取指定字段，最多 MISS_SAMPLE_LIMIT 条
+    private static List<Map<String, Object>> briefSamples(List<Map<String, Object>> items, String... keys) {
+        List<Map<String, Object>> samples = new ArrayList<>();
+        for (Map<String, Object> item : items) {
+            if (samples.size() >= MISS_SAMPLE_LIMIT) break;
+            Map<String, Object> brief = new HashMap<>();
+            for (String key : keys) brief.put(key, item.get(key));
+            samples.add(brief);
+        }
+        return samples;
     }
 
     private static long countRunning(List<Map<String, Object>> apps) {

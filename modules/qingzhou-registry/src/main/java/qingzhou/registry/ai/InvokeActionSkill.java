@@ -54,7 +54,7 @@ public class InvokeActionSkill implements SkillService {
                 + "- 实例总数、各实例 IP 与在线状态：" + InstanceListTool.NAME + "\n"
                 + "- 某 IP/实例上部署了几个应用、哪些在运行：" + InstanceAppsTool.NAME + "（可直接传 IP）\n"
                 + "- 某应用部署/运行在几个实例、都在哪些 IP：" + AppDeploymentsTool.NAME + "（可传编码或名称）\n"
-                + "- 应用详情与模型清单：" + AppInfoTool.NAME + "；模型字段与动作规则：" + AppModelTool.NAME
+                + "- 应用详情与模型清单：" + AppInfoTool.NAME + "（只要模型清单时传 brief=true）；模型字段与动作规则：" + AppModelTool.NAME
                 + "；只判断模型是否有某动作：" + IfActionExistsTool.NAME + "\n"
                 + "- 业务数据列表：" + ActionsToolRegistry.TOOL_NAME_PREFIX + qingzhou.registry.Constants.ACTION_CODE_PAGE
                 + "；详情：" + ActionsToolRegistry.TOOL_NAME_PREFIX + qingzhou.registry.Constants.ACTION_CODE_SHOW

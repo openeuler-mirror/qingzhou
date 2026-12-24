@@ -64,6 +64,8 @@ public class Utils {
                 .connectTimeout(15_000)
                 .readTimeout(60_000)
                 .maxRetries(2)
+                // 输出仅为技能名列表（正常几十个 token），封顶防失控输出拖慢匹配；留足余量避免截断名单
+                .maxTokens(256)
                 .build();
         return new ModelSkillMatcher(selectionChatModel).match(skills, message);
     }

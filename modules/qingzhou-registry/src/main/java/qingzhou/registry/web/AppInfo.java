@@ -19,6 +19,8 @@ public class AppInfo extends AbstractMetaHandler {
     public static final String NAME = "name";
     public static final String STATE = "state";
     public static final String DETECTED_PATH = "detectedPath";
+    // 查询参数：true 时省略 menus/i18ns（AI 选模型/查动作用不到），页面不传、行为不变
+    public static final String BRIEF = "brief";
 
     @Reference
     private I18nService i18nService;
@@ -78,26 +80,29 @@ public class AppInfo extends AbstractMetaHandler {
         });
         appMetaInfo.put("models", models);
 
-        List<Map<String, String>> menus = new ArrayList<>();
-        app.menus.forEach(menu -> {
-            Map<String, String> menuMetaInfo = new HashMap<>();
-            menuMetaInfo.put("code", menu.code);
-            menuMetaInfo.put("icon", menu.icon);
-            menuMetaInfo.put("parent", menu.parent);
-            menuMetaInfo.put("order", menu.order + "");
-            menuMetaInfo.put("name", i18nService.getI18n(menu.name, lang));
-            menus.add(menuMetaInfo);
-        });
-        appMetaInfo.put("menus", menus);
+        // 菜单与国际化表仅供页面渲染，brief 模式省略以缩减 AI 回传内容
+        if (!"true".equals(context.getParameter(BRIEF))) {
+            List<Map<String, String>> menus = new ArrayList<>();
+            app.menus.forEach(menu -> {
+                Map<String, String> menuMetaInfo = new HashMap<>();
+                menuMetaInfo.put("code", menu.code);
+                menuMetaInfo.put("icon", menu.icon);
+                menuMetaInfo.put("parent", menu.parent);
+                menuMetaInfo.put("order", menu.order + "");
+                menuMetaInfo.put("name", i18nService.getI18n(menu.name, lang));
+                menus.add(menuMetaInfo);
+            });
+            appMetaInfo.put("menus", menus);
 
-        List<Map<String, String>> i18ns = new ArrayList<>();
-        app.i18ns.forEach(i18n -> {
-            Map<String, String> map = new HashMap<>();
-            map.put("code", i18n.code);
-            map.put("name", i18nService.getI18n(i18n.name, lang));
-            i18ns.add(map);
-        });
-        appMetaInfo.put("i18ns", i18ns);
+            List<Map<String, String>> i18ns = new ArrayList<>();
+            app.i18ns.forEach(i18n -> {
+                Map<String, String> map = new HashMap<>();
+                map.put("code", i18n.code);
+                map.put("name", i18nService.getI18n(i18n.name, lang));
+                i18ns.add(map);
+            });
+            appMetaInfo.put("i18ns", i18ns);
+        }
 
         return appMetaInfo;
     };
