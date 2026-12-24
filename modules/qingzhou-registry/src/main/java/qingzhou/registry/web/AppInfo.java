@@ -54,6 +54,14 @@ public class AppInfo extends AbstractMetaHandler {
             modelBasicInfo.put("menu", model.menu);
             modelBasicInfo.put("order", model.order + "");
             modelBasicInfo.put("name", i18nService.getI18n(model.name, lang));
+            // 该模型的字段进入了哪些概览（概览模型 code），前端据此判断从哪些模型取元数据
+            List<String> overviewCodes = new ArrayList<>();
+            model.fields.forEach(field -> {
+                for (String code : field.overview) {
+                    if (!overviewCodes.contains(code)) overviewCodes.add(code);
+                }
+            });
+            modelBasicInfo.put("overview", overviewCodes);
 
             List<String> actionCodes = new ArrayList<>();
             for (ModelAction action : model.actions) {
