@@ -30,7 +30,7 @@ public class HistoryMetricsCollector {
             Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
 
     // 最近一次采集的状态快照：与 store 留存同锁发布/读取（见 collect/history/read/stop），读侧不会看到跨轮混搭
-    private Snapshot snapshot = Snapshot.EMPTY;
+    private StateSnapshot stateSnapshot = StateSnapshot.EMPTY;
 
     private ScheduledExecutorService scheduler;
     private ExecutorService workers;
@@ -52,10 +52,8 @@ public class HistoryMetricsCollector {
     public void start(Map<String, String> config) {
         Configs configs = new Configs(config);
 
-        long intervalMillis = TimeUnit.SECONDS.toMillis(configs.between("collect_interval_seconds", 5, 300, 30));
-        long retentionMillis = TimeUnit.HOURS.toMillis(configs.between("retention_hours", 1, 72, 6));
-        this.intervalMillis = intervalMillis;
-        this.retentionMillis = retentionMillis;
+        this.intervalMillis = TimeUnit.SECONDS.toMillis(configs.between("collect_interval_seconds", 5, 300, 30));
+        this.retentionMillis = TimeUnit.HOURS.toMillis(configs.between("retention_hours", 1, 72, 6));
         store.reset(retentionMillis, intervalMillis);
 
         workers = Executors.newCachedThreadPool(r -> daemonThread(r, "qz-metrics-provider"));
@@ -78,7 +76,7 @@ public class HistoryMetricsCollector {
         workers = null;
         synchronized (store) {
             store.clear();
-            snapshot = Snapshot.EMPTY;
+            stateSnapshot = StateSnapshot.EMPTY;
         }
     }
 
@@ -87,11 +85,11 @@ public class HistoryMetricsCollector {
      * withHistory 为 false 时不取历史，series 为空：页面先用当前值渲染，再补取历史。
      */
     Map<String, Object> history(long from, long to, String lang, boolean withHistory) {
-        Snapshot latest;
+        StateSnapshot latest;
         HistorySeriesStore.Report report;
         // 与采集侧的同锁发布配对：状态与留存要么整轮旧、要么整轮新
         synchronized (store) {
-            latest = snapshot;
+            latest = stateSnapshot;
             report = store.report(from, to, lang, withHistory);
         }
         Map<String, Object> body = new LinkedHashMap<>();
@@ -110,14 +108,16 @@ public class HistoryMetricsCollector {
      */
     public <R> R read(StateReader<R> reader) {
         synchronized (store) {
-            return reader.read(snapshot, store);
+            return reader.read(stateSnapshot, store);
         }
     }
 
-    /** 一致性读回调：快照与留存同锁配对，见 {@link #read} */
+    /**
+     * 一致性读回调：快照与留存同锁配对，见 {@link #read}
+     */
     @FunctionalInterface
     public interface StateReader<R> {
-        R read(Snapshot snapshot, HistorySeriesStore store);
+        R read(StateSnapshot stateSnapshot, HistorySeriesStore store);
     }
 
     public long intervalMillis() {
@@ -149,7 +149,7 @@ public class HistoryMetricsCollector {
         // 留存与状态快照同锁发布：消除"collectedAt 已更新、append 未完成"导致 current 短暂为空的窗口
         synchronized (store) {
             store.append(startedAt, byProvider);
-            snapshot = new Snapshot(startedAt, duration, Collections.unmodifiableMap(failed));
+            stateSnapshot = new StateSnapshot(startedAt, duration, Collections.unmodifiableMap(failed));
         }
     }
 
@@ -198,14 +198,14 @@ public class HistoryMetricsCollector {
     }
 
     // 不可变状态快照：整体替换，避免多字段先后写被读侧看到混搭
-    public static final class Snapshot {
-        static final Snapshot EMPTY = new Snapshot(0, 0, Collections.emptyMap());
+    public static final class StateSnapshot {
+        private static final StateSnapshot EMPTY = new StateSnapshot(0, 0, Collections.emptyMap());
 
         public final long collectedAt;
         public final long durationMillis;
         public final Map<String, String> failedProviders;
 
-        Snapshot(long collectedAt, long durationMillis, Map<String, String> failedProviders) {
+        StateSnapshot(long collectedAt, long durationMillis, Map<String, String> failedProviders) {
             this.collectedAt = collectedAt;
             this.durationMillis = durationMillis;
             this.failedProviders = failedProviders;
