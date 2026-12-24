@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 import org.osgi.service.component.annotations.*;
+import qingzhou.common.Configs;
 import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
@@ -22,17 +23,22 @@ import qingzhou.monitor.history.HistoryMetricsCollector;
  * </ul>
  * 历史与设置要读盘、巡检要判定落盘，都不在网络 IO 线程上做：声明 async 后交业务线程写响应并自行收尾。
  */
-@Component(property = {HttpHandler.HANDLE_PATH + "=/inspection"})
+@Component(configurationPid = "qingzhou-monitor", configurationPolicy = ConfigurationPolicy.REQUIRE,
+        property = {HttpHandler.HANDLE_PATH + "=/inspection"})
 public class InspectionHandler implements HttpHandler {
     private static final String TEXT = "text/plain; charset=UTF-8";
     private static final String PATH = "/inspection";
     private static final String HISTORY = "/history";
     private static final String SETTINGS = "/settings";
+    private static final Set<String> WRITE_METHODS = new HashSet<>(Arrays.asList("PUT", "POST", "DELETE"));
+
+    // 写操作（改设置/触发巡检/删记录）的角色闸门：未声明即拒绝，与 audit_roles/shell_roles 同口径；读接口保持开放
+    private Set<String> inspectionRoles;
 
     @Reference
     private HistoryMetricsCollector collector;
     @Reference
-    private InspectionHistory history;
+    private InspectionService service;
     @Reference
     private Json json;
     @Reference
@@ -41,7 +47,8 @@ public class InspectionHandler implements HttpHandler {
     private volatile ThreadPoolExecutor workers;
 
     @Activate
-    void activate() {
+    void activate(Map<String, String> config) {
+        inspectionRoles = new HashSet<>(new Configs(config).splitList("inspection_roles"));
         workers = new ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(32), runnable -> {
             Thread thread = new Thread(runnable, "qz-inspection-history");
             thread.setDaemon(true);
@@ -60,6 +67,11 @@ public class InspectionHandler implements HttpHandler {
     public void handle(HttpRequest request, HttpResponse response) throws Exception {
         String rest = rest(request.getPath());
         String method = request.getMethod() == null ? "" : request.getMethod().toUpperCase(Locale.ROOT);
+        // 写操作须过角色闸门：巡检设置与记录属管理操作，不能对任意登录用户开放
+        if (WRITE_METHODS.contains(method) && !writeAllowed(request)) {
+            response.status(403).contentType(TEXT).send("Forbidden");
+            return;
+        }
         // 参数与请求体在网络 IO 线程上取好：解析可能惰性发生，不能留给业务线程
         String lang = request.getParameter("lang");
 
@@ -82,7 +94,7 @@ public class InspectionHandler implements HttpHandler {
         }
         if (HISTORY.equals(rest)) {
             if ("GET".equals(method)) {
-                async(response, () -> send(response, history.list()));
+                async(response, () -> send(response, service.listRecords()));
             } else if ("POST".equals(method)) {
                 async(response, () -> record(lang, response));
             } else {
@@ -93,7 +105,7 @@ public class InspectionHandler implements HttpHandler {
         if (rest.startsWith(HISTORY + "/")) {
             String id = rest.substring(HISTORY.length() + 1);
             if (id.isEmpty() || id.contains("/")) {
-                response.status(404).contentType(TEXT).send("inspection record not found");
+                recordNotFound(response);
                 return;
             }
             if ("GET".equals(method)) {
@@ -118,7 +130,7 @@ public class InspectionHandler implements HttpHandler {
             response.status(400).contentType(TEXT).send("\"from\" must be earlier than \"to\"");
             return;
         }
-        Map<String, Object> body = history.inspection(from, to, request.getParameter("lang"));
+        Map<String, Object> body = service.report(from, to, request.getParameter("lang"));
         evaluate(body);
         send(response, body);
     }
@@ -127,19 +139,19 @@ public class InspectionHandler implements HttpHandler {
      * 按响应里实际生效的窗口（不超过留存时长）做判定
      */
     private void evaluate(Map<String, Object> body) {
-        List<Map<String, Object>> items = InspectionHistory.itemsOf(body.get("items"));
+        List<Map<String, Object>> items = InspectionService.itemsOf(body.get("items"));
         InspectionEvaluator.evaluate(items, new InspectionEvaluator.Context(
                 number(body.get("from"), 0),
                 number(body.get("to"), System.currentTimeMillis()),
-                history.intervalMillis,
+                collector.intervalMillis(),
                 number(body.get("collectedAt"), 0)));
     }
 
     private void record(String lang, HttpResponse response) throws Exception {
-        Map<String, Object> body = history.record("manual", lang);
+        Map<String, Object> body = service.record("manual", lang);
         if (body == null) {
             // 还没有任何留存数据：回实时口径的空结果，页面照常显示「暂无数据」，不写空记录
-            Map<String, Object> empty = history.inspection(0, System.currentTimeMillis(), lang);
+            Map<String, Object> empty = service.report(0, System.currentTimeMillis(), lang);
             evaluate(empty);
             send(response, empty);
             return;
@@ -148,17 +160,17 @@ public class InspectionHandler implements HttpHandler {
     }
 
     private void detail(String id, String lang, HttpResponse response) throws Exception {
-        Map<String, Object> body = history.detail(id, lang);
+        Map<String, Object> body = service.recordDetail(id, lang);
         if (body == null) {
-            response.status(404).contentType(TEXT).send("inspection record not found");
+            recordNotFound(response);
             return;
         }
         send(response, body);
     }
 
     private void remove(String id, HttpResponse response) throws Exception {
-        if (!history.delete(id)) {
-            response.status(404).contentType(TEXT).send("inspection record not found");
+        if (!service.delete(id)) {
+            recordNotFound(response);
             return;
         }
         response.contentTypeJsonUtf8().send("{\"deleted\":true}");
@@ -178,7 +190,7 @@ public class InspectionHandler implements HttpHandler {
             return;
         }
         try {
-            send(response, history.saveSettings(body));
+            send(response, service.saveSettings(body));
         } catch (IllegalArgumentException e) {
             response.status(400).contentType(TEXT).send(String.valueOf(e.getMessage()));
         }
@@ -218,8 +230,20 @@ public class InspectionHandler implements HttpHandler {
         void run() throws Exception;
     }
 
+    // 与 AuditLogHandler 同一判定：* 表示任意已登录用户；未配置角色即拒绝全部写操作
+    private boolean writeAllowed(HttpRequest request) {
+        String[] roles = request.getRoles();
+        return inspectionRoles.contains("*")
+                ? request.getPrincipal() != null
+                : roles != null && !Collections.disjoint(inspectionRoles, Arrays.asList(roles));
+    }
+
     private static void methodNotAllowed(HttpResponse response) {
         response.status(405).contentType(TEXT).send("method not allowed");
+    }
+
+    private static void recordNotFound(HttpResponse response) {
+        response.status(404).contentType(TEXT).send("inspection record not found");
     }
 
     /**

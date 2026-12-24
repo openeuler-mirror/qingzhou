@@ -1,9 +1,7 @@
 package qingzhou.http.server.auth;
 
 import java.lang.reflect.Proxy;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import org.testng.Assert;
 import org.testng.annotations.Test;
@@ -18,9 +16,9 @@ import qingzhou.store.impl.memory.MemoryCache;
 public class OnlineSessionsTest {
     @Test
     public void touch_mergesSameSourceAndKeepsLoginTime() throws Exception {
-        OnlineSessions sessions = build();
+        OnlineSessions sessions = build(30);
         sessions.touch("admin", request("10.0.0.1", "Chrome"));
-        Thread.sleep(5);
+        Thread.sleep(40); // 跨过节流窗口，第二次活动才会真正写缓存
         sessions.touch("admin", request("10.0.0.1", "Chrome"));
         sessions.touch("admin", request("10.0.0.2", "Firefox")); // 另一来源：独立会话
 
@@ -42,7 +40,25 @@ public class OnlineSessionsTest {
         Assert.assertEquals(sessions.list().size(), 1, "登出即离线");
     }
 
-    private static OnlineSessions build() throws Exception {
+    @Test
+    public void touch_throttlesWithinWindowAndReloginIsImmediate() throws Exception {
+        OnlineSessions sessions = build(60_000); // 大窗口：窗口内的重复活动应被节流
+        sessions.touch("admin", request("10.0.0.1", "Chrome"));
+        sessions.touch("admin", request("10.0.0.1", "Chrome"));
+        sessions.touch("admin", request("10.0.0.1", "Chrome"));
+
+        List<Map<String, Object>> list = sessions.list();
+        Assert.assertEquals(list.size(), 1);
+        Assert.assertEquals(((Number) list.get(0).get("requests")).longValue(), 1L, "节流窗口内的重复请求不重复写缓存");
+
+        // 登出清节流点：窗口内重新登录须立即记为在线，而非等到窗口结束
+        sessions.remove("admin", request("10.0.0.1", "Chrome"));
+        Assert.assertEquals(sessions.list().size(), 0);
+        sessions.touch("admin", request("10.0.0.1", "Chrome"));
+        Assert.assertEquals(sessions.list().size(), 1, "登出后重新登录不受节流窗口阻挡");
+    }
+
+    private static OnlineSessions build(long touchThrottleMillis) {
         JsonImpl json = new JsonImpl();
         json.init();
 
@@ -51,7 +67,7 @@ public class OnlineSessionsTest {
         loggerConfig.put("loggers", "default");
         logger.init(loggerConfig);
 
-        return new OnlineSessions(new MemoryCache(), json, logger, 60_000);
+        return new OnlineSessions(new MemoryCache(), json, logger, 60_000, touchThrottleMillis);
     }
 
     private static HttpRequest request(String ip, String userAgent) {

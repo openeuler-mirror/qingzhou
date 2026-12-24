@@ -1,9 +1,6 @@
 package qingzhou.registry;
 
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.*;
 
 public interface Constants {
     // 本 bundle 全部 MetricProvider 共用的出口标识：三处组件声明须一致，分叉即同名序列在渲染边界被拦

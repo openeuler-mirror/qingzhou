@@ -38,7 +38,11 @@ final class ConversationRepository {
 
     synchronized ConversationRecord load(String conversationId) {
         String value = kvStore.get(conversationId);
-        if (value == null) return null;
+        return value == null ? null : parse(conversationId, value);
+    }
+
+    /** 解析 KV 值；坏数据计一次解析失败并告警，返回 null 由调用方按缺失（load）或跳过（rebuild）处理 */
+    private ConversationRecord parse(String conversationId, String value) {
         try {
             return json.fromJson(value, ConversationRecord.class);
         } catch (Exception e) {
@@ -106,14 +110,9 @@ final class ConversationRepository {
         for (String conversationId : kvStore.keys()) {
             String value = kvStore.get(conversationId);
             if (value == null) continue;
-            try {
-                ConversationRecord record = json.fromJson(value, ConversationRecord.class);
-                if (record == null) continue;
-                catalog.reindex(conversationId, new CatalogEntry(conversationId, record, MemoryTexts.byteSize(value)));
-            } catch (Exception e) {
-                parseFailures.incrementAndGet();
-                logger.warn("failed to parse conversation " + conversationId + ": " + e.getClass().getSimpleName());
-            }
+            ConversationRecord record = parse(conversationId, value);
+            if (record == null) continue;
+            catalog.reindex(conversationId, new CatalogEntry(conversationId, record, MemoryTexts.byteSize(value)));
         }
     }
 }

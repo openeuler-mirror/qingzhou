@@ -1,6 +1,7 @@
 package qingzhou.monitor.history;
 
 import java.util.*;
+import java.util.function.Consumer;
 
 import qingzhou.monitor.MetricTextRegistry;
 import qingzhou.monitor.SeriesNaming;
@@ -9,6 +10,7 @@ import qingzhou.monitor.api.Metric;
 /**
  * 采集结果的内存留存：每个序列一段定长环形缓冲，按保留时长与序列数上限淘汰。
  * 采集线程写入、接口线程读取，两者在实例锁上互斥。
+ * 包外消费方经 {@link #forEachSeries} 在锁内共享 {@link Series} 读取；写入与重置仍限包内。
  */
 public final class HistorySeriesStore {
     // 序列数上限：达到后移除最久没有更新的序列，给新序列腾出位置，避免内存被撑爆
@@ -23,7 +25,7 @@ public final class HistorySeriesStore {
     private static final long MAX_TOTAL_POINTS = 24_000_000L;
 
     // 访问序：appendPoint 的 get 会把序列移到表尾，表头即最久未更新的序列，evictOldest 据此 O(1) 淘汰
-    public final Map<String, Series> series = new LinkedHashMap<>(16, 0.75f,
+    private final Map<String, Series> series = new LinkedHashMap<>(16, 0.75f,
             true // 访问顺序（accessOrder = true）
     );
     // 最近一次 append 的时间点：report 的"当前值"以它为准，调用方无需外传时间戳
@@ -97,6 +99,17 @@ public final class HistorySeriesStore {
             if (range != null) report.history.add(range);
         }
         return report;
+    }
+
+    /**
+     * 锁内逐条共享序列：与写入在实例锁上互斥，回调期间序列不会被并发改写。
+     * 序列引用不得逃逸出回调（锁外读取会看到被覆盖的撕裂数据）；回调只做内存读取与统计，不做耗时 IO。
+     * 窗口截取与统计口径由消费方自定，本层不感知。
+     */
+    public synchronized void forEachSeries(Consumer<Series> consumer) {
+        for (Series item : series.values()) {
+            consumer.accept(item);
+        }
     }
 
     private void appendPoint(String key, String providerId, Metric metric, long at) {
@@ -180,6 +193,7 @@ public final class HistorySeriesStore {
     /**
      * 单条序列。times 与 values 按同一逻辑顺序配对：逻辑下标 index 对应的物理槽位为
      * (head + index) % times.length，因此逻辑顺序与物理顺序只在未写满时一致。
+     * 包外只读：读取须在 forEachSeries 回调（留存锁）内完成，不得改写任何字段。
      */
     public static final class Series {
         final String name;

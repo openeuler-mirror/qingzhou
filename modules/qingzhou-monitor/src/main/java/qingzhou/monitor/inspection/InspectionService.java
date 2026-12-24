@@ -10,7 +10,6 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 import org.osgi.service.component.annotations.*;
-import qingzhou.common.Configs;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.MetricTextRegistry;
@@ -20,7 +19,7 @@ import qingzhou.store.Store;
 import qingzhou.store.StoreFactory;
 
 /**
- * 巡检历史：每次巡检（定时 / 手动）判定后落盘一份完整记录，页面可查看全部保留记录。
+ * 巡检服务：实时巡检计算、周期设置与历史记录存取。每次巡检（定时 / 手动）判定后落盘一份完整记录，页面可查看全部保留记录。
  * <p>
  * 存储用 {@link StoreFactory} 取到的 store（默认 file 后端，一键一文件），不新增存储组件：
  * <ul>
@@ -32,17 +31,17 @@ import qingzhou.store.StoreFactory;
  * <p>
  * 取数在留存层锁内（几十毫秒），判定与落盘在锁外；定时与手动共用本组件的一把锁，不会并发执行。
  */
-@Component(service = InspectionHistory.class)
-public class InspectionHistory {
-    private static final String STORE_NAME = "qingzhou-inspection-history";
+@Component(service = InspectionService.class)
+public class InspectionService {
+    public static final String STORE_NAME = "qingzhou-inspection-history";
     private static final String KEY_SETTINGS = "settings";
     private static final String KEY_INDEX = "index";
-    private static final String BODY_PREFIX = "r-";
+    public static final String BODY_PREFIX = "r-";
 
     // 巡检统计里"最近是否仍在增长"的观察窗口：累计型序列的 recent 取末值与该窗口起点值之差
     private static final long RECENT_MILLIS = 5 * 60 * 1000L;
     // 分桶数：趋势（最近 1 小时）与数据窗口各 12 桶，判定器按桶算持续性、斜率与显著性
-    public static final int BUCKETS = 12;
+    static final int BUCKETS = 12;
     // 趋势桶宽：默认 5 分钟；采集间隔超过 2.5 分钟时取 2 × 间隔，保证每桶至少两个采样点
     static final long TREND_BUCKET_MILLIS = 5 * 60 * 1000L;
 
@@ -50,7 +49,7 @@ public class InspectionHistory {
     static final int MAX_INTERVAL_HOURS = 72;
     static final int DEFAULT_INTERVAL_HOURS = 6;
     static final int DEFAULT_RETENTION = 200;
-    private static final int[] RETENTION_CHOICES = {50, 100, 200, 500, 1000};
+    private static final List<Integer> RETENTION_CHOICES = Arrays.asList(50, 100, 200, 500, 1000);
 
     @Reference
     private HistoryMetricsCollector collector;
@@ -61,19 +60,9 @@ public class InspectionHistory {
     @Reference
     private Logger logger;
 
-    long intervalMillis;
-    private long retentionMillis;
-
     // 巡检与读写共用一把锁：定时与手动不会并发执行，索引与正文不会被写花
     private final Object lock = new Object();
     private volatile Settings settings;
-
-    @Activate
-    public void start(Map<String, String> config) {
-        Configs configs = new Configs(config);
-        intervalMillis = TimeUnit.SECONDS.toMillis(configs.between("collect_interval_seconds", 5, 300, 30));
-        retentionMillis = TimeUnit.HOURS.toMillis(configs.between("retention_hours", 1, 72, 6));
-    }
 
     /**
      * 周期巡检设置：默认开启、默认周期 6 小时（等于默认留存时长）、默认保留 200 条
@@ -103,31 +92,26 @@ public class InspectionHistory {
          * 解析并校验；非法值抛 IllegalArgumentException，由接口回 400
          */
         static Settings of(Map<?, ?> map) {
+            String hoursError = "intervalHours must be an integer between " + MIN_INTERVAL_HOURS + " and " + MAX_INTERVAL_HOURS;
+            int intervalHours = intOf(map.get("intervalHours"), hoursError);
+            if (intervalHours < MIN_INTERVAL_HOURS || intervalHours > MAX_INTERVAL_HOURS) {
+                throw new IllegalArgumentException(hoursError);
+            }
+            String retentionError = "retention must be one of " + RETENTION_CHOICES;
+            int retention = intOf(map.get("retention"), retentionError);
+            if (!RETENTION_CHOICES.contains(retention)) {
+                throw new IllegalArgumentException(retentionError);
+            }
             Object enabled = map.get("enabled");
-            Object hours = map.get("intervalHours");
-            Object retention = map.get("retention");
-            if (!(hours instanceof Number)) {
-                throw new IllegalArgumentException("intervalHours must be an integer between "
-                        + MIN_INTERVAL_HOURS + " and " + MAX_INTERVAL_HOURS);
+            return new Settings(!(enabled instanceof Boolean) || (Boolean) enabled, intervalHours, retention);
+        }
+
+        // 取整数值：非数字或含小数部分即按非法抛错，错误文案由调用方给定
+        private static int intOf(Object value, String error) {
+            if (!(value instanceof Number) || ((Number) value).doubleValue() != ((Number) value).intValue()) {
+                throw new IllegalArgumentException(error);
             }
-            int intervalHours = ((Number) hours).intValue();
-            if (intervalHours < MIN_INTERVAL_HOURS || intervalHours > MAX_INTERVAL_HOURS
-                    || ((Number) hours).doubleValue() != intervalHours) {
-                throw new IllegalArgumentException("intervalHours must be an integer between "
-                        + MIN_INTERVAL_HOURS + " and " + MAX_INTERVAL_HOURS);
-            }
-            if (!(retention instanceof Number)) {
-                throw new IllegalArgumentException("retention must be one of 50 / 100 / 200 / 500 / 1000");
-            }
-            int keep = ((Number) retention).intValue();
-            boolean allowed = false;
-            for (int choice : RETENTION_CHOICES) {
-                if (choice == keep) allowed = true;
-            }
-            if (!allowed) {
-                throw new IllegalArgumentException("retention must be one of 50 / 100 / 200 / 500 / 1000");
-            }
-            return new Settings(!(enabled instanceof Boolean) || (Boolean) enabled, intervalHours, keep);
+            return ((Number) value).intValue();
         }
     }
 
@@ -165,26 +149,22 @@ public class InspectionHistory {
     /**
      * 各序列在 [from, to] 内的统计：点数、首末时间与数值、最小、最大、平均，另加两组分桶。
      * 累计型序列另给 recent（末值减去 RECENT_MILLIS 之前的值，窗口不足该时长时取窗口首值）与 resets（整窗内计数下降次数），状态型不给。
-     * 窗口内无点的序列不出现。须与状态快照同锁读取，时间点以本 store 自身为准。
+     * 窗口内无点的序列不出现。须在 collector.read 的留存锁内调用（与状态快照同锁），时间点以留存层自身为准。
      * withText 为 false 时不带标题与说明（历史记录只存数值与标识，读取时按语言重新解析）。
      */
-    synchronized List<Map<String, Object>> summarize(long from, long to, String lang) {
-        return summarize(from, to, lang, true, TREND_BUCKET_MILLIS / 2);
-    }
-
-    synchronized List<Map<String, Object>> summarize(long from, long to, String lang, boolean withText,
-                                                     long intervalMillis) {
+    private static List<Map<String, Object>> summarize(HistorySeriesStore store, long from, long to,
+                                                       String lang, boolean withText, long intervalMillis) {
         long windowWidth = Math.max(1, (to - from) / BUCKETS);
         // 趋势桶覆盖最近一小时；数据窗口不足一小时时与窗口同范围（周期 1 小时时两组桶完全相同）
         long trendFrom = Math.max(from, to - trendBucketMillis(intervalMillis) * BUCKETS);
         long trendWidth = Math.max(1, (to - trendFrom) / BUCKETS);
 
-        Map<String, HistorySeriesStore.Series> series = collector.store.series;
-        List<Map<String, Object>> items = new ArrayList<>(series.size());
-        for (HistorySeriesStore.Series item : series.values()) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        // 序列在留存锁内共享：整个统计期间不会被采集线程并发改写
+        store.forEachSeries(item -> {
             int first = item.firstIndexAtOrAfter(from);
             int last = item.lastIndexAtOrBefore(to);
-            if (first > last) continue;
+            if (first > last) return;
 
             boolean counter = "counter".equals(item.type);
             // 按物理槽位连续遍历：窗口最多跨数组末尾一次，分两段读。
@@ -245,7 +225,7 @@ public class InspectionHistory {
 
             double firstValue = item.valueAt(first);
             double lastValue = item.valueAt(last);
-            Map<String, Object> entry = HistorySeriesStore.describe(item, "first", firstValue, lang, false);
+            Map<String, Object> entry = HistorySeriesStore.describe(item, "first", firstValue, lang, withText);
             entry.put("last", lastValue);
             entry.put("count", count);
             entry.put("firstAt", item.timeAt(first));
@@ -265,7 +245,7 @@ public class InspectionHistory {
                 entry.put("resets", resets);
             }
             items.add(entry);
-        }
+        });
         return items;
     }
 
@@ -312,11 +292,12 @@ public class InspectionHistory {
     Map<String, Object> record(String trigger, String lang) throws Exception {
         synchronized (lock) {
             Settings current = settings();
+            long intervalMillis = collector.intervalMillis();
             long to = System.currentTimeMillis();
-            long window = Math.min(TimeUnit.HOURS.toMillis(current.intervalHours), retentionMillis);
+            long window = Math.min(TimeUnit.HOURS.toMillis(current.intervalHours), collector.retentionMillis());
             long from = to - Math.max(1, window);
             // 落盘不带标题文案：读取时按请求语言重新解析
-            Map<String, Object> data = inspection(from, to, null, false);
+            Map<String, Object> data = report(from, to, null, false);
             List<Map<String, Object>> items = itemsOf(data.get("items"));
             if (items.isEmpty()) return null;
 
@@ -324,7 +305,7 @@ public class InspectionHistory {
             InspectionEvaluator.evaluate(items,
                     new InspectionEvaluator.Context(from, to, intervalMillis, collectedAt));
 
-            Map<String, Object> head = head(trigger == null ? "manual" : trigger, from, to, intervalMillis, data, items);
+            Map<String, Object> head = recordHead(trigger == null ? "manual" : trigger, from, to, intervalMillis, data, items);
             store().put(BODY_PREFIX + head.get("id"), encode(json.toJson(items)));
             List<Map<String, Object>> index = index();
             index.add(0, head);
@@ -334,54 +315,55 @@ public class InspectionHistory {
             }
             store().put(KEY_INDEX, json.toJson(index));
             removeOrphans(index);
-            return body(head, items, lang);
+            return reportBody(head, items, lang);
         }
     }
 
     /**
-     * 系统巡检页面的数据：最近一次采集状态，以及各序列在时间范围内的统计（见 HistorySeriesStore.summarize）。
+     * 系统巡检页面的数据：最近一次采集状态，以及各序列在时间范围内的统计（见 summarize）。
      * 统计在请求时一次算完，不新增采集与存储；判定与展示由页面负责。
      */
-    Map<String, Object> inspection(long from, long to, String lang) {
-        return inspection(from, to, lang, true);
+    Map<String, Object> report(long from, long to, String lang) {
+        return report(from, to, lang, true);
     }
 
     /**
-     * 系统巡检页面的数据：最近一次采集状态，以及各序列在时间范围内的统计与分桶（见 HistorySeriesStore.summarize）。
+     * 系统巡检页面的数据：最近一次采集状态，以及各序列在时间范围内的统计与分桶（见 summarize）。
      * 统计在请求时一次算完，不新增采集与存储；判定由 InspectionEvaluator 完成。
      * withText 为 false 时不带标题与说明，供巡检历史落盘（读取时按语言重新解析）。
      */
-    public Map<String, Object> inspection(long from, long to, String lang, boolean withText) {
+    Map<String, Object> report(long from, long to, String lang, boolean withText) {
+        long intervalMillis = collector.intervalMillis();
+        long retentionMillis = collector.retentionMillis();
         // 窗口不超过留存时长：更早的采样已被留存策略丢弃，窗口按留存截断
         long windowFrom = Math.max(from, to - retentionMillis);
-        HistoryMetricsCollector.Snapshot latest;
-        List<Map<String, Object>> items;
-        latest = collector.snapshot;
-        items = summarize(windowFrom, to, lang, withText, intervalMillis);
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("collectedAt", latest.collectedAt);
-        body.put("durationMillis", latest.durationMillis);
-        body.put("failedProviders", latest.failedProviders);
-        body.put("providers", MetricTextRegistry.providerTitles(lang));
-        body.put("intervalMillis", intervalMillis);
-        body.put("retentionMillis", retentionMillis);
-        body.put("from", windowFrom);
-        body.put("to", to);
-        body.put("items", items);
-        return body;
+        // 与采集侧的同锁发布配对：状态与留存要么整轮旧、要么整轮新；统计在锁内完成，判定与落盘在锁外
+        return collector.read((latest, store) -> {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("collectedAt", latest.collectedAt);
+            body.put("durationMillis", latest.durationMillis);
+            body.put("failedProviders", latest.failedProviders);
+            body.put("providers", MetricTextRegistry.providerTitles(lang));
+            body.put("intervalMillis", intervalMillis);
+            body.put("retentionMillis", retentionMillis);
+            body.put("from", windowFrom);
+            body.put("to", to);
+            body.put("items", summarize(store, windowFrom, to, lang, withText, intervalMillis));
+            return body;
+        });
     }
 
     /**
      * 全部保留记录的头部（最新在前）、当前设置、留存口径与最近一条的 id
      */
-    Map<String, Object> list() throws Exception {
+    public Map<String, Object> listRecords() throws Exception {
         synchronized (lock) {
             List<Map<String, Object>> index = index();
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("records", index);
             body.put("settings", settings().toMap());
-            body.put("intervalMillis", intervalMillis);
-            body.put("retentionMillis", retentionMillis);
+            body.put("intervalMillis", collector.intervalMillis());
+            body.put("retentionMillis", collector.retentionMillis());
             body.put("latestId", index.isEmpty() ? null : index.get(0).get("id"));
             body.put("rulesVersion", InspectionEvaluator.RULES_VERSION);
             return body;
@@ -391,13 +373,13 @@ public class InspectionHistory {
     /**
      * 某次巡检的完整正文，标题按语言解析；记录不存在时返回 null
      */
-    Map<String, Object> detail(String id, String lang) throws Exception {
+    public Map<String, Object> recordDetail(String id, String lang) throws Exception {
         synchronized (lock) {
             Map<String, Object> head = find(id);
             if (head == null) return null;
             String text = store().get(BODY_PREFIX + id);
             if (text == null) return null;
-            return body(head, readList(decode(text)), lang);
+            return reportBody(head, readList(decode(text)), lang);
         }
     }
 
@@ -438,7 +420,7 @@ public class InspectionHistory {
 
     // ------------------------------------------------------------------ 内部
 
-    private Map<String, Object> head(String trigger, long from, long to, long intervalMillis,
+    private Map<String, Object> recordHead(String trigger, long from, long to, long intervalMillis,
                                      Map<String, Object> data, List<Map<String, Object>> items) {
         int critical = 0;
         int warn = 0;
@@ -480,7 +462,7 @@ public class InspectionHistory {
     /**
      * 详情响应与实时接口同构（前端复用同一套报告构建），另带 record 头部
      */
-    private Map<String, Object> body(Map<String, Object> head, List<Map<String, Object>> items, String lang) {
+    private Map<String, Object> reportBody(Map<String, Object> head, List<Map<String, Object>> items, String lang) {
         for (Map<String, Object> item : items) {
             String providerId = String.valueOf(item.get("providerId"));
             String metricName = String.valueOf(item.get("metricName"));
@@ -493,7 +475,7 @@ public class InspectionHistory {
         body.put("failedProviders", head.get("failedProviders"));
         body.put("providers", MetricTextRegistry.providerTitles(lang));
         body.put("intervalMillis", head.get("intervalMillis"));
-        body.put("retentionMillis", retentionMillis);
+        body.put("retentionMillis", collector.retentionMillis());
         body.put("from", head.get("rangeFrom"));
         body.put("to", head.get("rangeTo"));
         body.put("record", head);
@@ -529,7 +511,7 @@ public class InspectionHistory {
     }
 
     @SuppressWarnings("unchecked")
-    static List<Map<String, Object>> itemsOf(Object value) {
+    public static List<Map<String, Object>> itemsOf(Object value) {
         List<Map<String, Object>> items = new ArrayList<>();
         if (value instanceof List) {
             for (Object element : (List<?>) value) {

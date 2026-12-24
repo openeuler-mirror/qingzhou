@@ -14,7 +14,7 @@ public class InspectionEvaluatorTest {
     private static final long WINDOW = 6 * 3_600_000L;
     private static final long INTERVAL = 5_000L;
     private static final int POINTS = (int) (WINDOW / INTERVAL);
-    private static final int BUCKETS = InspectionHistory.BUCKETS;
+    private static final int BUCKETS = InspectionService.BUCKETS;
 
     @Test
     public void percent_sustainedAboveCritical_isCritical() {
@@ -155,29 +155,29 @@ public class InspectionEvaluatorTest {
 
     @Test
     public void settings_validValues_areAccepted() {
-        InspectionHistory.Settings settings = InspectionHistory.Settings.of(settings(true, 6, 200));
+        InspectionService.Settings settings = InspectionService.Settings.of(settings(true, 6, 200));
         Assert.assertTrue(settings.enabled);
         Assert.assertEquals(settings.intervalHours, 6);
         Assert.assertEquals(settings.retention, 200);
         // 开关缺省按开启
         Map<String, Object> withoutSwitch = settings(true, 12, 500);
         withoutSwitch.remove("enabled");
-        Assert.assertTrue(InspectionHistory.Settings.of(withoutSwitch).enabled);
+        Assert.assertTrue(InspectionService.Settings.of(withoutSwitch).enabled);
     }
 
     @Test(expectedExceptions = IllegalArgumentException.class)
     public void settings_hoursOutOfRange_fails() {
-        InspectionHistory.Settings.of(settings(true, 0, 200));
+        InspectionService.Settings.of(settings(true, 0, 200));
     }
 
     @Test(expectedExceptions = IllegalArgumentException.class)
     public void settings_hoursNotInteger_fails() {
-        InspectionHistory.Settings.of(settings(true, 2.5, 200));
+        InspectionService.Settings.of(settings(true, 2.5, 200));
     }
 
     @Test(expectedExceptions = IllegalArgumentException.class)
     public void settings_retentionNotAllowed_fails() {
-        InspectionHistory.Settings.of(settings(true, 6, 150));
+        InspectionService.Settings.of(settings(true, 6, 150));
     }
 
     // ------------------------------------------------------------------ 夹具

@@ -29,7 +29,8 @@ public final class AppStates {
         Long detectedPid;
         if (appStubLocal != null) {
             AppContext appContext = appStubLocal.getAppContext();
-            detectedPid = appContext.getDetectedPid();
+            // 上下文未建立时没有进程号，按未运行处理
+            detectedPid = appContext == null ? null : appContext.getDetectedPid();
         } else {
             detectedPid = app.detectedPid;
         }

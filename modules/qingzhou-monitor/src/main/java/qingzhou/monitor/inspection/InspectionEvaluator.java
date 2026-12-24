@@ -25,7 +25,7 @@ final class InspectionEvaluator {
     private static final String WARN = "warn";
     private static final String CRITICAL = "critical";
 
-    private static final int BUCKETS = InspectionHistory.BUCKETS;
+    private static final int BUCKETS = InspectionService.BUCKETS;
     // 趋势判定至少要 8 个有效桶（12 桶中允许缺 4 个）
     private static final int MIN_TREND_BUCKETS = 8;
     // Mann–Kendall 正态近似：z ≥ 1.96 约 p < 0.05，z ≥ 2.58 约 p < 0.01
@@ -138,10 +138,10 @@ final class InspectionEvaluator {
         }
 
         /**
-         * 趋势桶宽（毫秒）：与 HistorySeriesStore.trendBucketMillis 同口径
+         * 趋势桶宽（毫秒）：与 InspectionService.trendBucketMillis 同口径
          */
         long trendBucketMillis() {
-            return InspectionHistory.trendBucketMillis(intervalMillis);
+            return InspectionService.trendBucketMillis(intervalMillis);
         }
 
         long staleLimitMillis() {
@@ -157,7 +157,7 @@ final class InspectionEvaluator {
         for (Map<String, Object> raw : items) {
             all.add(new Series(raw, context));
         }
-        Index index = new Index(all);
+        SeriesIndex index = new SeriesIndex(all);
         for (Series series : all) {
             List<Hit> hits = new ArrayList<>(4);
             dataQuality(series, hits, context, index);
@@ -178,7 +178,7 @@ final class InspectionEvaluator {
 
     // ------------------------------------------------------------------ 数据质量（Q1–Q5）
 
-    private static void dataQuality(Series series, List<Hit> hits, Context context, Index index) {
+    private static void dataQuality(Series series, List<Hit> hits, Context context, SeriesIndex index) {
         if (!Double.isFinite(series.min) || !Double.isFinite(series.max) || !Double.isFinite(series.last)
                 || !Double.isFinite(series.avg)) {
             hits.add(hit("Q4", CRITICAL, "kind", "nonFinite"));
@@ -207,7 +207,7 @@ final class InspectionEvaluator {
 
     // ------------------------------------------------------------------ 累计型
 
-    private static void counterRules(Series series, List<Hit> hits, Context context, Index index) {
+    private static void counterRules(Series series, List<Hit> hits, Context context, SeriesIndex index) {
         if (series.has("gc")) {
             if (series.has("time")) {
                 gcTimeRatio(series, hits, index);
@@ -316,7 +316,7 @@ final class InspectionEvaluator {
     /**
      * J1 GC 耗时占比：Σ GC 耗时整窗增量 ÷ 运行时长整窗增量；结论挂在增量最大的那条 GC 耗时序列上
      */
-    private static void gcTimeRatio(Series series, List<Hit> hits, Index index) {
+    private static void gcTimeRatio(Series series, List<Hit> hits, SeriesIndex index) {
         Instance instance = index.instance(series);
         if (instance.gcTimeTop != series || !instance.gcTimeTrustworthy) return;
         double uptime = instance.uptimeIncrease;
@@ -348,7 +348,7 @@ final class InspectionEvaluator {
     /**
      * J5 类加载速率异常：最近 15 分钟 > 100 个/秒 且整窗显著
      */
-    private static void classLoadRate(Series series, List<Hit> hits, Context context, Index index) {
+    private static void classLoadRate(Series series, List<Hit> hits, Context context, SeriesIndex index) {
         if (!trendAllowed(series, context, index)) return;
         Double recent15 = tailSum(series.trend, SUSTAIN_BUCKETS);
         if (recent15 == null) return;
@@ -360,7 +360,7 @@ final class InspectionEvaluator {
 
     // ------------------------------------------------------------------ 瞬时型
 
-    private static void gaugeRules(Series series, List<Hit> hits, Context context, Index index) {
+    private static void gaugeRules(Series series, List<Hit> hits, Context context, SeriesIndex index) {
         if (series.has("stale")) {
             if (series.last > 0) hits.add(hit("T1", CRITICAL, "kind", "stale", "last", series.last));
             return;
@@ -436,7 +436,7 @@ final class InspectionEvaluator {
     /**
      * C1–C4 容量占比：用量序列与同来源同标签的上限序列配对
      */
-    private static void capacity(Series series, Series limit, List<Hit> hits, Context context, Index index) {
+    private static void capacity(Series series, Series limit, List<Hit> hits, Context context, SeriesIndex index) {
         double current = series.last / limit.last;
         Double[] ratioTrend = ratio(series.trend, limit.trend);
         Double[] ratioWindow = ratio(series.window, limit.window);
@@ -500,9 +500,8 @@ final class InspectionEvaluator {
     /**
      * C4 相对口径：有用量词但没有配对上限（连接数、在用量等）
      */
-    private static void relativeRise(Series series, List<Hit> hits, Context context, Index index) {
-        if (!trendAllowed(series, context, index) || validCount(series.window) < MIN_TREND_BUCKETS) return;
-        if (mannKendall(series.window) < Z_SIGNIFICANT) return;
+    private static void relativeRise(Series series, List<Hit> hits, Context context, SeriesIndex index) {
+        if (!windowTrend(series, context, index)) return;
         double floor = unitFloor(series);
         if (series.last >= series.first * 1.5 && series.last - series.first >= floor) {
             hits.add(hit("C4", WARN, "first", series.first, "last", series.last, "floor", floor));
@@ -512,7 +511,7 @@ final class InspectionEvaluator {
     /**
      * U1 利用率持续达线：连续 3 桶均值；进程级先 ÷ 核数
      */
-    private static void utilization(Series series, List<Hit> hits, Index index) {
+    private static void utilization(Series series, List<Hit> hits, SeriesIndex index) {
         double divisor = series.processPrefix ? index.instance(series).cpuCount : 1;
         Double tail = tailMean(scale(series.trend, divisor), SUSTAIN_BUCKETS);
         double value = tail != null ? tail : series.last / divisor;
@@ -536,7 +535,7 @@ final class InspectionEvaluator {
     /**
      * U1 负载：÷ 核数后 0.7 关注 / 1.0 异常
      */
-    private static void load(Series series, List<Hit> hits, Index index) {
+    private static void load(Series series, List<Hit> hits, SeriesIndex index) {
         double cpuCount = index.instance(series).cpuCount;
         Double tail = tailMean(scale(series.trend, cpuCount), SUSTAIN_BUCKETS);
         double value = tail != null ? tail : series.last / cpuCount;
@@ -550,7 +549,7 @@ final class InspectionEvaluator {
     /**
      * S1 持续积压、S2 积压扩大
      */
-    private static void backlog(Series series, List<Hit> hits, Context context, Index index) {
+    private static void backlog(Series series, List<Hit> hits, Context context, SeriesIndex index) {
         double floor = series.bytes ? BACKLOG_FLOOR_BYTES : BACKLOG_FLOOR;
         int over = 0;
         for (Double value : series.trend) {
@@ -584,12 +583,11 @@ final class InspectionEvaluator {
     /**
      * J3 线程数：持续增长，或末值超过 300
      */
-    private static void threads(Series series, List<Hit> hits, Context context, Index index) {
+    private static void threads(Series series, List<Hit> hits, Context context, SeriesIndex index) {
         if (series.last > THREAD_LIMIT) {
             hits.add(hit("J3", WARN, "last", series.last, "limit", THREAD_LIMIT));
         }
-        if (!trendAllowed(series, context, index) || validCount(series.window) < MIN_TREND_BUCKETS) return;
-        if (mannKendall(series.window) < Z_SIGNIFICANT) return;
+        if (!windowTrend(series, context, index)) return;
         double base = series.first > 0 ? series.first : series.last;
         if (!(base > 0)) return;
         double percentPerHour = perHour(theilSen(series.window), context.windowBucketMillis()) / base * 100;
@@ -602,13 +600,12 @@ final class InspectionEvaluator {
     /**
      * G1 规模族只判下降：跌零（末值 0 且整窗最大 > 0）直接关注，腰斩需整窗显著
      */
-    private static void sizeTrend(Series series, List<Hit> hits, Context context, Index index) {
+    private static void sizeTrend(Series series, List<Hit> hits, Context context, SeriesIndex index) {
         if (series.last == 0 && series.max > 0) {
             hits.add(hit("G1", WARN, "dir", "zero", "max", series.max, "last", series.last));
             return;
         }
-        if (!trendAllowed(series, context, index) || validCount(series.window) < MIN_TREND_BUCKETS) return;
-        if (mannKendall(series.window) < Z_SIGNIFICANT) return;
+        if (!windowTrend(series, context, index)) return;
         double floor = unitFloor(series);
         if (series.last <= series.max * 0.5 && series.max - series.last >= floor) {
             hits.add(hit("G1", WARN, "dir", "down", "max", series.max, "last", series.last, "floor", floor));
@@ -618,9 +615,8 @@ final class InspectionEvaluator {
     /**
      * G1 通用趋势兜底：整窗显著 + 幅度门槛；只给关注，不给异常
      */
-    private static void generalTrend(Series series, List<Hit> hits, Context context, Index index) {
-        if (!trendAllowed(series, context, index) || validCount(series.window) < MIN_TREND_BUCKETS) return;
-        if (mannKendall(series.window) < Z_SIGNIFICANT) return;
+    private static void generalTrend(Series series, List<Hit> hits, Context context, SeriesIndex index) {
+        if (!windowTrend(series, context, index)) return;
         double floor = unitFloor(series);
         if (series.last >= series.first * 1.5 && series.last - series.first >= floor) {
             hits.add(hit("G1", WARN, "dir", "up", "first", series.first, "last", series.last, "floor", floor));
@@ -636,10 +632,19 @@ final class InspectionEvaluator {
      * 趋势前置：运行时长不足一个数据窗口时不判趋势（堆、线程、类加载都在自然爬升）。
      * 没有运行时长指标时不做限制。
      */
-    private static boolean trendAllowed(Series series, Context context, Index index) {
+    private static boolean trendAllowed(Series series, Context context, SeriesIndex index) {
         double uptime = index.instance(series).uptimeSeconds;
         if (Double.isNaN(uptime)) return true;
         return uptime * 1000 >= context.windowMillis();
+    }
+
+    /**
+     * 整窗趋势可判：运行时长足够、有效桶达标且 Mann–Kendall 显著。规模/通用趋势/线程/相对上升共用此前置。
+     */
+    private static boolean windowTrend(Series series, Context context, SeriesIndex index) {
+        return trendAllowed(series, context, index)
+                && validCount(series.window) >= MIN_TREND_BUCKETS
+                && mannKendall(series.window) >= Z_SIGNIFICANT;
     }
 
     private static int validCount(Double[] buckets) {
@@ -878,11 +883,11 @@ final class InspectionEvaluator {
     /**
      * 判定要用的跨序列索引：配对上限，以及每实例的运行时长 / 核数 / GC 耗时
      */
-    private static final class Index {
+    private static final class SeriesIndex {
         final Map<String, Series> limits = new HashMap<>();
         final Map<String, Instance> instances = new HashMap<>();
 
-        Index(List<Series> all) {
+        SeriesIndex(List<Series> all) {
             for (Series series : all) {
                 Instance instance = instances.computeIfAbsent(series.instance, key -> new Instance());
                 if (series.has("uptime")) {
