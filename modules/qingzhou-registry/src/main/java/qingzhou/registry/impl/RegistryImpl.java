@@ -259,7 +259,6 @@ public class RegistryImpl implements Registry, MetricProvider {
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
         metrics.add(Metric.of("remote_instances", getAllRemoteInstances().size(), Metric.Type.GAUGE));
-        metrics.add(Metric.of("local_apps", getAllLocalApps().size(), Metric.Type.GAUGE));
         return metrics;
     }
 }

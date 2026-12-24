@@ -1,4 +1,4 @@
-package qingzhou.monitor.history;
+package qingzhou.monitor.inspection;
 
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;

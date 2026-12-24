@@ -90,4 +90,27 @@ public class ToolParameterParserImplTest {
                 ToolService.PARAMETER_NAME + "_EXTRA.1", "x"));
         Assert.assertTrue(parameters.isEmpty());
     }
+
+    @Test
+    public void dataNameKeyAbsent_parse_rejectedWithSuffix() {
+        // 只写了 DESCRIPTION 漏写 NAME：null 名不得穿透到 Schema/LLM 参数
+        try {
+            parse(properties(
+                    ToolService.PARAMETER_NAME + ".1", "ok",
+                    ToolService.PARAMETER_DESCRIPTION + ".2", "漏了名字"));
+            Assert.fail("expected missing name to be rejected");
+        } catch (IllegalArgumentException e) {
+            Assert.assertTrue(e.getMessage().contains(ToolService.PARAMETER_NAME + ".2"));
+        }
+    }
+
+    @Test
+    public void dataEmptyName_parse_rejected() {
+        try {
+            parse(properties(ToolService.PARAMETER_NAME + ".1", ""));
+            Assert.fail("expected empty name to be rejected");
+        } catch (IllegalArgumentException e) {
+            Assert.assertTrue(e.getMessage().contains(ToolService.PARAMETER_NAME));
+        }
+    }
 }

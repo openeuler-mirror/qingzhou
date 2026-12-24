@@ -1,21 +1,14 @@
 package qingzhou.monitor.history;
 
+import java.lang.reflect.*;
+import java.util.*;
+import java.util.concurrent.*;
+
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
-
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 采集器的状态发布与 busy 防叠约束：快照与留存必须同轮一致，防叠按实例身份而非名字/哈希。
@@ -84,30 +77,6 @@ public class HistoryMetricsCollectorTest {
             List<?> current = (List<?>) body.get("current");
             Assert.assertEquals(current.size(), 1, "同 id 的另一实例不得被误判 busy");
             Assert.assertTrue(String.valueOf(((Map<?, ?>) current.get(0)).get("name")).contains("value_b"));
-        } finally {
-            shutdown(collector);
-        }
-    }
-
-    @Test
-    public void inspection_afterCollect_returnsStatsWithRetentionScope() throws Exception {
-        HistoryMetricsCollector collector = newCollector();
-        try {
-            setField(collector, "intervalMillis", 30_000L);
-            setField(collector, "retentionMillis", TimeUnit.HOURS.toMillis(6));
-            bind(collector, new StubProvider(metrics("value_a", 42)), "src");
-            invokeCollect(collector);
-            Map<String, Object> body = collector.inspection(0, System.currentTimeMillis() + 1000, "zh");
-            Assert.assertTrue((Long) body.get("collectedAt") > 0);
-            Assert.assertEquals(body.get("intervalMillis"), 30_000L);
-            Assert.assertEquals(body.get("retentionMillis"), TimeUnit.HOURS.toMillis(6));
-            List<?> items = (List<?>) body.get("items");
-            Assert.assertEquals(items.size(), 1);
-            Map<?, ?> item = (Map<?, ?>) items.get(0);
-            Assert.assertEquals(item.get("count"), 1);
-            Assert.assertEquals(item.get("last"), 42d);
-            Assert.assertTrue((Long) item.get("lastAt") > 0);
-            Assert.assertFalse(body.containsKey("series"), "巡检不回历史点");
         } finally {
             shutdown(collector);
         }

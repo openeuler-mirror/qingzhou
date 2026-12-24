@@ -1,19 +1,17 @@
 package qingzhou.registry.web;
 
+import java.util.*;
+import java.util.function.Function;
+
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.dto.meta.InstanceInfo;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
+import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.audit.AuditEvent;
 import qingzhou.logger.audit.AuditLogger;
 import qingzhou.registry.Constants;
 import qingzhou.registry.Registry;
-
-import java.util.*;
-import java.util.function.Function;
 
 /**
  * 实例元数据（在线 + 离线）。
@@ -64,28 +62,16 @@ public class Instance extends AbstractMetaHandler {
 
         // 实例中心：带 detail 参数时返回实时状态（在线情况、上次心跳时间、系统信息）和离线实例。
         // 心跳时间每次都在变，所以调用方不要传 cache_key，不走缓存
-        if (context.getParameter("detail") != null) {
-            List<Map<String, String>> details = new ArrayList<>();
-            for (InstanceInfo info : instanceList) details.add(instanceDetail(info, true));
-            for (InstanceInfo info : registry.getOfflineInstances()) details.add(instanceDetail(info, false));
-            return details;
-        }
-
-        List<Map<String, String>> result = new ArrayList<>();
-        for (InstanceInfo info : instanceList) {
-            Map<String, String> item = new HashMap<>();
-            item.put(WebParameters.INSTANCE_ID, info.getId());
-            item.put("host", info.getHost());
-            item.put("port", String.valueOf(info.getPort()));
-            result.add(item);
-        }
-        return result;
+        List<Map<String, Object>> details = new ArrayList<>();
+        for (InstanceInfo info : instanceList) details.add(instanceInfo(info, true));
+        for (InstanceInfo info : registry.getOfflineInstances()) details.add(instanceInfo(info, false));
+        return details;
     };
 
     // 本实例的编号固定为 "-"（见 Constants.LOCAL_INSTANCE_ID），它不上报心跳，视为始终在线
-    private Map<String, String> instanceDetail(InstanceInfo info, boolean online) {
+    static Map<String, Object> instanceInfo(InstanceInfo info, boolean online) {
         boolean local = Constants.LOCAL_INSTANCE_ID.equals(info.getId());
-        Map<String, String> item = new HashMap<>();
+        Map<String, Object> item = new HashMap<>();
         item.put(WebParameters.INSTANCE_ID, info.getId());
         item.put("host", info.getHost());
         item.put("port", String.valueOf(info.getPort()));
