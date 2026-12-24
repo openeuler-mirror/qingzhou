@@ -1,7 +1,5 @@
 package qingzhou.registry.ai;
 
-import java.util.Map;
-
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.ai.ToolService;
@@ -11,10 +9,12 @@ import qingzhou.registry.AppStub;
 import qingzhou.registry.Registry;
 import qingzhou.registry.web.WebParameters;
 
+import java.util.Map;
+
 @Component(property = {
         ToolService.TOOL_LABEL + "=" + InvokeActionSkill.TOOL_LABEL,
 
-        ToolService.TOOL_NAME + "=ActionCheckTool",
+        ToolService.TOOL_NAME + "=" + IfActionExistsTool.NAME,
         ToolService.TOOL_DESCRIPTION + "=该接口用于检查某个模型是否具有某个动作，返回true表示有，false则没有，其它则输入参数有误。" +
                 "如果只需要知道某模型是否具有某动作或方法（如调用 monitor 前检查模型是否支持监控），应该调用此方法而不是调用获取应用模型详细信息的方法。",
 
@@ -29,7 +29,8 @@ import qingzhou.registry.web.WebParameters;
 
         ToolService.PARAMETER_NAME + ".4=" + WebParameters.ACTION_CODE,
         ToolService.PARAMETER_DESCRIPTION + ".4=待检查的动作编码，如 page、show、monitor、add 等。"})
-public class ActionCheckTool implements ToolService {
+public class IfActionExistsTool implements ToolService {
+    static final String NAME = "IfActionExistsTool";
     @Reference
     private Registry registry;
 

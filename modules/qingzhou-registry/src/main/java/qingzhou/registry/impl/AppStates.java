@@ -9,9 +9,9 @@ import qingzhou.registry.AppStubLocal;
  * 避免出现"界面显示未运行、采集仍在调用它"这类分叉。
  */
 public final class AppStates {
-    private static final String RUNNING = "running";
-    private static final String NOT_FOUND = "notFound";
-    private static final String NOT_RUNNING = "notRunning";
+    public static final String RUNNING = "running";
+    public static final String NOT_FOUND = "notFound";
+    public static final String NOT_RUNNING = "notRunning";
 
     private AppStates() {
     }
