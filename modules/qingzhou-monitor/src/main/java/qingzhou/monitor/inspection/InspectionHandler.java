@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 import org.osgi.service.component.annotations.*;
+import qingzhou.common.Configs;
 import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
@@ -22,12 +23,17 @@ import qingzhou.monitor.history.HistoryMetricsCollector;
  * </ul>
  * 历史与设置要读盘、巡检要判定落盘，都不在网络 IO 线程上做：声明 async 后交业务线程写响应并自行收尾。
  */
-@Component(property = {HttpHandler.HANDLE_PATH + "=/inspection"})
+@Component(configurationPid = "qingzhou-monitor", configurationPolicy = ConfigurationPolicy.REQUIRE,
+        property = {HttpHandler.HANDLE_PATH + "=/inspection"})
 public class InspectionHandler implements HttpHandler {
     private static final String TEXT = "text/plain; charset=UTF-8";
     private static final String PATH = "/inspection";
     private static final String HISTORY = "/history";
     private static final String SETTINGS = "/settings";
+    private static final Set<String> WRITE_METHODS = new HashSet<>(Arrays.asList("PUT", "POST", "DELETE"));
+
+    // 写操作（改设置/触发巡检/删记录）的角色闸门：未声明即拒绝，与 audit_roles/shell_roles 同口径；读接口保持开放
+    private Set<String> inspectionRoles;
 
     @Reference
     private HistoryMetricsCollector collector;
@@ -41,7 +47,8 @@ public class InspectionHandler implements HttpHandler {
     private volatile ThreadPoolExecutor workers;
 
     @Activate
-    void activate() {
+    void activate(Map<String, String> config) {
+        inspectionRoles = new HashSet<>(new Configs(config).splitList("inspection_roles"));
         workers = new ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(32), runnable -> {
             Thread thread = new Thread(runnable, "qz-inspection-history");
             thread.setDaemon(true);
@@ -60,6 +67,11 @@ public class InspectionHandler implements HttpHandler {
     public void handle(HttpRequest request, HttpResponse response) throws Exception {
         String rest = rest(request.getPath());
         String method = request.getMethod() == null ? "" : request.getMethod().toUpperCase(Locale.ROOT);
+        // 写操作须过角色闸门：巡检设置与记录属管理操作，不能对任意登录用户开放
+        if (WRITE_METHODS.contains(method) && !writeAllowed(request)) {
+            response.status(403).contentType(TEXT).send("Forbidden");
+            return;
+        }
         // 参数与请求体在网络 IO 线程上取好：解析可能惰性发生，不能留给业务线程
         String lang = request.getParameter("lang");
 
@@ -216,6 +228,14 @@ public class InspectionHandler implements HttpHandler {
 
     private interface Task {
         void run() throws Exception;
+    }
+
+    // 与 AuditLogHandler 同一判定：* 表示任意已登录用户；未配置角色即拒绝全部写操作
+    private boolean writeAllowed(HttpRequest request) {
+        String[] roles = request.getRoles();
+        return inspectionRoles.contains("*")
+                ? request.getPrincipal() != null
+                : roles != null && !Collections.disjoint(inspectionRoles, Arrays.asList(roles));
     }
 
     private static void methodNotAllowed(HttpResponse response) {
