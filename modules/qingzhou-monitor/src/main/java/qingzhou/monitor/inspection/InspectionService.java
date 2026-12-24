@@ -19,7 +19,7 @@ import qingzhou.store.Store;
 import qingzhou.store.StoreFactory;
 
 /**
- * 巡检历史：每次巡检（定时 / 手动）判定后落盘一份完整记录，页面可查看全部保留记录。
+ * 巡检服务：实时巡检计算、周期设置与历史记录存取。每次巡检（定时 / 手动）判定后落盘一份完整记录，页面可查看全部保留记录。
  * <p>
  * 存储用 {@link StoreFactory} 取到的 store（默认 file 后端，一键一文件），不新增存储组件：
  * <ul>
@@ -31,8 +31,8 @@ import qingzhou.store.StoreFactory;
  * <p>
  * 取数在留存层锁内（几十毫秒），判定与落盘在锁外；定时与手动共用本组件的一把锁，不会并发执行。
  */
-@Component(service = InspectionHistory.class)
-public class InspectionHistory {
+@Component(service = InspectionService.class)
+public class InspectionService {
     private static final String STORE_NAME = "qingzhou-inspection-history";
     private static final String KEY_SETTINGS = "settings";
     private static final String KEY_INDEX = "index";
@@ -49,7 +49,7 @@ public class InspectionHistory {
     static final int MAX_INTERVAL_HOURS = 72;
     static final int DEFAULT_INTERVAL_HOURS = 6;
     static final int DEFAULT_RETENTION = 200;
-    private static final int[] RETENTION_CHOICES = {50, 100, 200, 500, 1000};
+    private static final List<Integer> RETENTION_CHOICES = Arrays.asList(50, 100, 200, 500, 1000);
 
     @Reference
     private HistoryMetricsCollector collector;
@@ -92,31 +92,26 @@ public class InspectionHistory {
          * 解析并校验；非法值抛 IllegalArgumentException，由接口回 400
          */
         static Settings of(Map<?, ?> map) {
+            String hoursError = "intervalHours must be an integer between " + MIN_INTERVAL_HOURS + " and " + MAX_INTERVAL_HOURS;
+            int intervalHours = intOf(map.get("intervalHours"), hoursError);
+            if (intervalHours < MIN_INTERVAL_HOURS || intervalHours > MAX_INTERVAL_HOURS) {
+                throw new IllegalArgumentException(hoursError);
+            }
+            String retentionError = "retention must be one of " + RETENTION_CHOICES;
+            int retention = intOf(map.get("retention"), retentionError);
+            if (!RETENTION_CHOICES.contains(retention)) {
+                throw new IllegalArgumentException(retentionError);
+            }
             Object enabled = map.get("enabled");
-            Object hours = map.get("intervalHours");
-            Object retention = map.get("retention");
-            if (!(hours instanceof Number)) {
-                throw new IllegalArgumentException("intervalHours must be an integer between "
-                        + MIN_INTERVAL_HOURS + " and " + MAX_INTERVAL_HOURS);
+            return new Settings(!(enabled instanceof Boolean) || (Boolean) enabled, intervalHours, retention);
+        }
+
+        // 取整数值：非数字或含小数部分即按非法抛错，错误文案由调用方给定
+        private static int intOf(Object value, String error) {
+            if (!(value instanceof Number) || ((Number) value).doubleValue() != ((Number) value).intValue()) {
+                throw new IllegalArgumentException(error);
             }
-            int intervalHours = ((Number) hours).intValue();
-            if (intervalHours < MIN_INTERVAL_HOURS || intervalHours > MAX_INTERVAL_HOURS
-                    || ((Number) hours).doubleValue() != intervalHours) {
-                throw new IllegalArgumentException("intervalHours must be an integer between "
-                        + MIN_INTERVAL_HOURS + " and " + MAX_INTERVAL_HOURS);
-            }
-            if (!(retention instanceof Number)) {
-                throw new IllegalArgumentException("retention must be one of 50 / 100 / 200 / 500 / 1000");
-            }
-            int keep = ((Number) retention).intValue();
-            boolean allowed = false;
-            for (int choice : RETENTION_CHOICES) {
-                if (choice == keep) allowed = true;
-            }
-            if (!allowed) {
-                throw new IllegalArgumentException("retention must be one of 50 / 100 / 200 / 500 / 1000");
-            }
-            return new Settings(!(enabled instanceof Boolean) || (Boolean) enabled, intervalHours, keep);
+            return ((Number) value).intValue();
         }
     }
 
@@ -302,7 +297,7 @@ public class InspectionHistory {
             long window = Math.min(TimeUnit.HOURS.toMillis(current.intervalHours), collector.retentionMillis());
             long from = to - Math.max(1, window);
             // 落盘不带标题文案：读取时按请求语言重新解析
-            Map<String, Object> data = inspection(from, to, null, false);
+            Map<String, Object> data = report(from, to, null, false);
             List<Map<String, Object>> items = itemsOf(data.get("items"));
             if (items.isEmpty()) return null;
 
@@ -310,7 +305,7 @@ public class InspectionHistory {
             InspectionEvaluator.evaluate(items,
                     new InspectionEvaluator.Context(from, to, intervalMillis, collectedAt));
 
-            Map<String, Object> head = head(trigger == null ? "manual" : trigger, from, to, intervalMillis, data, items);
+            Map<String, Object> head = recordHead(trigger == null ? "manual" : trigger, from, to, intervalMillis, data, items);
             store().put(BODY_PREFIX + head.get("id"), encode(json.toJson(items)));
             List<Map<String, Object>> index = index();
             index.add(0, head);
@@ -320,7 +315,7 @@ public class InspectionHistory {
             }
             store().put(KEY_INDEX, json.toJson(index));
             removeOrphans(index);
-            return body(head, items, lang);
+            return reportBody(head, items, lang);
         }
     }
 
@@ -328,8 +323,8 @@ public class InspectionHistory {
      * 系统巡检页面的数据：最近一次采集状态，以及各序列在时间范围内的统计（见 summarize）。
      * 统计在请求时一次算完，不新增采集与存储；判定与展示由页面负责。
      */
-    Map<String, Object> inspection(long from, long to, String lang) {
-        return inspection(from, to, lang, true);
+    Map<String, Object> report(long from, long to, String lang) {
+        return report(from, to, lang, true);
     }
 
     /**
@@ -337,7 +332,7 @@ public class InspectionHistory {
      * 统计在请求时一次算完，不新增采集与存储；判定由 InspectionEvaluator 完成。
      * withText 为 false 时不带标题与说明，供巡检历史落盘（读取时按语言重新解析）。
      */
-    Map<String, Object> inspection(long from, long to, String lang, boolean withText) {
+    Map<String, Object> report(long from, long to, String lang, boolean withText) {
         long intervalMillis = collector.intervalMillis();
         long retentionMillis = collector.retentionMillis();
         // 窗口不超过留存时长：更早的采样已被留存策略丢弃，窗口按留存截断
@@ -361,7 +356,7 @@ public class InspectionHistory {
     /**
      * 全部保留记录的头部（最新在前）、当前设置、留存口径与最近一条的 id
      */
-    Map<String, Object> list() throws Exception {
+    Map<String, Object> listRecords() throws Exception {
         synchronized (lock) {
             List<Map<String, Object>> index = index();
             Map<String, Object> body = new LinkedHashMap<>();
@@ -378,13 +373,13 @@ public class InspectionHistory {
     /**
      * 某次巡检的完整正文，标题按语言解析；记录不存在时返回 null
      */
-    Map<String, Object> detail(String id, String lang) throws Exception {
+    Map<String, Object> recordDetail(String id, String lang) throws Exception {
         synchronized (lock) {
             Map<String, Object> head = find(id);
             if (head == null) return null;
             String text = store().get(BODY_PREFIX + id);
             if (text == null) return null;
-            return body(head, readList(decode(text)), lang);
+            return reportBody(head, readList(decode(text)), lang);
         }
     }
 
@@ -425,7 +420,7 @@ public class InspectionHistory {
 
     // ------------------------------------------------------------------ 内部
 
-    private Map<String, Object> head(String trigger, long from, long to, long intervalMillis,
+    private Map<String, Object> recordHead(String trigger, long from, long to, long intervalMillis,
                                      Map<String, Object> data, List<Map<String, Object>> items) {
         int critical = 0;
         int warn = 0;
@@ -467,7 +462,7 @@ public class InspectionHistory {
     /**
      * 详情响应与实时接口同构（前端复用同一套报告构建），另带 record 头部
      */
-    private Map<String, Object> body(Map<String, Object> head, List<Map<String, Object>> items, String lang) {
+    private Map<String, Object> reportBody(Map<String, Object> head, List<Map<String, Object>> items, String lang) {
         for (Map<String, Object> item : items) {
             String providerId = String.valueOf(item.get("providerId"));
             String metricName = String.valueOf(item.get("metricName"));

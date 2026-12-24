@@ -141,11 +141,40 @@ public class DispatcherHandlerTest extends HttpServerTestBase {
     }
 
     @Test
-    public void trustProxyEnabled_forwardedFor_remoteHostIsFirstForwardedAddress() throws Exception {
+    public void trustProxyEnabled_appendingProxy_ignoresSpoofedFirstSegment() throws Exception {
         startServer(Collections.singletonMap("trust_proxy", "true"));
         testServer.server.registerHttpHandler((request, response) ->
                 response.send(request.getRemoteHost()).finish(), "/ip", true);
 
+        // 追加式代理：客户端伪造首段 198.51.100.99，可信代理在右侧追加真实客户端 203.0.113.7
+        // 默认 1 跳从右往左取，伪造段被忽略——回归：取首段会让攻击者绕过按 IP 的锁定/限流
+        Response result = client.send(client.buildRequest("http://127.0.0.1:" + testServer.port + "/ip")
+                .method(HttpMethod.GET).header("X-Forwarded-For", "198.51.100.99, 203.0.113.7"));
+        Assert.assertEquals(new String(result.getBody(), StandardCharsets.UTF_8), "203.0.113.7");
+    }
+
+    @Test
+    public void trustProxyEnabled_overwriteProxy_singleSegment() throws Exception {
+        startServer(Collections.singletonMap("trust_proxy", "true"));
+        testServer.server.registerHttpHandler((request, response) ->
+                response.send(request.getRemoteHost()).finish(), "/ip", true);
+
+        // 覆写式代理只留单段：1 跳同样取到该段
+        Response result = client.send(client.buildRequest("http://127.0.0.1:" + testServer.port + "/ip")
+                .method(HttpMethod.GET).header("X-Forwarded-For", "203.0.113.7"));
+        Assert.assertEquals(new String(result.getBody(), StandardCharsets.UTF_8), "203.0.113.7");
+    }
+
+    @Test
+    public void trustProxyEnabled_twoHops_takesClientBehindTwoProxies() throws Exception {
+        Map<String, String> config = new HashMap<>();
+        config.put("trust_proxy", "true");
+        config.put("trusted_proxy_hops", "2");
+        startServer(config);
+        testServer.server.registerHttpHandler((request, response) ->
+                response.send(request.getRemoteHost()).finish(), "/ip", true);
+
+        // 两层追加代理：XFF = 客户端, 代理1（代理2 为直连对端），2 跳取到客户端
         Response result = client.send(client.buildRequest("http://127.0.0.1:" + testServer.port + "/ip")
                 .method(HttpMethod.GET).header("X-Forwarded-For", "203.0.113.7, 10.0.0.1"));
         Assert.assertEquals(new String(result.getBody(), StandardCharsets.UTF_8), "203.0.113.7");

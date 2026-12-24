@@ -38,7 +38,7 @@ public class InspectionHandler implements HttpHandler {
     @Reference
     private HistoryMetricsCollector collector;
     @Reference
-    private InspectionHistory history;
+    private InspectionService service;
     @Reference
     private Json json;
     @Reference
@@ -94,7 +94,7 @@ public class InspectionHandler implements HttpHandler {
         }
         if (HISTORY.equals(rest)) {
             if ("GET".equals(method)) {
-                async(response, () -> send(response, history.list()));
+                async(response, () -> send(response, service.listRecords()));
             } else if ("POST".equals(method)) {
                 async(response, () -> record(lang, response));
             } else {
@@ -105,7 +105,7 @@ public class InspectionHandler implements HttpHandler {
         if (rest.startsWith(HISTORY + "/")) {
             String id = rest.substring(HISTORY.length() + 1);
             if (id.isEmpty() || id.contains("/")) {
-                response.status(404).contentType(TEXT).send("inspection record not found");
+                recordNotFound(response);
                 return;
             }
             if ("GET".equals(method)) {
@@ -130,7 +130,7 @@ public class InspectionHandler implements HttpHandler {
             response.status(400).contentType(TEXT).send("\"from\" must be earlier than \"to\"");
             return;
         }
-        Map<String, Object> body = history.inspection(from, to, request.getParameter("lang"));
+        Map<String, Object> body = service.report(from, to, request.getParameter("lang"));
         evaluate(body);
         send(response, body);
     }
@@ -139,7 +139,7 @@ public class InspectionHandler implements HttpHandler {
      * 按响应里实际生效的窗口（不超过留存时长）做判定
      */
     private void evaluate(Map<String, Object> body) {
-        List<Map<String, Object>> items = InspectionHistory.itemsOf(body.get("items"));
+        List<Map<String, Object>> items = InspectionService.itemsOf(body.get("items"));
         InspectionEvaluator.evaluate(items, new InspectionEvaluator.Context(
                 number(body.get("from"), 0),
                 number(body.get("to"), System.currentTimeMillis()),
@@ -148,10 +148,10 @@ public class InspectionHandler implements HttpHandler {
     }
 
     private void record(String lang, HttpResponse response) throws Exception {
-        Map<String, Object> body = history.record("manual", lang);
+        Map<String, Object> body = service.record("manual", lang);
         if (body == null) {
             // 还没有任何留存数据：回实时口径的空结果，页面照常显示「暂无数据」，不写空记录
-            Map<String, Object> empty = history.inspection(0, System.currentTimeMillis(), lang);
+            Map<String, Object> empty = service.report(0, System.currentTimeMillis(), lang);
             evaluate(empty);
             send(response, empty);
             return;
@@ -160,17 +160,17 @@ public class InspectionHandler implements HttpHandler {
     }
 
     private void detail(String id, String lang, HttpResponse response) throws Exception {
-        Map<String, Object> body = history.detail(id, lang);
+        Map<String, Object> body = service.recordDetail(id, lang);
         if (body == null) {
-            response.status(404).contentType(TEXT).send("inspection record not found");
+            recordNotFound(response);
             return;
         }
         send(response, body);
     }
 
     private void remove(String id, HttpResponse response) throws Exception {
-        if (!history.delete(id)) {
-            response.status(404).contentType(TEXT).send("inspection record not found");
+        if (!service.delete(id)) {
+            recordNotFound(response);
             return;
         }
         response.contentTypeJsonUtf8().send("{\"deleted\":true}");
@@ -190,7 +190,7 @@ public class InspectionHandler implements HttpHandler {
             return;
         }
         try {
-            send(response, history.saveSettings(body));
+            send(response, service.saveSettings(body));
         } catch (IllegalArgumentException e) {
             response.status(400).contentType(TEXT).send(String.valueOf(e.getMessage()));
         }
@@ -240,6 +240,10 @@ public class InspectionHandler implements HttpHandler {
 
     private static void methodNotAllowed(HttpResponse response) {
         response.status(405).contentType(TEXT).send("method not allowed");
+    }
+
+    private static void recordNotFound(HttpResponse response) {
+        response.status(404).contentType(TEXT).send("inspection record not found");
     }
 
     /**

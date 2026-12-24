@@ -28,7 +28,8 @@ qingzhou-http-server.max_concurrent_requests=在途请求并发上限，超出�
 qingzhou-http-server.max_concurrent_streams=流式上传并发上限，默认 64
 qingzhou-http-server.max_concurrent_per_source=单个来源 IP 的在途请求并发上限，0 表示不限制，默认 64
 qingzhou-http-server.max_tracked_sources=逐源限流跟踪的来源数上限，默认 10000
-qingzhou-http-server.trust_proxy=请求来源地址是否采信前置反向代理的 X-Forwarded-For 头（取第一个地址），默认 false 表示只取直连地址
+qingzhou-http-server.trust_proxy=请求来源地址是否采信前置反向代理的 X-Forwarded-For 头，默认 false 表示只取直连地址；开启前须确认前置代理会正确追加或覆写该头
+qingzhou-http-server.trusted_proxy_hops=trust_proxy 开启时从 X-Forwarded-For 右往左跳过的可信代理段数，默认 1，最小 1；取其后第一段为真实客户端，客户端伪造的左侧段被忽略。单层代理（追加或覆写）用 1，N 层追加代理链用 N
 qingzhou-http-server.hsts_max_age=HSTS 响应头的 max-age，单位秒，默认 31536000
 qingzhou-http-server.ssl_key_password=密钥库 key 口令，缺省与 ssl_keystore_password 一致，plain: 前缀表示明文
 qingzhou-http-server.permissions_policy=Permissions-Policy 响应头取值，为空则不下发该头
@@ -63,12 +64,12 @@ qingzhou-http-server.auth_oauth_roles=OAuth 登录用户授予的角色列表，
 qingzhou-http-server.auth_oauth_roles_fallback=用户信息未带角色时是否改授予 auth_oauth_roles 的全部角色，默认 false 表示不授予任何角色；开启后等同放行外部认证用户的角色，须谨慎
 
 # http-client
-qingzhou-http-client.allow_ssl_trust_all=是否允许请求显式调用 trustAllCertificates() 跳过证书和主机名校验，默认 false。
-qingzhou-http-client.ssl_trusted_certificates_path=追加到 JVM 默认信任来源的 PEM 文件，包含一张或多张 X.509 公有证书。支持绝对路径或相对实例目录的路径，留空沿用 JVM 默认信任。
-qingzhou-http-client.ssl_keystore_path=双向 TLS 客户端身份密钥库文件，支持绝对路径或相对实例目录的路径，留空表示不启用客户端身份。
-qingzhou-http-client.ssl_keystore_type=客户端密钥库类型，默认 PKCS12，仅支持 PKCS12 或 JKS。
-qingzhou-http-client.ssl_keystore_password=客户端密钥库口令，plain: 前缀表示明文，否则按密文解密；配置 ssl_keystore_path 时必填；同一口令用于加载密钥库与解锁私钥，不落日志。
-# 配置 PEM 或客户端密钥库后，客户端使用独立 SSLContext，无法自动继承程序自定义的 SSLContext；客户端身份仅由上述 ssl_keystore_* 配置承载。
+qingzhou-http-client.allow_ssl_trust_all=是否允许请求显式调用 trustAllCertificates() 跳过证书和主机名校验，默认 false
+qingzhou-http-client.ssl_trusted_certificates_path=追加到 JVM 默认信任来源的 PEM 文件，包含一张或多张 X.509 公有证书，支持绝对路径或相对实例目录的路径，留空沿用 JVM 默认信任
+qingzhou-http-client.ssl_keystore_path=双向 TLS 客户端身份密钥库文件，支持绝对路径或相对实例目录的路径，留空表示不启用客户端身份
+qingzhou-http-client.ssl_keystore_type=客户端密钥库类型，默认 PKCS12，仅支持 PKCS12 或 JKS
+qingzhou-http-client.ssl_keystore_password=客户端密钥库口令，plain: 前缀表示明文，否则按密文解密；配置 ssl_keystore_path 时必填；同一口令用于加载密钥库与解锁私钥，不落日志
+# 配置 PEM 或客户端密钥库后，客户端使用独立 SSLContext，无法自动继承程序自定义的 SSLContext；客户端身份仅由上述 ssl_keystore_* 配置承载
 
 # crypto
 qingzhou-crypto.global_cipher_key_name=平台全局对称密钥在 secret-key-readme.properties 中的键名，缺省 global；init 与 encrypt 按同一键名读写
@@ -76,6 +77,8 @@ qingzhou-crypto.global_cipher_key_name=平台全局对称密钥在 secret-key-re
 # monitor
 qingzhou-monitor.collect_interval_seconds=采集周期，单位秒，默认 30，最小 5，最大 300；保留时长按该周期折算成每条序列的缓冲点数
 qingzhou-monitor.retention_hours=采集历史保留时长，单位小时，默认 6，最小 1，最大 72；取值与采集周期的比值决定单序列点数，比值过大时内存按「序列数 × 点数」线性增长
+qingzhou-monitor.inspection_roles=允许执行巡检写操作（保存周期设置、立即巡检并记录、删除巡检记录）的角色列表，逗号分隔，默认 admin；留空即拒绝全部写操作（全员 403），* 表示任意已登录用户
+qingzhou-monitor.metrics_scrape_threads=/metrics 实时采集的线程上限，默认 64，最小 1；有界线程池防慢来源叠加并发抓取把线程数推到无上界，达上限时超额来源本轮跳过。来源数很多的部署可调高
 
 # registry
 qingzhou-registry.health_check_interval_seconds=注册中心检测远端实例状态的周期，单位秒，默认 6
@@ -95,7 +98,6 @@ qingzhou-agent.heartbeat_interval_seconds=向各注册中心发送心跳的周�
 
 # logger
 # qingzhou-logger.loggers 声明启用的日志器名称（逗号分隔），必须包含 default；每个日志器以 <名称>.writer_* 配置 writer，
-# 名称仅限字母、数字、下划线。新增访问日志、审计日志等只需追加名称并配置对应 writer，无需改动代码
 qingzhou-logger.loggers=启用的日志器名称列表，逗号分隔，必须包含 default
 qingzhou-logger.default.writingthread=是否启用异步写日志线程，启用后日志先入队列批量落盘
 qingzhou-logger.default.writer_console=控制台日志输出器定义，取值为 console 或输出器实现类名

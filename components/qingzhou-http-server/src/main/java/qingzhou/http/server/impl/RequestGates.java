@@ -43,6 +43,7 @@ final class RequestGates {
     private final String contextPath; // 全站挂载前缀；空串表示不启用（配置 "/"）
     private final String prefixBoundary; // 预拼「前缀 + /」，每请求复用，免去重复拼接
     private final boolean trustProxy; // 来源地址是否采信前置代理的 X-Forwarded-For，传入每个请求对象
+    private final int trustedProxyHops; // 可信代理跳数：从 X-Forwarded-For 右往左跳过的段数，传入每个请求对象
     private final List<RequestGate> gates;
 
     RequestGates(Map<String, String> config, long maxBodyBytes, long maxStreamBytes, SourceLimiter sourceLimiter, AuthManager authManager, HandlerManager handlerManager,
@@ -60,6 +61,7 @@ final class RequestGates {
         this.contextPath = contextPath;
         this.prefixBoundary = this.contextPath.isEmpty() ? "" : this.contextPath + "/";
         this.trustProxy = configs.getOrDefault("trust_proxy", false);
+        this.trustedProxyHops = configs.atLeast("trusted_proxy_hops", 1, 1);
         // 否则长度未知的请求恒被拒，服务不可用却无明确报错
         if (this.maxBodyBytes > this.maxAggregatedBytes) {
             throw new IllegalArgumentException("qingzhou-http-server.max_body_bytes must not exceed max_aggregated_bytes");
@@ -245,7 +247,7 @@ final class RequestGates {
         if (unprefixed == null) return deny(ctx, HttpResponseStatus.NOT_FOUND, HttpMetrics.REASON_ROUTE);
 
         ctx.path = unprefixed;
-        ctx.httpRequest = new HttpRequestImpl(ctx.request, unprefixed, trustProxy); // 一次性构造：路径即最终形态，不再二次改写
+        ctx.httpRequest = new HttpRequestImpl(ctx.request, unprefixed, trustProxy, trustedProxyHops); // 一次性构造：路径即最终形态，不再二次改写
         return null;
     }
 

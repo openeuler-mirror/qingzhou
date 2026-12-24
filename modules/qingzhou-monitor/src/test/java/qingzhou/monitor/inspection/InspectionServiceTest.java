@@ -18,7 +18,7 @@ import qingzhou.monitor.history.HistorySeriesStore;
  * 以及留存窗口截断与采集口径回显（interval/retention 单一来源于采集器）。
  * 不起 OSGi 容器：反射注入 collector，经留存层 append 驱动数据；reset/append 为留存层包级方法，跨包经反射调用。
  */
-public class InspectionHistoryTest {
+public class InspectionServiceTest {
     private static final String PROVIDER = "test";
     private static final String METRIC = "gauge_a";
     private static final long INTERVAL = 1000L;
@@ -41,9 +41,9 @@ public class InspectionHistoryTest {
 
     @Test
     public void summarize_window_returnsStats() throws Exception {
-        InspectionHistory history = newHistory();
-        appendSeries(history, 10); // 值依次为 0..9
-        Map<String, Object> item = onlyItem(history, BASE, BASE + 9 * INTERVAL);
+        InspectionService service = newService();
+        appendSeries(service, 10); // 值依次为 0..9
+        Map<String, Object> item = onlyItem(service, BASE, BASE + 9 * INTERVAL);
         Assert.assertEquals(item.get("count"), 10);
         Assert.assertEquals(item.get("first"), 0d);
         Assert.assertEquals(item.get("last"), 9d);
@@ -57,9 +57,9 @@ public class InspectionHistoryTest {
 
     @Test
     public void summarize_partialWindow_usesPointsInsideOnly() throws Exception {
-        InspectionHistory history = newHistory();
-        appendSeries(history, 10);
-        Map<String, Object> item = onlyItem(history, BASE + 3 * INTERVAL, BASE + 6 * INTERVAL);
+        InspectionService service = newService();
+        appendSeries(service, 10);
+        Map<String, Object> item = onlyItem(service, BASE + 3 * INTERVAL, BASE + 6 * INTERVAL);
         Assert.assertEquals(item.get("count"), 4);
         Assert.assertEquals(item.get("first"), 3d);
         Assert.assertEquals(item.get("last"), 6d);
@@ -72,20 +72,20 @@ public class InspectionHistoryTest {
 
     @Test
     public void summarize_windowWithoutPoints_returnsNoItems() throws Exception {
-        InspectionHistory history = newHistory();
-        appendSeries(history, 5);
-        Assert.assertTrue(items(history, BASE + 10 * INTERVAL, BASE + 20 * INTERVAL).isEmpty());
-        Assert.assertTrue(items(history, BASE - 20 * INTERVAL, BASE - 10 * INTERVAL).isEmpty());
+        InspectionService service = newService();
+        appendSeries(service, 5);
+        Assert.assertTrue(items(service, BASE + 10 * INTERVAL, BASE + 20 * INTERVAL).isEmpty());
+        Assert.assertTrue(items(service, BASE - 20 * INTERVAL, BASE - 10 * INTERVAL).isEmpty());
     }
 
     @Test
     public void summarize_wrappedBuffer_readsInLogicalOrder() throws Exception {
-        InspectionHistory history = newHistory();
+        InspectionService service = newService();
         // 窗口截断口径放宽到 2h（缓冲容量仍 1h），让全缓冲窗口不被留存截断，单测环形回绕本身
-        setField(getField(history, "collector"), "retentionMillis", TimeUnit.HOURS.toMillis(2));
+        setField(getField(service, "collector"), "retentionMillis", TimeUnit.HOURS.toMillis(2));
         // 容量 3616：写 3626 个点后最旧的 10 个被覆盖，窗口跨过数组末尾，统计必须按逻辑顺序读
-        appendSeries(history, 3626);
-        Map<String, Object> item = onlyItem(history, BASE + 10 * INTERVAL, BASE + 3625 * INTERVAL);
+        appendSeries(service, 3626);
+        Map<String, Object> item = onlyItem(service, BASE + 10 * INTERVAL, BASE + 3625 * INTERVAL);
         Assert.assertEquals(item.get("count"), 3616);
         Assert.assertEquals(item.get("first"), 10d);
         Assert.assertEquals(item.get("last"), 3625d);
@@ -97,33 +97,33 @@ public class InspectionHistoryTest {
 
     @Test
     public void summarize_counter_recentIsGrowthOfLastFiveMinutes() throws Exception {
-        InspectionHistory history = newHistory();
+        InspectionService service = newService();
         // 累计值每秒 +1：最近 5 分钟（300 个点）的增量应为 300
-        appendCounter(history, 400, i -> i);
-        Map<String, Object> item = onlyItem(history, BASE, BASE + 399 * INTERVAL);
+        appendCounter(service, 400, i -> i);
+        Map<String, Object> item = onlyItem(service, BASE, BASE + 399 * INTERVAL);
         Assert.assertEquals(item.get("recent"), 300d);
         // 窗口不足 5 分钟：基准取窗口首值
-        Assert.assertEquals(onlyItem(history, BASE + 350 * INTERVAL, BASE + 399 * INTERVAL).get("recent"), 49d);
+        Assert.assertEquals(onlyItem(service, BASE + 350 * INTERVAL, BASE + 399 * INTERVAL).get("recent"), 49d);
     }
 
     @Test
     public void summarize_counterReset_recentIsNegative() throws Exception {
-        InspectionHistory history = newHistory();
+        InspectionService service = newService();
         // 计数被重置（值变小）：recent 为负，由调用方按"已重置"处理
-        appendCounter(history, 20, i -> i < 10 ? 100 : 5);
-        Map<String, Object> item = onlyItem(history, BASE, BASE + 19 * INTERVAL);
+        appendCounter(service, 20, i -> i < 10 ? 100 : 5);
+        Map<String, Object> item = onlyItem(service, BASE, BASE + 19 * INTERVAL);
         Assert.assertEquals(item.get("last"), 5d);
         Assert.assertEquals(item.get("recent"), -95d);
     }
 
     @Test
     public void summarize_buckets_gaugeAveragesPerBucket() throws Exception {
-        InspectionHistory history = newHistory();
-        appendSeries(history, 12); // 值 0..11，每秒一个点；窗口 12 秒正好 12 个桶
-        Map<String, Object> item = InspectionHistory.itemsOf(
-                history.inspection(BASE, BASE + 12 * INTERVAL, "zh", false).get("items")).get(0);
+        InspectionService service = newService();
+        appendSeries(service, 12); // 值 0..11，每秒一个点；窗口 12 秒正好 12 个桶
+        Map<String, Object> item = InspectionService.itemsOf(
+                service.report(BASE, BASE + 12 * INTERVAL, "zh", false).get("items")).get(0);
         Double[] window = (Double[]) item.get("window");
-        Assert.assertEquals(window.length, InspectionHistory.BUCKETS);
+        Assert.assertEquals(window.length, InspectionService.BUCKETS);
         for (int i = 0; i < window.length; i++) {
             Assert.assertEquals(window[i].doubleValue(), (double) i, "桶 " + i);
         }
@@ -136,20 +136,20 @@ public class InspectionHistoryTest {
 
     @Test
     public void summarize_withText_includesTitleAndHelp() throws Exception {
-        InspectionHistory history = newHistory();
-        appendSeries(history, 3);
+        InspectionService service = newService();
+        appendSeries(service, 3);
         // 回归：withText=true 必须透传到条目构建，实时巡检页面依赖标题与说明
-        Map<String, Object> item = onlyItem(history, BASE, BASE + 2 * INTERVAL);
+        Map<String, Object> item = onlyItem(service, BASE, BASE + 2 * INTERVAL);
         Assert.assertTrue(item.containsKey("title"), "withText=true 时必须带标题");
         Assert.assertTrue(item.containsKey("help"), "withText=true 时必须带说明");
     }
 
     @Test
     public void summarize_buckets_missingSamples_areNull() throws Exception {
-        InspectionHistory history = newHistory();
-        appendSeries(history, 6); // 只写前 6 个点，后 6 个桶没有采样
-        Double[] window = (Double[]) InspectionHistory.itemsOf(
-                history.inspection(BASE, BASE + 12 * INTERVAL, "zh", false).get("items")).get(0).get("window");
+        InspectionService service = newService();
+        appendSeries(service, 6); // 只写前 6 个点，后 6 个桶没有采样
+        Double[] window = (Double[]) InspectionService.itemsOf(
+                service.report(BASE, BASE + 12 * INTERVAL, "zh", false).get("items")).get(0).get("window");
         Assert.assertEquals(window[5].doubleValue(), 5d);
         Assert.assertNull(window[6]);
         Assert.assertNull(window[11]);
@@ -157,10 +157,10 @@ public class InspectionHistoryTest {
 
     @Test
     public void summarize_buckets_counterUsesIncrement() throws Exception {
-        InspectionHistory history = newHistory();
-        appendCounter(history, 12, i -> i); // 每秒 +1
-        Map<String, Object> item = InspectionHistory.itemsOf(
-                history.inspection(BASE, BASE + 12 * INTERVAL, "zh", false).get("items")).get(0);
+        InspectionService service = newService();
+        appendCounter(service, 12, i -> i); // 每秒 +1
+        Map<String, Object> item = InspectionService.itemsOf(
+                service.report(BASE, BASE + 12 * INTERVAL, "zh", false).get("items")).get(0);
         Double[] window = (Double[]) item.get("window");
         Assert.assertEquals(window[0].doubleValue(), 0d, "窗口首点没有基准，不产生增量");
         for (int i = 1; i < window.length; i++) {
@@ -171,10 +171,10 @@ public class InspectionHistoryTest {
 
     @Test
     public void summarize_buckets_counterReset_countsReset() throws Exception {
-        InspectionHistory history = newHistory();
-        appendCounter(history, 12, i -> i < 6 ? 100 : 5); // 第 7 个点计数被重置，之后不再变化
-        Map<String, Object> item = InspectionHistory.itemsOf(
-                history.inspection(BASE, BASE + 12 * INTERVAL, "zh", false).get("items")).get(0);
+        InspectionService service = newService();
+        appendCounter(service, 12, i -> i < 6 ? 100 : 5); // 第 7 个点计数被重置，之后不再变化
+        Map<String, Object> item = InspectionService.itemsOf(
+                service.report(BASE, BASE + 12 * INTERVAL, "zh", false).get("items")).get(0);
         Assert.assertEquals(item.get("resets"), 1);
         Double[] window = (Double[]) item.get("window");
         for (int i = 0; i < window.length; i++) {
@@ -184,17 +184,17 @@ public class InspectionHistoryTest {
 
     @Test
     public void trendBucketMillis_keepsTwoSamplesPerBucket() {
-        Assert.assertEquals(InspectionHistory.trendBucketMillis(1000), 5 * 60 * 1000L);
-        Assert.assertEquals(InspectionHistory.trendBucketMillis(4 * 60 * 1000L), 8 * 60 * 1000L);
+        Assert.assertEquals(InspectionService.trendBucketMillis(1000), 5 * 60 * 1000L);
+        Assert.assertEquals(InspectionService.trendBucketMillis(4 * 60 * 1000L), 8 * 60 * 1000L);
     }
 
     @Test
     public void inspection_windowTruncatedByCollectorRetention() throws Exception {
-        InspectionHistory history = newHistory();
-        appendSeries(history, 10);
+        InspectionService service = newService();
+        appendSeries(service, 10);
         // 回归：窗口截断与口径回显必须取采集器的实际配置（单一来源），不得另读一份配置
         long to = BASE + 9 * INTERVAL;
-        Map<String, Object> body = history.inspection(0, to, "zh");
+        Map<String, Object> body = service.report(0, to, "zh");
         Assert.assertEquals(body.get("from"), to - RETENTION);
         Assert.assertEquals(body.get("intervalMillis"), INTERVAL);
         Assert.assertEquals(body.get("retentionMillis"), RETENTION);
@@ -217,13 +217,13 @@ public class InspectionHistoryTest {
             bind(collector, () -> Collections.singleton(Metric.of("value_a", 42, Metric.Type.GAUGE)), "src");
             invokeCollect(collector);
 
-            InspectionHistory history = new InspectionHistory();
-            setField(history, "collector", collector);
-            Map<String, Object> body = history.inspection(0, System.currentTimeMillis() + 1000, "zh");
+            InspectionService service = new InspectionService();
+            setField(service, "collector", collector);
+            Map<String, Object> body = service.report(0, System.currentTimeMillis() + 1000, "zh");
             Assert.assertTrue((Long) body.get("collectedAt") > 0);
             Assert.assertEquals(body.get("intervalMillis"), 30_000L);
             Assert.assertEquals(body.get("retentionMillis"), TimeUnit.HOURS.toMillis(6));
-            List<Map<String, Object>> items = InspectionHistory.itemsOf(body.get("items"));
+            List<Map<String, Object>> items = InspectionService.itemsOf(body.get("items"));
             Assert.assertEquals(items.size(), 1);
             Map<String, Object> item = items.get(0);
             Assert.assertEquals(item.get("count"), 1);
@@ -238,47 +238,47 @@ public class InspectionHistoryTest {
 
     // ------------------------------------------------------------------ 构造与驱动
 
-    private static InspectionHistory newHistory() throws Exception {
+    private static InspectionService newService() throws Exception {
         HistoryMetricsCollector collector = new HistoryMetricsCollector();
         setField(collector, "intervalMillis", INTERVAL);
         setField(collector, "retentionMillis", RETENTION);
         // 容量 3616 个点/序列：容纳全部用例的点数，且落在总点数预算内
         RESET.invoke(storeOf(collector), RETENTION, INTERVAL);
-        InspectionHistory history = new InspectionHistory();
-        setField(history, "collector", collector);
-        return history;
+        InspectionService service = new InspectionService();
+        setField(service, "collector", collector);
+        return service;
     }
 
-    private static HistorySeriesStore storeOf(InspectionHistory history) throws Exception {
-        return storeOf((HistoryMetricsCollector) getField(history, "collector"));
+    private static HistorySeriesStore storeOf(InspectionService service) throws Exception {
+        return storeOf((HistoryMetricsCollector) getField(service, "collector"));
     }
 
     private static HistorySeriesStore storeOf(HistoryMetricsCollector collector) throws Exception {
         return (HistorySeriesStore) getField(collector, "store");
     }
 
-    private static void appendSeries(InspectionHistory history, int count) throws Exception {
-        HistorySeriesStore store = storeOf(history);
+    private static void appendSeries(InspectionService service, int count) throws Exception {
+        HistorySeriesStore store = storeOf(service);
         for (int i = 0; i < count; i++) {
             Set<Metric> metrics = Collections.singleton(Metric.of(METRIC, i, Metric.Type.GAUGE));
             APPEND.invoke(store, BASE + i * INTERVAL, Collections.singletonMap(PROVIDER, metrics));
         }
     }
 
-    private static void appendCounter(InspectionHistory history, int count, IntToDoubleFunction valueOf) throws Exception {
-        HistorySeriesStore store = storeOf(history);
+    private static void appendCounter(InspectionService service, int count, IntToDoubleFunction valueOf) throws Exception {
+        HistorySeriesStore store = storeOf(service);
         for (int i = 0; i < count; i++) {
             Set<Metric> metrics = Collections.singleton(Metric.of("counter_a", valueOf.applyAsDouble(i), Metric.Type.COUNTER));
             APPEND.invoke(store, BASE + i * INTERVAL, Collections.singletonMap(PROVIDER, metrics));
         }
     }
 
-    private static List<Map<String, Object>> items(InspectionHistory history, long from, long to) {
-        return InspectionHistory.itemsOf(history.inspection(from, to, "zh").get("items"));
+    private static List<Map<String, Object>> items(InspectionService service, long from, long to) {
+        return InspectionService.itemsOf(service.report(from, to, "zh").get("items"));
     }
 
-    private static Map<String, Object> onlyItem(InspectionHistory history, long from, long to) {
-        List<Map<String, Object>> items = items(history, from, to);
+    private static Map<String, Object> onlyItem(InspectionService service, long from, long to) {
+        List<Map<String, Object>> items = items(service, from, to);
         Assert.assertEquals(items.size(), 1, "窗口内应只有一条序列");
         return items.get(0);
     }
@@ -296,7 +296,7 @@ public class InspectionHistoryTest {
     }
 
     private static Logger loggerStub() {
-        return (Logger) Proxy.newProxyInstance(InspectionHistoryTest.class.getClassLoader(),
+        return (Logger) Proxy.newProxyInstance(InspectionServiceTest.class.getClassLoader(),
                 new Class<?>[]{Logger.class}, (proxy, method, args) -> {
                     if ("hashCode".equals(method.getName())) return System.identityHashCode(proxy);
                     if ("equals".equals(method.getName())) return proxy == args[0];

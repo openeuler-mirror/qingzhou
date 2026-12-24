@@ -4,7 +4,8 @@ import java.util.ArrayList;
 
 /**
  * 配额与分层淘汰：超限时按 updatedAt 升序（最久未写入）降级——先删最旧归档，再把最旧活跃转为归档，最后才删除。
- * 调用方须持有 ConversationRepository 锁：配额只做 KV 读写，且必须与触发它的写入原子，否则并发写入会各自判定超限而过度归档
+ * enforce 只做 KV 读写、自身不另加锁，依赖调用方持有 ConversationRepository 锁以与触发写入原子。
+ * rename 路径在锁内调用，严格原子；append 路径未跨写入持锁，并发下可能短暂过度归档——归档保留数据并会收敛，属可接受的良性偏差
  */
 final class ConversationQuota {
     private final ConversationRepository repository;

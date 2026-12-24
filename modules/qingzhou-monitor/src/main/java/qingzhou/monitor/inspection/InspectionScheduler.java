@@ -14,7 +14,7 @@ import qingzhou.logger.Logger;
 @Component
 public class InspectionScheduler {
     @Reference
-    private InspectionHistory history;
+    private InspectionService service;
     @Reference
     private Logger logger;
 
@@ -39,12 +39,12 @@ public class InspectionScheduler {
 
     private void check() {
         try {
-            InspectionHistory.Settings settings = history.settings();
+            InspectionService.Settings settings = service.settings();
             if (!settings.enabled) return;
             long period = TimeUnit.HOURS.toMillis(settings.intervalHours);
-            long last = history.lastRecordAt();
+            long last = service.lastRecordAt();
             if (last > 0 && System.currentTimeMillis() - last < period) return;
-            history.record("scheduled", null);
+            service.record("scheduled", null);
         } catch (Throwable e) {
             // 调度任务一旦抛出会被永久取消，必须兜住
             logger.warn("定时巡检失败: " + e);

@@ -17,6 +17,7 @@ public class HttpRequestImpl implements HttpRequest {
     private final HttpServerRequest request;
     private final String requestPath;
     private final boolean trustProxy;
+    private final int trustedProxyHops; // 可信代理跳数：从 X-Forwarded-For 右往左跳过的段数
 
     // 以下由框架/认证层在 EventLoop 写入，handler 可能在业务线程读取，须保证可见性
     private volatile byte[] requestBody;
@@ -34,10 +35,11 @@ public class HttpRequestImpl implements HttpRequest {
     // 追踪编号在构造时生成：请求对象只创建一次，之后只读，无需延迟生成
     private final String traceId = UUID.randomUUID().toString().replace("-", "");
 
-    HttpRequestImpl(HttpServerRequest request, String requestPath, boolean trustProxy) {
+    HttpRequestImpl(HttpServerRequest request, String requestPath, boolean trustProxy, int trustedProxyHops) {
         this.request = request;
         this.requestPath = requestPath;
         this.trustProxy = trustProxy;
+        this.trustedProxyHops = trustedProxyHops;
     }
 
     @Override
@@ -80,11 +82,15 @@ public class HttpRequestImpl implements HttpRequest {
 
     // 来源地址的唯一出口：锁定、限流、审计、在线会话都取此值，代理部署下各处口径一致
     private String resolveRemoteHost() {
-        if (trustProxy) { // 仅在确认前置代理会覆写该头时开启，否则来源地址可被伪造
+        if (trustProxy) {
             String forwarded = request.requestHeaders().get("X-Forwarded-For");
             if (forwarded != null && !forwarded.trim().isEmpty()) {
-                int comma = forwarded.indexOf(',');
-                return (comma < 0 ? forwarded : forwarded.substring(0, comma)).trim();
+                // 从右往左跳过 trustedProxyHops 个可信代理段取真实客户端：追加式代理链
+                // （nginx $proxy_add_x_forwarded_for）最右若干段由可信代理追加，客户端伪造的左侧段被忽略；
+                // 覆写式代理只留单段，hops=1 时同样取到该段。段数不足 hops 时退回首段（尽力而为）
+                String[] chain = forwarded.split(",");
+                String client = chain[Math.max(0, chain.length - trustedProxyHops)].trim();
+                if (!client.isEmpty()) return client;
             }
         }
         InetSocketAddress address = request.remoteAddress();

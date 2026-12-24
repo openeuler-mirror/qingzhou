@@ -1,6 +1,7 @@
 package qingzhou.monitor;
 
 import org.osgi.service.component.annotations.*;
+import qingzhou.common.Configs;
 import qingzhou.http.server.HttpHandler;
 import qingzhou.http.server.HttpRequest;
 import qingzhou.http.server.HttpResponse;
@@ -18,10 +19,12 @@ import java.util.concurrent.*;
  * 实时出口：无 target 绑定全部 MetricProvider（含 remote 出口），各来源并行采集并共用一段等待预算，
  * 单家阻塞或抛错只丢该家的序列，不把整段 exposition 拖成超时或 500。
  */
-@Component(property = {HttpHandler.HANDLE_PATH + "=/metrics"})
+@Component(configurationPid = "qingzhou-monitor", property = {HttpHandler.HANDLE_PATH + "=/metrics"})
 public class MonitorHandler implements HttpHandler {
     // 单个来源的采集时限：应用或远程实例无响应时，不能让一次采集停住；实时出口与历史采集同口径
     public static final long PROVIDER_TIMEOUT_MILLIS = 10_000;
+    // 采集线程上限默认值：来源数很多的部署可经 metrics_scrape_threads 调高
+    private static final int DEFAULT_SCRAPE_THREADS = 64;
 
     private final Map<MetricProvider, String> providers = new ConcurrentHashMap<>();
 
@@ -41,12 +44,16 @@ public class MonitorHandler implements HttpHandler {
     }
 
     @Activate
-    void start() {
-        workers = Executors.newCachedThreadPool(runnable -> {
+    void start(Map<String, String> config) {
+        int maxThreads = new Configs(config).atLeast("metrics_scrape_threads", 1, DEFAULT_SCRAPE_THREADS);
+        // 有界 cached 池：SynchronousQueue 不排队、满并行投递，线程达上限即拒绝（走下方跳过分支），空闲 60s 回收。
+        // 不用无界 cached 池——慢来源（10s 预算）叠加并发抓取会把线程数推到无上界
+        workers = new ThreadPoolExecutor(0, maxThreads, 60L, TimeUnit.SECONDS,
+                new SynchronousQueue<>(), runnable -> {
             Thread thread = new Thread(runnable, "qz-metrics-scrape");
             thread.setDaemon(true);
             return thread;
-        });
+        }, new ThreadPoolExecutor.AbortPolicy());
     }
 
     @Deactivate
