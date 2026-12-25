@@ -322,10 +322,9 @@ final class InspectionEvaluator {
         double uptime = instance.uptimeIncrease;
         if (!(uptime > 0)) return;
         double ratio = instance.gcTimeIncrease / uptime;
-        if (ratio > GC_RATIO_CRITICAL) {
-            hits.add(hit("J1", CRITICAL, "ratio", ratio, "gcSeconds", instance.gcTimeIncrease, "uptimeSeconds", uptime));
-        } else if (ratio > GC_RATIO_WARN) {
-            hits.add(hit("J1", WARN, "ratio", ratio, "gcSeconds", instance.gcTimeIncrease, "uptimeSeconds", uptime));
+        String level = ratio > GC_RATIO_CRITICAL ? CRITICAL : ratio > GC_RATIO_WARN ? WARN : null;
+        if (level != null) {
+            hits.add(hit("J1", level, "ratio", ratio, "gcSeconds", instance.gcTimeIncrease, "uptimeSeconds", uptime));
         }
     }
 
@@ -407,12 +406,13 @@ final class InspectionEvaluator {
             return;
         }
         if (series.percent) {
-            utilization(series, hits, index);
+            double divisor = series.processPrefix ? index.instance(series).cpuCount : 1;
+            utilization(series, hits, divisor, "value", PERCENT_WARN, PERCENT_CRITICAL);
             if (series.processPrefix) processCpu(series, hits);
             return;
         }
         if (series.has("load") && LOAD_WINDOWS.contains(series.lastWord)) {
-            load(series, hits, index);
+            utilization(series, hits, index.instance(series).cpuCount, "perCore", LOAD_WARN, LOAD_CRITICAL);
             return;
         }
         if (series.has("age")) {
@@ -443,14 +443,9 @@ final class InspectionEvaluator {
 
         // C1 容量占比持续达线：最近连续 3 个 5 分钟桶的占比均值
         Double tail = tailMean(ratioTrend, SUSTAIN_BUCKETS);
-        boolean critical = false;
+        boolean critical = tail != null && tail >= CAPACITY_CRITICAL;
         if (tail != null) {
-            if (tail >= CAPACITY_CRITICAL) {
-                critical = true;
-                hits.add(hit("C1", CRITICAL, "ratio", tail, "limit", CAPACITY_CRITICAL));
-            } else if (tail >= CAPACITY_WARN) {
-                hits.add(hit("C1", WARN, "ratio", tail, "limit", CAPACITY_WARN));
-            }
+            leveled(hits, "C1", "ratio", tail, CAPACITY_WARN, CAPACITY_CRITICAL);
         }
 
         // C2 峰值曾达异常线：单点尖峰兜底，只给关注
@@ -503,23 +498,19 @@ final class InspectionEvaluator {
     private static void relativeRise(Series series, List<Hit> hits, Context context, SeriesIndex index) {
         if (!windowTrend(series, context, index)) return;
         double floor = unitFloor(series);
-        if (series.last >= series.first * 1.5 && series.last - series.first >= floor) {
+        if (risen(series, floor)) {
             hits.add(hit("C4", WARN, "first", series.first, "last", series.last, "floor", floor));
         }
     }
 
     /**
-     * U1 利用率持续达线：连续 3 桶均值；进程级先 ÷ 核数
+     * U1 持续达线：最近 3 桶均值 ÷ 除数（缺桶时退化为末值）；利用率进程级、负载均先 ÷ 核数，
+     * 阈值与依据键由调用方给定（利用率 80/95，负载每核 0.7/1.0）
      */
-    private static void utilization(Series series, List<Hit> hits, SeriesIndex index) {
-        double divisor = series.processPrefix ? index.instance(series).cpuCount : 1;
+    private static void utilization(Series series, List<Hit> hits, double divisor, String valueKey,
+                                    double warn, double critical) {
         Double tail = tailMean(scale(series.trend, divisor), SUSTAIN_BUCKETS);
-        double value = tail != null ? tail : series.last / divisor;
-        if (value >= PERCENT_CRITICAL) {
-            hits.add(hit("U1", CRITICAL, "value", value, "limit", PERCENT_CRITICAL));
-        } else if (value >= PERCENT_WARN) {
-            hits.add(hit("U1", WARN, "value", value, "limit", PERCENT_WARN));
-        }
+        leveled(hits, "U1", valueKey, tail != null ? tail : series.last / divisor, warn, critical);
     }
 
     /**
@@ -529,20 +520,6 @@ final class InspectionEvaluator {
         Double tail = tailMean(series.trend, SUSTAIN_BUCKETS);
         if (tail != null && tail >= PROCESS_CPU_WARN) {
             hits.add(hit("U2", WARN, "value", tail, "limit", PROCESS_CPU_WARN));
-        }
-    }
-
-    /**
-     * U1 负载：÷ 核数后 0.7 关注 / 1.0 异常
-     */
-    private static void load(Series series, List<Hit> hits, SeriesIndex index) {
-        double cpuCount = index.instance(series).cpuCount;
-        Double tail = tailMean(scale(series.trend, cpuCount), SUSTAIN_BUCKETS);
-        double value = tail != null ? tail : series.last / cpuCount;
-        if (value >= LOAD_CRITICAL) {
-            hits.add(hit("U1", CRITICAL, "perCore", value, "limit", LOAD_CRITICAL));
-        } else if (value >= LOAD_WARN) {
-            hits.add(hit("U1", WARN, "perCore", value, "limit", LOAD_WARN));
         }
     }
 
@@ -607,7 +584,7 @@ final class InspectionEvaluator {
         }
         if (!windowTrend(series, context, index)) return;
         double floor = unitFloor(series);
-        if (series.last <= series.max * 0.5 && series.max - series.last >= floor) {
+        if (halved(series, floor)) {
             hits.add(hit("G1", WARN, "dir", "down", "max", series.max, "last", series.last, "floor", floor));
         }
     }
@@ -618,9 +595,9 @@ final class InspectionEvaluator {
     private static void generalTrend(Series series, List<Hit> hits, Context context, SeriesIndex index) {
         if (!windowTrend(series, context, index)) return;
         double floor = unitFloor(series);
-        if (series.last >= series.first * 1.5 && series.last - series.first >= floor) {
+        if (risen(series, floor)) {
             hits.add(hit("G1", WARN, "dir", "up", "first", series.first, "last", series.last, "floor", floor));
-        } else if (series.last <= series.max * 0.5 && series.max - series.last >= floor) {
+        } else if (halved(series, floor)) {
             hits.add(hit("G1", WARN, "dir", "down", "first", series.first, "last", series.last, "max", series.max,
                     "floor", floor));
         }
@@ -694,8 +671,7 @@ final class InspectionEvaluator {
         // 结修正：相同值的组内不产生比较，但会抬高方差
         Map<Double, Integer> ties = new HashMap<>();
         for (Double value : values) {
-            Integer count = ties.get(value);
-            ties.put(value, count == null ? 1 : count + 1);
+            ties.merge(value, 1, Integer::sum);
         }
         double variance = n * (n - 1) * (2.0 * n + 5);
         for (int tie : ties.values()) {
@@ -770,6 +746,20 @@ final class InspectionEvaluator {
         if (series.bytes) return FLOOR_BYTES;
         if (series.percent) return FLOOR_PERCENT;
         return FLOOR_OTHER;
+    }
+
+    /**
+     * 上升判据（C4 相对上升 / G1 通用上升共用）：末值 ≥ 首值 1.5 倍且增量 ≥ 单位下限
+     */
+    private static boolean risen(Series series, double floor) {
+        return series.last >= series.first * 1.5 && series.last - series.first >= floor;
+    }
+
+    /**
+     * 腰斩判据（G1 规模下降 / G1 通用下降共用）：末值 ≤ 整窗最大值一半且降幅 ≥ 单位下限
+     */
+    private static boolean halved(Series series, double floor) {
+        return series.last <= series.max * 0.5 && series.max - series.last >= floor;
     }
 
     /**
@@ -866,17 +856,11 @@ final class InspectionEvaluator {
         }
 
         boolean hasAny(Collection<String> candidates) {
-            for (String word : words) {
-                if (candidates.contains(word)) return true;
-            }
-            return false;
+            return !Collections.disjoint(words, candidates);
         }
 
         boolean rawHasAny(Collection<String> candidates) {
-            for (String word : rawWords) {
-                if (candidates.contains(word)) return true;
-            }
-            return false;
+            return !Collections.disjoint(rawWords, candidates);
         }
     }
 
@@ -958,6 +942,23 @@ final class InspectionEvaluator {
     }
 
     /**
+     * 双阈值判定：≥ critical 为异常，否则 ≥ warn 为关注，否则不命中。
+     * 依据固定以 valueKey=值、limit=达线阈值 开头，其余依据按序追加（键序即前端文案参数顺序）
+     */
+    private static void leveled(List<Hit> hits, String rule, String valueKey, double value,
+                                double warn, double critical, Object... more) {
+        boolean crit = value >= critical;
+        if (!crit && !(value >= warn)) return;
+        Object[] evidence = new Object[more.length + 4];
+        evidence[0] = valueKey;
+        evidence[1] = value;
+        evidence[2] = "limit";
+        evidence[3] = crit ? critical : warn;
+        System.arraycopy(more, 0, evidence, 4, more.length);
+        hits.add(hit(rule, crit ? CRITICAL : WARN, evidence));
+    }
+
+    /**
      * 取最严重的一条；同级保留先命中的那条
      */
     private static Hit pick(List<Hit> hits) {
@@ -973,7 +974,7 @@ final class InspectionEvaluator {
     }
 
     private static Set<String> words(String... values) {
-        return Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(values)));
+        return Collections.unmodifiableSet(new HashSet<>(Arrays.asList(values)));
     }
 
     private static Map<String, Tier> tiers() {

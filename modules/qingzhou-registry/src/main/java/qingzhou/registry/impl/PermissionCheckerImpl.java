@@ -39,8 +39,8 @@ public class PermissionCheckerImpl implements PermissionChecker {
         }
 
         // 未声明的 model 一律拒绝（fail-closed）：放行会让携带伪造 model 段的请求绕过模型/动作级角色限制。
-        // 系统内置请求（BuiltinAppHandler）的 model 段属系统约定、不在元数据中，其应用级豁免
-        // 由调用方（Invoke）按已注册处理器判定，闸门本身不再留口子。
+        // 系统约定请求（BuiltinAppHandler 且 modelBacked=false）的 model 段不在元数据中，其应用级豁免
+        // 由调用方（Invoke）按已注册处理器的显式声明判定；指向真实模型的中心自答请求仍走本闸门，闸门本身不留口子。
         return false;
     }
 

@@ -9,7 +9,6 @@ import qingzhou.common.Configs;
 import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
-import qingzhou.monitor.history.HistoryMetricsCollector;
 
 /**
  * 系统巡检接口。同一个 handler 按请求路径与方法分发——注册路径只能有一个：父子路径重叠会在注册期冲突。
@@ -36,8 +35,6 @@ public class InspectionHandler implements HttpHandler {
     // 写操作（改设置/触发巡检/删记录）的角色闸门：未声明即拒绝，与 audit_roles/shell_roles 同口径；读接口保持开放
     private Set<String> inspectionRoles;
 
-    @Reference
-    private HistoryMetricsCollector collector;
     @Reference
     private InspectionService service;
     @Reference
@@ -135,30 +132,14 @@ public class InspectionHandler implements HttpHandler {
             response.status(400).contentType(TEXT).send("\"from\" must be earlier than \"to\"");
             return;
         }
-        Map<String, Object> body = service.report(from, to, request.getParameter("lang"));
-        evaluate(body);
-        send(response, body);
-    }
-
-    /**
-     * 按响应里实际生效的窗口（不超过留存时长）做判定
-     */
-    private void evaluate(Map<String, Object> body) {
-        List<Map<String, Object>> items = InspectionService.itemsOf(body.get("items"));
-        InspectionEvaluator.evaluate(items, new InspectionEvaluator.Context(
-                number(body.get("from"), 0),
-                number(body.get("to"), System.currentTimeMillis()),
-                collector.intervalMillis(),
-                number(body.get("collectedAt"), 0)));
+        send(response, service.evaluatedReport(from, to, request.getParameter("lang")));
     }
 
     private void record(String lang, HttpResponse response) throws Exception {
         Map<String, Object> body = service.record("manual", lang);
         if (body == null) {
             // 还没有任何留存数据：回实时口径的空结果，页面照常显示「暂无数据」，不写空记录
-            Map<String, Object> empty = service.report(0, System.currentTimeMillis(), lang);
-            evaluate(empty);
-            send(response, empty);
+            send(response, service.evaluatedReport(0, System.currentTimeMillis(), lang));
             return;
         }
         send(response, body);
@@ -282,10 +263,6 @@ public class InspectionHandler implements HttpHandler {
             index = path.indexOf(PATH, index + 1);
         }
         return "";
-    }
-
-    private static long number(Object value, long defaultValue) {
-        return value instanceof Number ? ((Number) value).longValue() : defaultValue;
     }
 
     private static long parse(String raw, long defaultValue) {

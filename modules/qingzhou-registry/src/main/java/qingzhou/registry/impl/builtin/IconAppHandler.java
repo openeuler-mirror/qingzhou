@@ -20,13 +20,14 @@ public class IconAppHandler implements BuiltinAppHandler {
     private static final String BUILTIN_ACTION_CODE_ICON = "icon";
 
     @Override
-    public String modelCode() {
-        return BUILTIN_MODEL_CODE;
+    public boolean matches(String modelCode, String actionCode) {
+        return BUILTIN_MODEL_CODE.equals(modelCode) && BUILTIN_ACTION_CODE_ICON.equals(actionCode);
     }
 
+    // 模型段 "-" 不在应用元数据中：仅校验应用级角色，不写模型审计
     @Override
-    public String actionCode() {
-        return BUILTIN_ACTION_CODE_ICON;
+    public boolean modelBacked() {
+        return false;
     }
 
     // 响应形状 {icon, encoding:"base64"} 是与客户端的既有约定，改动需同步前端
