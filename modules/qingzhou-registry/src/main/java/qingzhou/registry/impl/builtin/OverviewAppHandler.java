@@ -1,12 +1,14 @@
 package qingzhou.registry.impl.builtin;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.api.FieldType;
 import qingzhou.dto.RequestImpl;
-import qingzhou.dto.meta.*;
+import qingzhou.dto.meta.App;
+import qingzhou.dto.meta.Model;
 import qingzhou.logger.Logger;
 import qingzhou.registry.*;
 
@@ -42,47 +44,24 @@ public class OverviewAppHandler implements BuiltinAppHandler {
     @Override
     public void handle(AppStub appStub, RequestImpl request) {
         App app = appStub.getAppMeta().getApp();
-        String overviewCode = request.getModel();
         String[] roles = request.getRoles();
         Map<String, Object> models = new LinkedHashMap<>();
         List<String> denied = new ArrayList<>();
         for (Model model : app.models) {
-            Set<String> fieldCodes = overviewFieldCodes(model, overviewCode);
+            Set<String> fieldCodes = overviewFieldCodes(model, request.getModel());
             // 没有监视动作的模型没有数据来源，标注了也取不到数
             if (fieldCodes.isEmpty() || !hasAction(model, Constants.ACTION_CODE_MONITOR)) continue;
-            if (!permissionChecker.isAllowed(app, model.code, Constants.ACTION_CODE_MONITOR, roles)) {
-                denied.add(model.code);
-                continue;
-            }
-            // 多条记录模型要先能列出清单才能逐条取监视
             boolean pageable = hasAction(model, Constants.ACTION_CODE_PAGE);
-            if (pageable && !permissionChecker.isAllowed(app, model.code, Constants.ACTION_CODE_PAGE, roles)) {
+            if (!sourceAllowed(app, model, pageable, roles)) {
                 denied.add(model.code);
                 continue;
             }
-
-            // 概览模型自己的监视沿用概览请求的行 id（路径或参数），统计窗口之类的参数才能传到它自己的监视
-            String ownId = model.code.equals(overviewCode) ? request.getId() : null;
-            if (model.code.equals(overviewCode) && ownId == null) ownId = request.getParameter("id");
-            List<Map<String, Object>> records = new ArrayList<>();
             try {
-                if (pageable) {
-                    String idCode = idFieldCode(model);
-                    for (Map<String, String> row : listAll(appStub, request, model)) {
-                        String id = idCode == null ? null : row.get(idCode);
-                        if (id == null) continue;
-                        Map<String, String> data = invokeMonitor(appStub, request, model.code, id);
-                        if (data != null) records.add(overviewRecord(model, row, id, data, fieldCodes));
-                    }
-                } else {
-                    Map<String, String> data = invokeMonitor(appStub, request, model.code, ownId);
-                    if (data != null) records.add(overviewRecord(model, null, null, data, fieldCodes));
-                }
+                models.put(model.code, Collections.singletonMap("records",
+                        recordsOf(appStub, request, model, pageable, fieldCodes)));
             } catch (Throwable e) {
                 logger.warn("overview model failed, model: " + model.code, e);
-                continue;
             }
-            models.put(model.code, Collections.singletonMap("records", records));
         }
         // denied：当前用户无权访问的模型，前端据此不显示也不提示加载失败；取数失败的模型两边都不在
         Map<String, Object> result = new LinkedHashMap<>();
@@ -91,29 +70,50 @@ public class OverviewAppHandler implements BuiltinAppHandler {
         request.getResponse().data(result);
     }
 
+    // 数据来源侧闸门：监视必须放行；多条记录模型还要能列出清单（page）才能逐条取监视
+    private boolean sourceAllowed(App app, Model model, boolean pageable, String[] roles) {
+        return permissionChecker.isAllowed(app, model.code, Constants.ACTION_CODE_MONITOR, roles)
+                && (!pageable || permissionChecker.isAllowed(app, model.code, Constants.ACTION_CODE_PAGE, roles));
+    }
+
+    private List<Map<String, Object>> recordsOf(AppStub appStub, RequestImpl request, Model model,
+                                                boolean pageable, Set<String> fieldCodes) throws Throwable {
+        List<Map<String, Object>> records = new ArrayList<>();
+        if (pageable) {
+            String idCode = idFieldCode(model);
+            for (Map<String, String> row : listAll(appStub, request, model)) {
+                String id = idCode == null ? null : row.get(idCode);
+                if (id == null) continue;
+                Map<String, String> data = invokeMonitor(appStub, request, model.code, id);
+                if (data != null) records.add(overviewRecord(model, row, id, data, fieldCodes));
+            }
+            return records;
+        }
+        // 概览模型自己的监视沿用概览请求的行 id（路径或参数），统计窗口之类的参数才能传到它自己的监视
+        String ownId = null;
+        if (model.code.equals(request.getModel())) {
+            ownId = request.getId() != null ? request.getId() : request.getParameter("id");
+        }
+        Map<String, String> data = invokeMonitor(appStub, request, model.code, ownId);
+        if (data != null) records.add(overviewRecord(model, null, null, data, fieldCodes));
+        return records;
+    }
+
     // 概览模型自己的监视字段始终显示在自己的概览页；其他模型只取标注了该概览的监视字段
     private static Set<String> overviewFieldCodes(Model model, String overviewCode) {
-        Set<String> codes = new LinkedHashSet<>();
-        model.fields.forEach(field -> {
-            if (field.field_type != FieldType.monitor) return;
-            if (model.code.equals(overviewCode) || Arrays.asList(field.overview).contains(overviewCode))
-                codes.add(field.code);
-        });
-        return codes;
+        return model.fields.stream()
+                .filter(field -> field.field_type == FieldType.monitor)
+                .filter(field -> model.code.equals(overviewCode) || Arrays.asList(field.overview).contains(overviewCode))
+                .map(field -> field.code)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     private static boolean hasAction(Model model, String actionCode) {
-        for (ModelAction action : model.actions) {
-            if (action.code.equals(actionCode)) return true;
-        }
-        return false;
+        return model.actions.stream().anyMatch(action -> action.code.equals(actionCode));
     }
 
     private static String idFieldCode(Model model) {
-        for (ModelField field : model.fields) {
-            if (field.id) return field.code;
-        }
-        return null;
+        return model.fields.stream().filter(field -> field.id).map(field -> field.code).findFirst().orElse(null);
     }
 
     // 多条记录模型按页取到不满一页为止；单页上限与应用内置列表动作一致
@@ -166,16 +166,12 @@ public class OverviewAppHandler implements BuiltinAppHandler {
         });
         if (row != null) {
             record.put("id", id);
-            record.put("name", recordName(model, row, id));
+            record.put("name", model.fields.stream()
+                    .filter(field -> field.list && !field.id && row.get(field.code) != null)
+                    .map(field -> row.get(field.code))
+                    .findFirst().orElse(id));
         }
         record.put("data", values);
         return record;
-    }
-
-    private static String recordName(Model model, Map<String, String> row, String id) {
-        for (ModelField field : model.fields) {
-            if (field.list && !field.id && row.get(field.code) != null) return row.get(field.code);
-        }
-        return id;
     }
 }
