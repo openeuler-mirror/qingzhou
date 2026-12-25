@@ -50,7 +50,7 @@ class OpenAiChatModel implements ChatModel {
                 // 技能匹配是同步的 LLM 调用且期间无其它事件，先告知客户端当前阶段，避免误判卡死
                 chatListener.onSkillMatch();
             }
-            Collection<Skill> activeSkills = Utils.getActiveSkills(builder.skills, message, builder::newSameConfigBuilder);
+            Collection<Skill> activeSkills = Utils.getActiveSkills(builder.skills, message, builder.chatMemory, builder::newSameConfigBuilder);
             Map<String, Tool> activeTools = Utils.getActiveTools(activeSkills, baseTools);
 
             Map<String, Object> systemMessage = builder.buildSystemMessage(activeSkills);

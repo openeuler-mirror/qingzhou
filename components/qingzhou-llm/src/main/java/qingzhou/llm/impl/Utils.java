@@ -53,7 +53,7 @@ public class Utils {
     }
 
     // 按需激活技能：required 技能恒生效，其余先词面匹配、再交由模型筛选
-    public static Collection<Skill> getActiveSkills(Collection<Skill> skills, String message, ActiveSkillCallback callback) {
+    public static Collection<Skill> getActiveSkills(Collection<Skill> skills, String message, ChatMemory memory, ActiveSkillCallback callback) {
         if (skills == null || skills.isEmpty()) return Collections.emptyList();
 
 
@@ -67,7 +67,24 @@ public class Utils {
                 // 输出仅为技能名列表（正常几十个 token），封顶防失控输出拖慢匹配；留足余量避免截断名单
                 .maxTokens(256)
                 .build();
-        return new ModelSkillMatcher(selectionChatModel).match(skills, message);
+        return new ModelSkillMatcher(selectionChatModel).match(skills, message, recentContext(memory));
+    }
+
+    // 技能匹配只看本轮文本会漏判追问（如“第2页”），取最近几条历史作上下文；逐条截断控制匹配提示词规模
+    private static String recentContext(ChatMemory memory) {
+        if (memory == null) return null;
+        List<ChatMemory.Message> messages = memory.getMessageList();
+        if (messages == null || messages.isEmpty()) return null;
+        int from = Math.max(0, messages.size() - 4); // 仅取最近 4 条，足够覆盖紧邻的追问
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < messages.size(); i++) {
+            ChatMemory.Message m = messages.get(i);
+            if (m == null || m.content() == null) continue;
+            String role = m instanceof ChatMemory.UserMessage ? "用户"
+                    : m instanceof ChatMemory.AssistantMessage ? "助手" : "背景";
+            sb.append(role).append("：").append(truncate(m.content(), 200, "skill_match_context")).append('\n');
+        }
+        return sb.length() == 0 ? null : sb.toString();
     }
 
     // 激活技能的 tools 随对话挂载（显式工具 baseTools 恒挂载）
