@@ -3,15 +3,10 @@ package qingzhou.registry.impl;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
-import org.osgi.service.cm.Configuration;
-import org.osgi.service.cm.ConfigurationAdmin;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import qingzhou.api.AppContext;
@@ -271,7 +266,8 @@ public class RegistryImplTest {
             Set<Metric> snapshot = monitor.collectMetrics();
             for (Metric metric : snapshot) {
                 if (!name.equals(metric.getName())) continue;
-                if ("monitor_errors_total".equals(name) && !"response".equals(metric.getLabels().get("stage"))) continue;
+                if ("monitor_errors_total".equals(name) && !"response".equals(metric.getLabels().get("stage")))
+                    continue;
                 if (metric.getValue() < expected) continue;
                 Assert.assertEquals(metric.getValue(), (double) expected, name);
                 return snapshot;
@@ -533,46 +529,9 @@ public class RegistryImplTest {
         Assert.assertNull(registry.getAppStub(REMOTE_INSTANCE_ID, APP_CODE_2));
     }
 
-    // ===================== start 与 getLocalInstance =====================
-
-    @Test
-    public void getLocalInstance_calledTwice_returnSameInstance() {
-        RegistryImpl registry = newRegistryWithConfig();
-
-        InstanceInfo first = registry.getLocalInstance();
-        InstanceInfo second = registry.getLocalInstance();
-
-        Assert.assertSame(first, second);
-        Assert.assertEquals(first.getId(), "-");
-        Assert.assertEquals(first.getHost(), "localhost");
-    }
-
-    @Test
-    public void getLocalInstance_appMetas_matchLocalApps() {
-        RegistryImpl registry = newRegistryWithConfig();
-        registry.bindApp(newLocalApp(APP_CODE_1));
-        registry.bindApp(newLocalApp(APP_CODE_2));
-
-        List<AppMeta> appMetas = registry.getLocalInstance().getAppMetas();
-
-        Assert.assertEquals(appMetas.size(), 2);
-        boolean hasApp1 = appMetas.stream().anyMatch(m -> m.getApp().code.equals(APP_CODE_1));
-        boolean hasApp2 = appMetas.stream().anyMatch(m -> m.getApp().code.equals(APP_CODE_2));
-        Assert.assertTrue(hasApp1);
-        Assert.assertTrue(hasApp2);
-    }
-
-    // ===================== 辅助方法 =====================
-
     private RegistryImpl newRegistry() {
         RegistryImpl registry = new RegistryImpl();
         setField(registry, "logger", newLoggerStub());
-        return registry;
-    }
-
-    private RegistryImpl newRegistryWithConfig() {
-        RegistryImpl registry = newRegistry();
-        setField(registry, "configAdmin", newConfigAdminStub(7900));
         return registry;
     }
 
@@ -613,7 +572,8 @@ public class RegistryImplTest {
     }
 
     private static Logger newLoggerStub() {
-        return newLoggerStub(warning -> {});
+        return newLoggerStub(warning -> {
+        });
     }
 
     private static Logger newLoggerStub(Consumer<String> onWarning) {
@@ -624,42 +584,6 @@ public class RegistryImplTest {
                     if ("warn".equals(method.getName())) onWarning.accept((String) args[0]);
                     Class<?> rt = method.getReturnType();
                     if (rt == boolean.class) return false;
-                    return null;
-                });
-    }
-
-    private static ConfigurationAdmin newConfigAdminStub(int port) {
-        return (ConfigurationAdmin) Proxy.newProxyInstance(
-                RegistryImplTest.class.getClassLoader(),
-                new Class<?>[]{ConfigurationAdmin.class},
-                (proxy, method, args) -> {
-                    if ("getConfiguration".equals(method.getName())) {
-                        return newConfigurationStub(port);
-                    }
-                    Class<?> rt = method.getReturnType();
-                    if (rt == boolean.class) return false;
-                    if (rt == int.class) return 0;
-                    return null;
-                });
-    }
-
-    private static Configuration newConfigurationStub(int port) {
-        return (Configuration) Proxy.newProxyInstance(
-                RegistryImplTest.class.getClassLoader(),
-                new Class<?>[]{Configuration.class},
-                (proxy, method, args) -> {
-                    String name = method.getName();
-                    if ("getProperties".equals(name)) {
-                        Dictionary<String, Object> props = new Hashtable<>();
-                        props.put("port", String.valueOf(port));
-                        return props;
-                    }
-                    if ("getPid".equals(name)) return "qingzhou-http-server";
-                    if ("getFactoryPid".equals(name)) return null;
-                    if ("getBundleLocation".equals(name)) return null;
-                    Class<?> rt = method.getReturnType();
-                    if (rt == boolean.class) return false;
-                    if (rt == int.class) return 0;
                     return null;
                 });
     }

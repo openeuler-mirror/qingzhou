@@ -6,7 +6,6 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.ai.ToolService;
 import qingzhou.json.Json;
-import qingzhou.registry.web.AssetLedgerHandler;
 import qingzhou.registry.web.WebParameters;
 
 @Component(property = {
@@ -34,8 +33,6 @@ public class InstanceAppsTool implements ToolService {
 
     @Reference
     private Json json;
-    @Reference
-    private AssetLedgerHandler assetLedgerHandler;
 
     @Override
     public String invoke(Map<String, Object> toolArgs) throws Exception {

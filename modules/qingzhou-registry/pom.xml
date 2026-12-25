@@ -58,7 +58,6 @@
                         <Export-Package>qingzhou.registry</Export-Package>
                         <Import-Package>
                             org.osgi.framework,org.osgi.service.component,
-                            org.osgi.service.cm,
                             qingzhou.api,qingzhou.api.action,
                             qingzhou.dto,qingzhou.dto.meta,
                             qingzhou.http.server,

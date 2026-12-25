@@ -24,16 +24,15 @@ import qingzhou.registry.Registry;
 @Component(property = {HttpHandler.HANDLE_PATH + "=/instance", HttpHandler.HANDLE_METHODS + "=GET,DELETE"},
         service = {Instance.class, HttpHandler.class})
 public class Instance extends AbstractMetaHandler {
-    // 实例信息字段名：AI 查询工具（LedgerQueries）跨包消费，由产生方定义
+    // 实例信息字段名：AI 查询工具跨包消费，由产生方定义
     public static final String HOST = "host";
     public static final String PORT = "port";
     public static final String ONLINE = "online";
+    private static final String LOCAL = "local";
+    public static final String APP_COUNT = "appCount";
+
     // 查询参数：true 时省略系统信息字段（AI 统计实例数/查 IP 用不到），页面不传、行为不变
     public static final String BRIEF = "brief";
-    // 本类拼装用字段名
-    private static final String LOCAL = "local";
-    // 应用数量字段：AI 概览快照（InvokeActionSkill）跨包消费，由产生方定义
-    public static final String APP_COUNT = "appCount";
 
     @Reference
     private AuditLogger auditLogger;
@@ -91,29 +90,29 @@ public class Instance extends AbstractMetaHandler {
      * 调用方把它并入上次收到的实例信息。响应结构与未命中时一致，另带 unchanged 标记。
      */
     @Override
-    protected boolean onCacheHit(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
+    protected Object onCacheHitResponse(HttpRequest httpRequest, HttpResponse httpResponse) {
         List<Map<String, Object>> states = new ArrayList<>();
+        states.add(newInstanceState(Constants.LOCAL_INSTANCE_ID, true, System.currentTimeMillis()));
         for (String id : registry.getAllRemoteInstances()) {
             InstanceInfo remote = registry.getRemoteInstance(id);
-            if (remote != null) states.add(instanceState(id, true, remote.getRefreshTime()));
+            if (remote != null) states.add(newInstanceState(id, true, remote.getRefreshTime()));
         }
-        states.add(instanceState(Constants.LOCAL_INSTANCE_ID, true, System.currentTimeMillis()));
         for (InstanceInfo info : registry.getOfflineInstances()) {
-            states.add(instanceState(info.getId(), false, info.getRefreshTime()));
+            states.add(newInstanceState(info.getId(), false, info.getRefreshTime()));
         }
         Map<String, Object> responseBody = new HashMap<>();
         responseBody.put("data", states);
         responseBody.put("unchanged", true);
-        responseBody.put(CACHE_KEY, registry.getRegistryDataVersion());
-        httpResponse.contentTypeJsonUtf8().send(json.toJson(responseBody));
-        return true;
+        return responseBody;
     }
 
-    /** 随心跳变化的实时字段：在线情况与上次心跳时间 */
-    private static Map<String, Object> instanceState(String id, boolean online, long lastHeartbeatAt) {
+    /**
+     * 随心跳变化的实时字段：在线情况与上次心跳时间
+     */
+    private static Map<String, Object> newInstanceState(String id, boolean online, long lastHeartbeatAt) {
         Map<String, Object> item = new HashMap<>();
         item.put(WebParameters.INSTANCE_ID, id);
-        item.put("online", String.valueOf(online));
+        item.put(ONLINE, String.valueOf(online));
         item.put("lastHeartbeatAt", String.valueOf(lastHeartbeatAt));
         return item;
     }
@@ -122,14 +121,13 @@ public class Instance extends AbstractMetaHandler {
     // AI「资产台账」工具复用同一 builder：实例字段统一为字符串（含 online/port 等），类型归一由前端在数据边界完成
     public static Map<String, Object> instanceInfo(InstanceInfo info, boolean online) {
         boolean local = Constants.LOCAL_INSTANCE_ID.equals(info.getId());
-        Map<String, Object> item = instanceState(info.getId(), online,
+        Map<String, Object> item = newInstanceState(info.getId(), online,
                 local ? System.currentTimeMillis() : info.getRefreshTime());
-        item.put("host", info.getHost());
-        item.put("port", String.valueOf(info.getPort()));
+        item.put(HOST, info.getHost());
+        item.put(PORT, String.valueOf(info.getPort()));
         item.put("version", info.getPlatformVersion());
-        item.put("domain", info.getDomain() == null ? "" : info.getDomain());
-        item.put("local", String.valueOf(local));
-        item.put("appCount", String.valueOf(info.getAppMetas().size()));
+        item.put(LOCAL, String.valueOf(local));
+        item.put(APP_COUNT, String.valueOf(info.getAppMetas().size()));
         // 旧版本的实例没有上报系统信息，这些字段为空
         item.put("os", info.getOs());
         item.put("cpuCores", String.valueOf(info.getCpuCores()));

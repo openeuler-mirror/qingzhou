@@ -1,13 +1,12 @@
 package qingzhou.registry.ai;
 
+import java.util.Map;
+
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.ai.ToolService;
 import qingzhou.json.Json;
-import qingzhou.registry.web.AssetLedgerHandler;
 import qingzhou.registry.web.WebParameters;
-
-import java.util.Map;
 
 @Component(property = {
         ToolService.TOOL_LABEL + "=" + InvokeActionSkill.TOOL_LABEL,
@@ -31,8 +30,6 @@ public class AppDeploymentsTool implements ToolService {
 
     @Reference
     private Json json;
-    @Reference
-    private AssetLedgerHandler assetLedgerHandler;
 
     @Override
     public String invoke(Map<String, Object> toolArgs) throws Exception {
