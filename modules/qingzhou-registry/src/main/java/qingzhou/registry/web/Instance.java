@@ -30,9 +30,10 @@ public class Instance extends AbstractMetaHandler {
     public static final String ONLINE = "online";
     // 查询参数：true 时省略系统信息字段（AI 统计实例数/查 IP 用不到），页面不传、行为不变
     public static final String BRIEF = "brief";
-    // 仅供本类拼装的字段名
+    // 本类拼装用字段名
     private static final String LOCAL = "local";
-    private static final String APP_COUNT = "appCount";
+    // 应用数量字段：AI 概览快照（InvokeActionSkill）跨包消费，由产生方定义
+    public static final String APP_COUNT = "appCount";
 
     @Reference
     private AuditLogger auditLogger;

@@ -148,7 +148,8 @@ public class OpenAiChatModelBuilder extends ChatModelBuilderBase implements Open
     }
 
     List<Object> buildToolDefinitions(Collection<Tool> tools) {
-        return tools.stream().map(tool -> {
+        // 按工具名排序：工具定义会渲染进提示词前缀，确定序可最大化前缀缓存（vLLM APC / DeepSeek / OpenAI 自动缓存）命中，跨技能切换与重启也稳定
+        return tools.stream().sorted(Comparator.comparing(Tool::name)).map(tool -> {
             Map<String, Object> parameters = new HashMap<>();
             parameters.put("type", "object");
             Map<String, Object> paramMap = new HashMap<>();

@@ -1,16 +1,12 @@
 package qingzhou.registry.ai;
 
-import java.util.Collections;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Reference;
-import org.osgi.service.component.annotations.ReferenceCardinality;
-import org.osgi.service.component.annotations.ReferencePolicy;
-import qingzhou.ai.Constants;
-import qingzhou.ai.SkillService;
-import qingzhou.ai.ToolService;
+import org.osgi.service.component.annotations.*;
+import qingzhou.ai.*;
+import qingzhou.registry.web.Instance;
+import qingzhou.registry.web.WebParameters;
 
 @Component(property = {
         SkillService.SKILL_NAME + "=" + InvokeActionSkill.NAME,
@@ -21,8 +17,14 @@ import qingzhou.ai.ToolService;
 public class InvokeActionSkill implements SkillService {
     static final String NAME = "执行操作";
     public static final String TOOL_LABEL = Constants.TOOL_LABEL_INVOKE_ACTION;
+    // 概览快照逐实例明细的实例数上限：超过只给总数并指引工具，防提示词随实例数膨胀
+    private static final int SNAPSHOT_INSTANCE_LIMIT = 20;
 
     private final Map<ToolService, Map<String, Object>> aiTools = new ConcurrentHashMap<>();
+
+    // 概览快照数据源：与 InstanceListTool 同源，复用其 brief 输出（纯内存、无远程调用）
+    @Reference
+    private Instance instance;
 
     @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE,
             target = "(" + ToolService.TOOL_LABEL + "=" + TOOL_LABEL + ")", // 按服务属性过滤
@@ -69,8 +71,57 @@ public class InvokeActionSkill implements SkillService {
                 + "- “订单应用运行在几个实例？”→ " + AppDeploymentsTool.NAME + "(app=\"订单\")，按返回的部署数/运行数作答；名称命中多个候选时先列候选请用户确认，不擅自挑选。\n"
                 + "- “第 2 页”（紧接上轮数据列表的追问）→ 沿用上一轮已限定的实例与应用，调业务数据列表动作工具并传 page=2，不要重新解析实例或改用别的技能。\n"
                 + "- “新建一条业务数据”→ 先按铁律限定实例与应用（缺失则先问用户），再调新建动作工具。\n"
-                // 底线管“无数据时不造数”，与【口径】的“怎么计数”互补，不重复
-                + "【底线】实例数、IP、应用清单、运行状态、监控数值等一切事实必须来自工具返回；工具未调用、调用失败或返回为空时，"
-                + "如实说明“未获取到/调用失败”，禁止编造或凭常识补全；分页结论仅基于已返回页，不臆测其他页。";
+                // 底线管“无数据时不造数”，与【口径】的“怎么计数”互补；概览豁免给快照，其余事实仍须来自工具
+                + "【底线】实例数/IP/在线/各实例应用数等概览可据【平台概览】快照作答；其余事实（应用清单明细、运行状态、监控数值等）必须来自工具返回；"
+                + "工具未调用、调用失败或返回为空时，如实说明“未获取到/调用失败”，禁止编造或凭常识补全；分页结论仅基于已返回页，不臆测其他页。"
+                + platformSnapshot();
+    }
+
+    // 平台概览快照：复用 Instance 的 brief 输出（纯内存、无远程），让实例级概览问题首答即得、省一轮工具往返。
+    // instruction 每请求求值故当轮新鲜；取数失败返回空串退回纯工具路径，不阻断技能
+    private String platformSnapshot() {
+        try {
+            Object data = instance.getFunction().apply(
+                    WebParameters.of(Collections.singletonMap(Instance.BRIEF, "true")));
+            if (!(data instanceof List)) return "";
+            List<?> instances = (List<?>) data;
+            int total = instances.size();
+            int online = 0;
+            long appTotal = 0;
+            StringBuilder lines = new StringBuilder();
+            for (Object item : instances) {
+                if (!(item instanceof Map)) continue;
+                Map<?, ?> ins = (Map<?, ?>) item;
+                if ("true".equals(ins.get(Instance.ONLINE))) online++;
+                long appCount = parseLong(ins.get(Instance.APP_COUNT));
+                appTotal += appCount;
+                if (total <= SNAPSHOT_INSTANCE_LIMIT) {
+                    lines.append("- instanceId=").append(ins.get(WebParameters.INSTANCE_ID))
+                            .append(" | host=").append(ins.get(Instance.HOST))
+                            .append(" | online=").append(ins.get(Instance.ONLINE))
+                            .append(" | appCount=").append(appCount).append('\n');
+                }
+            }
+            StringBuilder sb = new StringBuilder("\n【平台概览】（激活时快照，当轮新鲜。实例数/IP/在线/各实例应用数可据此直答，无需调工具；")
+                    .append("逐应用跨实例分布、运行状态细节、实时监控、写操作仍须调工具，精确/实时以工具返回为准）\n")
+                    .append("实例总数 ").append(total).append("（在线 ").append(online).append("），登记应用总数 ").append(appTotal).append("。\n");
+            if (total <= SNAPSHOT_INSTANCE_LIMIT) {
+                sb.append(lines);
+            } else {
+                sb.append("实例较多，逐实例明细请用 ").append(InstanceListTool.NAME).append("(brief=true)。\n");
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return ""; // 取数失败退回纯工具路径，不阻断技能
+        }
+    }
+
+    private static long parseLong(Object value) {
+        if (value == null) return 0;
+        try {
+            return Long.parseLong(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 }
