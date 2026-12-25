@@ -25,7 +25,7 @@ public class Init extends Processor {
 
     @Override
     public String info() {
-        return "Initialize the instance: admin password, TOTP, SSL certificate and agent domain.";
+        return "Initialize the instance: global key, login user, SSL certificate and agent domain.";
     }
 
     @Override
@@ -41,6 +41,7 @@ public class Init extends Processor {
         new GlobalKeyStep().init(this);
         new AdminPasswordStep().init(this);
         new TotpStep().init(this);
+        new UserStep().init(this);
         new SslStep().init(this);
         new AgentDomainStep().init(this);
         log("Done, restart the instance to take effect.");

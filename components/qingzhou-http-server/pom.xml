@@ -183,6 +183,12 @@
         </dependency>
 
         <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>qingzhou-xml</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
             <artifactId>qingzhou-store</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
@@ -203,6 +209,7 @@
                             qingzhou.crypto,
                             qingzhou.logger,qingzhou.logger.util,qingzhou.logger.audit,
                             qingzhou.json,
+                            qingzhou.xml,
                             qingzhou.store,
                             qingzhou.http.client,
                             qingzhou.monitor.api,

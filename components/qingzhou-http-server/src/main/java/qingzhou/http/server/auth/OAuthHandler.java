@@ -155,7 +155,8 @@ public class OAuthHandler implements HttpHandler {
             return;
         }
 
-        tokenService.sendToken(user, resolveRoles(pickRoles(userInfo)), request, response);
+        tokenService.sendToken(user, resolveRoles(pickRoles(userInfo)), TokenService.SOURCE_EXTERNAL, "",
+                request, response);
         audit(user, true, "oauth", request);
         response.redirect(contextPath + WEB_PATH); // 管控台前端入口，前端资源与接口分处不同路径，登录后须回到此处
     }

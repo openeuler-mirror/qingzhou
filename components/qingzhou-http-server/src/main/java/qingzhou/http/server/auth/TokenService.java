@@ -12,6 +12,7 @@ import qingzhou.http.server.HttpResponse;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.store.StoreFactory;
+import qingzhou.user.UserService;
 
 @Component(configurationPid = "qingzhou-http-server", configurationPolicy = ConfigurationPolicy.REQUIRE,
         service = TokenService.class)
@@ -21,7 +22,12 @@ public class TokenService {
 
     private static final String USER = "u";
     private static final String ROLES = "r";
+    private static final String SOURCE = "s";
+    private static final String FINGERPRINT = "v";
     private static final String EXPIRE = "e";
+
+    public static final String SOURCE_LOCAL = "local";
+    public static final String SOURCE_EXTERNAL = "external";
 
     @Reference
     private Crypto crypto;
@@ -31,6 +37,8 @@ public class TokenService {
     private Logger logger;
     @Reference
     private StoreFactory storeFactory;
+    @Reference
+    private UserService userService;
 
     private long tokenExpireMillis;
     private Cipher tokenCipher;
@@ -61,18 +69,21 @@ public class TokenService {
         onlineSessions = new OnlineSessions(storeFactory.getCache(OnlineSessions.CACHE_NAME), json, logger, tokenExpireMillis);
     }
 
-    public void sendToken(String user, String[] roles, HttpRequest request, HttpResponse response) {
-        String token = createToken(user, roles);
+    public void sendToken(String user, String[] roles, String source, String credentialFingerprint,
+                          HttpRequest request, HttpResponse response) {
+        String token = createToken(user, roles, source, credentialFingerprint);
 
         // Path 必须为 /：令牌既供 /web 下的前端使用，也供 /registry、/ai 等接口使用，限定前缀会导致接口收不到 Cookie 而报 401
         sendCookie(TOKEN_COOKIE_NAME, token, "/", (int) (tokenExpireMillis / 1000), cookieSamesite, request, response);
     }
 
-    private String createToken(String user, String[] roles) {
+    private String createToken(String user, String[] roles, String source, String credentialFingerprint) {
         try {
             Map<String, Object> payload = new HashMap<>();
             payload.put(USER, user);
             payload.put(ROLES, roles == null ? new String[0] : roles);
+            payload.put(SOURCE, source);
+            payload.put(FINGERPRINT, credentialFingerprint == null ? "" : credentialFingerprint);
             payload.put(EXPIRE, System.currentTimeMillis() + tokenExpireMillis);
             // 用结构化 JSON 承载，避免用户名/角色含分隔符时解析错位导致角色被篡改
             return tokenCipher.encrypt(json.toJson(payload));
@@ -169,11 +180,23 @@ public class TokenService {
 
         String user = (String) map.get(USER);
         String[] roles = toRoles(map.get(ROLES));
+        String source = map.get(SOURCE) instanceof String ? (String) map.get(SOURCE) : SOURCE_LOCAL;
+        String credentialFingerprint = map.get(FINGERPRINT) instanceof String ? (String) map.get(FINGERPRINT) : "";
+
+        // 本地账号逐请求回查用户缓存：账号需存在、启用且口令摘要指纹一致，角色取当前值
+        if (SOURCE_LOCAL.equals(source)) {
+            Properties account = userService == null ? null : userService.verifySessionUser(user, credentialFingerprint);
+            if (account == null) return null;
+            user = account.getProperty("name");
+            roles = UserService.roles(account);
+        } else if (!SOURCE_EXTERNAL.equals(source)) {
+            return null;
+        }
 
         // 滑动续期：仅对 Cookie 来源的会话重签（令牌等于 Cookie 值即来自 Cookie）；
         // Bearer 客户端不消费 Set-Cookie，避免把有效令牌扩散到无需该凭据的响应头
         if (left < tokenExpireMillis / 2 && token.equals(request.getCookie(TOKEN_COOKIE_NAME))) {
-            sendToken(user, roles, request, response);
+            sendToken(user, roles, source, credentialFingerprint, request, response);
         }
 
         onlineSessions.touch(user, request);
