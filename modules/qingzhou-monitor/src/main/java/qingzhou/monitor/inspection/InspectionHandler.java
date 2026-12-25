@@ -132,14 +132,30 @@ public class InspectionHandler implements HttpHandler {
             response.status(400).contentType(TEXT).send("\"from\" must be earlier than \"to\"");
             return;
         }
-        send(response, service.evaluatedReport(from, to, request.getParameter("lang")));
+        Map<String, Object> body = service.report(from, to, request.getParameter("lang"));
+        evaluate(body);
+        send(response, body);
+    }
+
+    /**
+     * 按响应里实际生效的窗口（不超过留存时长）做判定；采集口径直接取响应里的 intervalMillis
+     */
+    private void evaluate(Map<String, Object> body) {
+        List<Map<String, Object>> items = InspectionService.itemsOf(body.get("items"));
+        InspectionEvaluator.evaluate(items, new InspectionEvaluator.Context(
+                number(body.get("from"), 0),
+                number(body.get("to"), System.currentTimeMillis()),
+                number(body.get("intervalMillis"), 0),
+                number(body.get("collectedAt"), 0)));
     }
 
     private void record(String lang, HttpResponse response) throws Exception {
         Map<String, Object> body = service.record("manual", lang);
         if (body == null) {
             // 还没有任何留存数据：回实时口径的空结果，页面照常显示「暂无数据」，不写空记录
-            send(response, service.evaluatedReport(0, System.currentTimeMillis(), lang));
+            Map<String, Object> empty = service.report(0, System.currentTimeMillis(), lang);
+            evaluate(empty);
+            send(response, empty);
             return;
         }
         send(response, body);
@@ -272,5 +288,9 @@ public class InspectionHandler implements HttpHandler {
         } catch (NumberFormatException e) {
             return defaultValue;
         }
+    }
+
+    private static long number(Object value, long defaultValue) {
+        return value instanceof Number ? ((Number) value).longValue() : defaultValue;
     }
 }
