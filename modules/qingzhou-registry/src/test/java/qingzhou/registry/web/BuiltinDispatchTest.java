@@ -48,6 +48,9 @@ public class BuiltinDispatchTest {
     private RecordingPermissions permissions;
     private List<AuditEvent> audits;
     private List<String> appInvocations;
+    private List<String> appInvocationTargets;
+    private Map<String, List<Map<String, String>>> pageRows;
+    private App app;
     private CapturedResponse response;
     private Json json;
 
@@ -59,6 +62,9 @@ public class BuiltinDispatchTest {
         permissions = new RecordingPermissions();
         audits = new ArrayList<>();
         appInvocations = new ArrayList<>();
+        appInvocationTargets = new ArrayList<>();
+        pageRows = new HashMap<>();
+        app = baseApp();
 
         invoke = new Invoke();
         setField(invoke, "registry", registryStub());
@@ -172,6 +178,66 @@ public class BuiltinDispatchTest {
         Assert.assertTrue(dataOfBody().containsKey("models"));
     }
 
+    @Test
+    public void pageableWithoutIdField_noPageCallEmptyRecords() throws Exception {
+        app.models.add(model("noid1", new String[]{"monitor", "page"}, field("load", "ov1")));
+        invoke.handle(request("/registry/invoke/inst1/app1/ov1/overview", null), response);
+
+        Assert.assertEquals(response.status, 200);
+        Assert.assertFalse(appInvocations.contains("page"), "无主键字段的模型不得发起无意义的翻页");
+        Map<?, ?> models = (Map<?, ?>) dataOfBody().get("models");
+        Assert.assertTrue(models.containsKey("noid1"), "模型仍出现在结果里，只是记录为空");
+        Assert.assertTrue(((List<?>) ((Map<?, ?>) models.get("noid1")).get("records")).isEmpty());
+    }
+
+    @Test
+    public void pageableRowsMissingIdColumn_skippedWithoutMonitor() throws Exception {
+        Model page1 = model("page1", new String[]{"monitor", "page"}, field("load", "ov1"));
+        page1.fields.add(idField("key"));
+        app.models.add(page1);
+        invoke.handle(request("/registry/invoke/inst1/app1/ov1/overview", null), response);
+
+        Assert.assertEquals(response.status, 200);
+        Assert.assertTrue(appInvocationTargets.contains("page1/page"), "有主键字段应正常翻页");
+        Assert.assertFalse(appInvocationTargets.contains("page1/monitor"), "行缺主键列应逐行跳过，不取监视");
+        Map<?, ?> models = (Map<?, ?>) dataOfBody().get("models");
+        Assert.assertTrue(((List<?>) ((Map<?, ?>) models.get("page1")).get("records")).isEmpty());
+    }
+
+    @Test
+    public void pageableWithId_rowsBecomeRecordsWithMonitorData() throws Exception {
+        Model page2 = model("page2", new String[]{"monitor", "page"}, field("load", "ov1"));
+        page2.fields.add(idField("key"));
+        ModelField label = new ModelField();
+        label.code = "label";
+        label.list = true;
+        page2.fields.add(label);
+        app.models.add(page2);
+        Map<String, String> row = new HashMap<>();
+        row.put("key", "r1");
+        row.put("label", "Row One");
+        pageRows.put("page2", Collections.singletonList(row));
+
+        invoke.handle(request("/registry/invoke/inst1/app1/ov1/overview", null), response);
+
+        Assert.assertEquals(response.status, 200);
+        Assert.assertTrue(appInvocationTargets.contains("page2/monitor"));
+        Map<?, ?> models = (Map<?, ?>) dataOfBody().get("models");
+        List<?> records = (List<?>) ((Map<?, ?>) models.get("page2")).get("records");
+        Assert.assertEquals(records.size(), 1);
+        Map<?, ?> record = (Map<?, ?>) records.get(0);
+        Assert.assertEquals(record.get("id"), "r1");
+        Assert.assertEquals(record.get("name"), "Row One", "记录名取第一个非主键的列表字段值");
+        Assert.assertEquals(((Map<?, ?>) record.get("data")).get("load"), "7", "监视值只保留进入本概览的字段");
+    }
+
+    private static ModelField idField(String code) {
+        ModelField field = new ModelField();
+        field.code = code;
+        field.id = true;
+        return field;
+    }
+
     // ------------------------------------------------------------------ 构造
 
     private Map<String, Object> dataOfBody() throws Exception {
@@ -208,12 +274,6 @@ public class BuiltinDispatchTest {
     }
 
     private Registry registryStub() {
-        App app = new App();
-        app.roles = "*";
-        app.iconBase64 = "aWNvbg==";
-        app.models.add(model("ov1", new String[]{"monitor", "overview"}, field("cpu", null)));
-        app.models.add(model("src1", new String[]{"monitor"}, field("load", "ov1")));
-        app.models.add(model("model1", new String[]{"add"}, null));
         AppMeta meta = new AppMeta();
         meta.setApp(app);
 
@@ -223,6 +283,14 @@ public class BuiltinDispatchTest {
                     if ("invokeApp".equals(method.getName())) {
                         RequestImpl request = (RequestImpl) args[0];
                         appInvocations.add(request.getAction());
+                        appInvocationTargets.add(request.getModel() + "/" + request.getAction());
+                        if ("page".equals(request.getAction())) {
+                            // 默认清单行不含主键列：模拟主键字段未标 list 或自定义 page 的行形状
+                            request.getResponse().data(Collections.singletonMap("data",
+                                    pageRows.getOrDefault(request.getModel(),
+                                            Collections.singletonList(Collections.singletonMap("other", "x")))));
+                            return null;
+                        }
                         Map<String, String> data = new HashMap<>();
                         data.put("cpu", "42");
                         data.put("load", "7");
@@ -234,6 +302,16 @@ public class BuiltinDispatchTest {
         return (Registry) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{Registry.class}, (proxy, method, args) ->
                         "getAppStub".equals(method.getName()) ? appStub : null);
+    }
+
+    private static App baseApp() {
+        App app = new App();
+        app.roles = "*";
+        app.iconBase64 = "aWNvbg==";
+        app.models.add(model("ov1", new String[]{"monitor", "overview"}, field("cpu", null)));
+        app.models.add(model("src1", new String[]{"monitor"}, field("load", "ov1")));
+        app.models.add(model("model1", new String[]{"add"}, null));
+        return app;
     }
 
     private static Model model(String code, String[] actions, ModelField monitorField) {

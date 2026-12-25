@@ -81,21 +81,25 @@ public class OverviewAppHandler implements BuiltinAppHandler {
         List<Map<String, Object>> records = new ArrayList<>();
         if (pageable) {
             String idCode = idFieldCode(model);
+            // 元数据不强制声明主键字段：无主键时清单取不到 id，翻了也全部丢弃，不发起无意义的 page 调用
+            if (idCode == null) return records;
             for (Map<String, String> row : listAll(appStub, request, model)) {
-                String id = idCode == null ? null : row.get(idCode);
+                // 主键字段未必在清单列里（page 只返回 list 字段，自定义 page 行形状更不可保证）：逐行防御
+                String id = row.get(idCode);
                 if (id == null) continue;
                 Map<String, String> data = invokeMonitor(appStub, request, model.code, id);
-                if (data != null) records.add(overviewRecord(model, row, id, data, fieldCodes));
+                if (data != null) records.add(overviewRecord(id, data, fieldCodes));
             }
             return records;
         }
-        // 概览模型自己的监视沿用概览请求的行 id（路径或参数），统计窗口之类的参数才能传到它自己的监视
+        // 概览模型自己的监视沿用概览请求的行 id（路径优先，?id= 兜底）；id 可承载行主键或统计窗口等取值。
+        // 注意 subRequest 只透传 id，其余查询参数不复制
         String ownId = null;
         if (model.code.equals(request.getModel())) {
             ownId = request.getId() != null ? request.getId() : request.getParameter("id");
         }
         Map<String, String> data = invokeMonitor(appStub, request, model.code, ownId);
-        if (data != null) records.add(overviewRecord(model, null, null, data, fieldCodes));
+        if (data != null) records.add(overviewRecord(null, data, fieldCodes));
         return records;
     }
 
@@ -155,21 +159,16 @@ public class OverviewAppHandler implements BuiltinAppHandler {
         return request;
     }
 
-    // 记录名取清单里的 name 字段，没有则取第一个非主键的列表字段，再没有则用主键
-    private static Map<String, Object> overviewRecord(Model model, Map<String, String> row, String id,
-                                                      Map<String, String> data, Set<String> fieldCodes) {
+    // 记录名取第一个非主键的列表字段值，没有则用主键；监视值只保留进入本概览的字段
+    private static Map<String, Object> overviewRecord(String id, Map<String, String> data, Set<String> fieldCodes) {
         Map<String, Object> record = new LinkedHashMap<>();
         Map<String, String> values = new LinkedHashMap<>();
         fieldCodes.forEach(code -> {
             String value = data.get(code);
             if (value != null) values.put(code, value);
         });
-        if (row != null) {
+        if (id != null) {
             record.put("id", id);
-            record.put("name", model.fields.stream()
-                    .filter(field -> field.list && !field.id && row.get(field.code) != null)
-                    .map(field -> row.get(field.code))
-                    .findFirst().orElse(id));
         }
         record.put("data", values);
         return record;
