@@ -14,6 +14,9 @@ import qingzhou.registry.*;
 @Component(property = HttpHandler.HANDLE_PATH + "=/app/list",
         service = {AppList.class, HttpHandler.class})
 public class AppList extends AbstractMetaHandler {
+    // 查询参数：true 时只留 instanceId/appCode/name/state（AI 名称→appCode 解析与计数用不到其余字段），页面不传、行为不变
+    public static final String BRIEF = "brief";
+
     @Reference
     private I18nService i18nService;
 
@@ -51,6 +54,11 @@ public class AppList extends AbstractMetaHandler {
             }
         });
 
+        // brief：AI 名称→appCode 解析与计数用不到 icon/描述/标签等，省略以缩减回传；页面不传、行为不变。台账/详情走静态 AppInfo.appInfo，不受影响
+        if ("true".equals(context.getParameter(BRIEF))) {
+            List<String> coreKeys = Arrays.asList(WebParameters.INSTANCE_ID, WebParameters.APP_CODE, AppInfo.NAME, AppInfo.STATE);
+            for (Map<String, Object> item : appBasicInfoList) item.keySet().retainAll(coreKeys);
+        }
         return appBasicInfoList;
     };
 
