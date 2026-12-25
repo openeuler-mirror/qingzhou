@@ -1,12 +1,16 @@
 package qingzhou.registry.ai;
 
-import java.util.Map;
+import java.util.*;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.ai.ToolService;
 import qingzhou.json.Json;
-import qingzhou.registry.web.WebParameters;
+import qingzhou.registry.I18nService;
+import qingzhou.registry.Registry;
+import qingzhou.registry.web.*;
+
+import static qingzhou.registry.ai.LedgerQueries.*;
 
 @Component(property = {
         ToolService.TOOL_LABEL + "=" + InvokeActionSkill.TOOL_LABEL,
@@ -33,12 +37,79 @@ public class InstanceAppsTool implements ToolService {
 
     @Reference
     private Json json;
+    @Reference
+    private Registry registry;
+    @Reference
+    private I18nService i18nService;
+    @Reference
+    private Instance instance;
+    @Reference
+    private AppList appList;
 
     @Override
     public String invoke(Map<String, Object> toolArgs) throws Exception {
         WebParameters params = WebParameters.of(toolArgs);
-        Object ledger = assetLedgerHandler.getFunction().apply(params);
-        return json.toJson(LedgerQueries.instanceApps(ledger,
+        Map<String, Object> ledger = AssetLedger.build(instance, appList, registry, i18nService, params);
+        return json.toJson(instanceApps(ledger,
                 params.getParameter(WebParameters.INSTANCE_ID), params.getParameter(IP)));
+    }
+
+    // 按实例 ID 或 IP 查应用清单与数量。instanceId 比 IP 精确；
+    // 同一 host 可能有多个实例（端口不同），按 IP 命中多个时全部返回，不取第一个
+    private Map<String, Object> instanceApps(Map<String, Object> ledger, String instanceId, String ip) {
+        instanceId = trimToNull(instanceId);
+        ip = trimToNull(ip);
+        Map<String, Object> result = new HashMap<>();
+        if (instanceId == null && ip == null) {
+            result.put("message", "请提供 instanceId 或 ip 参数。");
+            return result;
+        }
+
+        List<Map<String, Object>> instances = entries(ledger, AssetLedger.INSTANCES);
+        List<Map<String, Object>> apps = entries(ledger, AssetLedger.APPS);
+        List<Map<String, Object>> matched = new ArrayList<>();
+        for (Map<String, Object> instance : instances) {
+            boolean hit = instanceId != null
+                    ? instanceId.equals(instance.get(WebParameters.INSTANCE_ID))
+                    : ip.equals(instance.get(Instance.HOST));
+            if (hit) matched.add(instance);
+        }
+        result.put("matched", matched.size());
+        if (matched.isEmpty()) {
+            // 附部分现有实例供模型核对自纠，省一轮向用户反问；在线优先，上限防退化成全量列表
+            List<Map<String, Object>> onlineFirst = new ArrayList<>(instances);
+            onlineFirst.sort(Comparator.comparing(i -> !"true".equals(i.get(Instance.ONLINE))));
+            result.put("existingInstances", briefSamples(onlineFirst, WebParameters.INSTANCE_ID, Instance.HOST, Instance.PORT, Instance.ONLINE));
+            result.put("message", "未找到匹配的实例，请核对实例 ID 或 IP。existingInstances 为部分现有实例（非匹配结果），可据此纠正；完整列表调用 " + InstanceListTool.NAME + "。");
+            return result;
+        }
+        if (matched.size() > 1) {
+            result.put("message", "同一 IP 命中多个实例（端口不同），已全部返回，请分别说明。");
+        }
+
+        Map<String, List<Map<String, Object>>> appsByInstance = groupBy(apps, WebParameters.INSTANCE_ID);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> instance : matched) {
+            List<Map<String, Object>> instanceApps = appsByInstance.getOrDefault(instance.get(WebParameters.INSTANCE_ID), Collections.emptyList());
+            Map<String, Object> item = new HashMap<>();
+            item.put(WebParameters.INSTANCE_ID, instance.get(WebParameters.INSTANCE_ID));
+            item.put(Instance.HOST, instance.get(Instance.HOST));
+            item.put(Instance.PORT, instance.get(Instance.PORT));
+            item.put(Instance.ONLINE, instance.get(Instance.ONLINE));
+            item.put("appCount", instanceApps.size());
+            item.put("runningCount", countRunning(instanceApps));
+            List<Map<String, Object>> briefApps = new ArrayList<>();
+            for (Map<String, Object> app : instanceApps) {
+                Map<String, Object> brief = new HashMap<>();
+                brief.put(WebParameters.APP_CODE, app.get(WebParameters.APP_CODE));
+                brief.put(AppInfo.NAME, app.get(AppInfo.NAME));
+                brief.put(AppInfo.STATE, app.get(AppInfo.STATE));
+                briefApps.add(brief);
+            }
+            item.put("apps", briefApps);
+            items.add(item);
+        }
+        result.put("instances", items);
+        return result;
     }
 }

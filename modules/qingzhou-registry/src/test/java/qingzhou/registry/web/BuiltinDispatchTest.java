@@ -208,15 +208,8 @@ public class BuiltinDispatchTest {
     public void pageableWithId_rowsBecomeRecordsWithMonitorData() throws Exception {
         Model page2 = model("page2", new String[]{"monitor", "page"}, field("load", "ov1"));
         page2.fields.add(idField("key"));
-        ModelField label = new ModelField();
-        label.code = "label";
-        label.list = true;
-        page2.fields.add(label);
         app.models.add(page2);
-        Map<String, String> row = new HashMap<>();
-        row.put("key", "r1");
-        row.put("label", "Row One");
-        pageRows.put("page2", Collections.singletonList(row));
+        pageRows.put("page2", Collections.singletonList(Collections.singletonMap("key", "r1")));
 
         invoke.handle(request("/registry/invoke/inst1/app1/ov1/overview", null), response);
 
@@ -227,7 +220,7 @@ public class BuiltinDispatchTest {
         Assert.assertEquals(records.size(), 1);
         Map<?, ?> record = (Map<?, ?>) records.get(0);
         Assert.assertEquals(record.get("id"), "r1");
-        Assert.assertEquals(record.get("name"), "Row One", "记录名取第一个非主键的列表字段值");
+        Assert.assertFalse(record.containsKey("name"), "记录不再携带 name 字段");
         Assert.assertEquals(((Map<?, ?>) record.get("data")).get("load"), "7", "监视值只保留进入本概览的字段");
     }
 

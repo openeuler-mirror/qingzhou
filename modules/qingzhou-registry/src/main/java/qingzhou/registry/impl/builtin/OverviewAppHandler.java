@@ -159,7 +159,7 @@ public class OverviewAppHandler implements BuiltinAppHandler {
         return request;
     }
 
-    // 记录名取第一个非主键的列表字段值，没有则用主键；监视值只保留进入本概览的字段
+    // 记录只含 id（单记录模型无 id 时省略）与进入本概览的监视字段值
     private static Map<String, Object> overviewRecord(String id, Map<String, String> data, Set<String> fieldCodes) {
         Map<String, Object> record = new LinkedHashMap<>();
         Map<String, String> values = new LinkedHashMap<>();
