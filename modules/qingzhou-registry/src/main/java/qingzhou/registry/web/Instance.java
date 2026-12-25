@@ -16,7 +16,9 @@ import qingzhou.registry.Registry;
 /**
  * 实例元数据（在线 + 离线）。
  * <p>
- * GET：统一返回实例信息（在线情况、上次心跳时间、系统信息，含离线实例）；要实时心跳的调用方不要传 cache_key。
+ * GET：统一返回实例信息（在线情况、上次心跳时间、系统信息，含离线实例）。
+ * 心跳时间随心跳变化，但只有注册、应用变更才改变数据版本，所以仍支持 cache_key：
+ * 版本未变时只下发实时字段（实例编号、在线情况、上次心跳时间），系统信息等由调用方沿用上次收到的。
  * DELETE：清空离线实例记录。
  */
 @Component(property = {HttpHandler.HANDLE_PATH + "=/instance", HttpHandler.HANDLE_METHODS + "=GET,DELETE"},
@@ -62,26 +64,55 @@ public class Instance extends AbstractMetaHandler {
 
         // 统一返回实例信息（在线 + 离线），不再按 detail 参数分两档：
         // 只取 instanceId/host/port 的调用方拿到的是超集，多余字段与离线条目不影响其用途。
-        // 心跳时间每次都在变，要实时状态的调用方（实例中心）不要传 cache_key，不走缓存
         List<Map<String, Object>> result = new ArrayList<>();
         for (InstanceInfo info : instanceList) result.add(instanceInfo(info, true));
         for (InstanceInfo info : registry.getOfflineInstances()) result.add(instanceInfo(info, false));
         return result;
     };
 
-    // 本实例的编号固定为 "-"（见 Constants.LOCAL_INSTANCE_ID），它不上报心跳，视为始终在线。
-    // 台账接口复用同一 builder：实例字段统一为字符串（含 online/port 等），类型归一由前端在数据边界完成
-    static Map<String, Object> instanceInfo(InstanceInfo info, boolean online) {
-        boolean local = Constants.LOCAL_INSTANCE_ID.equals(info.getId());
+    /**
+     * cache_key 与数据版本一致：系统信息、地址、应用数都没有变化，只下发随心跳变化的实时字段；
+     * 调用方把它并入上次收到的实例信息。响应结构与未命中时一致，另带 unchanged 标记。
+     */
+    @Override
+    protected boolean onCacheHit(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
+        List<Map<String, Object>> states = new ArrayList<>();
+        for (String id : registry.getAllRemoteInstances()) {
+            InstanceInfo remote = registry.getRemoteInstance(id);
+            if (remote != null) states.add(instanceState(id, true, remote.getRefreshTime()));
+        }
+        states.add(instanceState(Constants.LOCAL_INSTANCE_ID, true, System.currentTimeMillis()));
+        for (InstanceInfo info : registry.getOfflineInstances()) {
+            states.add(instanceState(info.getId(), false, info.getRefreshTime()));
+        }
+        Map<String, Object> responseBody = new HashMap<>();
+        responseBody.put("data", states);
+        responseBody.put("unchanged", true);
+        responseBody.put(CACHE_KEY, registry.getRegistryDataVersion());
+        httpResponse.contentTypeJsonUtf8().send(json.toJson(responseBody));
+        return true;
+    }
+
+    /** 随心跳变化的实时字段：在线情况与上次心跳时间 */
+    private static Map<String, Object> instanceState(String id, boolean online, long lastHeartbeatAt) {
         Map<String, Object> item = new HashMap<>();
-        item.put(WebParameters.INSTANCE_ID, info.getId());
+        item.put(WebParameters.INSTANCE_ID, id);
+        item.put("online", String.valueOf(online));
+        item.put("lastHeartbeatAt", String.valueOf(lastHeartbeatAt));
+        return item;
+    }
+
+    // 本实例的编号固定为 "-"（见 Constants.LOCAL_INSTANCE_ID），它不上报心跳，视为始终在线。
+    // AI「资产台账」工具复用同一 builder：实例字段统一为字符串（含 online/port 等），类型归一由前端在数据边界完成
+    public static Map<String, Object> instanceInfo(InstanceInfo info, boolean online) {
+        boolean local = Constants.LOCAL_INSTANCE_ID.equals(info.getId());
+        Map<String, Object> item = instanceState(info.getId(), online,
+                local ? System.currentTimeMillis() : info.getRefreshTime());
         item.put("host", info.getHost());
         item.put("port", String.valueOf(info.getPort()));
         item.put("version", info.getPlatformVersion());
         item.put("domain", info.getDomain() == null ? "" : info.getDomain());
         item.put("local", String.valueOf(local));
-        item.put("online", String.valueOf(online));
-        item.put("lastHeartbeatAt", String.valueOf(local ? System.currentTimeMillis() : info.getRefreshTime()));
         item.put("appCount", String.valueOf(info.getAppMetas().size()));
         // 旧版本的实例没有上报系统信息，这些字段为空
         item.put("os", info.getOs());

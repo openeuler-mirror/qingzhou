@@ -19,6 +19,7 @@ import qingzhou.monitor.history.HistoryMetricsCollector;
  * <li>GET /inspection/history：全部保留记录的头部、当前设置与最近一条的 id</li>
  * <li>GET /inspection/history/&lt;id&gt;?lang：某次巡检的完整正文，标题按语言解析</li>
  * <li>DELETE /inspection/history/&lt;id&gt;：删除一条</li>
+ * <li>DELETE /inspection/history?ids=a,b,c：批量删除，响应 {deleted: 实际删除的条数}</li>
  * <li>PUT /inspection/settings：保存周期设置</li>
  * </ul>
  * 历史与设置要读盘、巡检要判定落盘，都不在网络 IO 线程上做：声明 async 后交业务线程写响应并自行收尾。
@@ -97,6 +98,10 @@ public class InspectionHandler implements HttpHandler {
                 async(response, () -> send(response, service.listRecords()));
             } else if ("POST".equals(method)) {
                 async(response, () -> record(lang, response));
+            } else if ("DELETE".equals(method)) {
+                // 批量删除：编号放在 ids 参数里，逗号分隔（与注册中心批量删除的约定一致）
+                String ids = request.getParameter("ids");
+                async(response, () -> remove(splitIds(ids), response));
             } else {
                 methodNotAllowed(response);
             }
@@ -166,6 +171,25 @@ public class InspectionHandler implements HttpHandler {
             return;
         }
         send(response, body);
+    }
+
+    /** 把逗号分隔的编号拆成列表；一个都没有时返回 400 */
+    private List<String> splitIds(String ids) {
+        if (ids == null) return Collections.emptyList();
+        List<String> result = new ArrayList<>();
+        for (String id : ids.split(",")) {
+            if (!id.trim().isEmpty()) result.add(id.trim());
+        }
+        return result;
+    }
+
+    private void remove(List<String> ids, HttpResponse response) throws Exception {
+        if (ids.isEmpty()) {
+            response.status(400).contentType(TEXT).send("\"ids\" is required");
+            return;
+        }
+        int deleted = service.delete(ids);
+        response.contentTypeJsonUtf8().send("{\"deleted\":" + deleted + "}");
     }
 
     private void remove(String id, HttpResponse response) throws Exception {

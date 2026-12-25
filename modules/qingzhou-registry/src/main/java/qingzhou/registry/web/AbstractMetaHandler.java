@@ -15,7 +15,7 @@ import java.util.function.Function;
  * 注入须写在具体组件类上：bnd 不处理父类字段上的 DS 注解，写在父类会导致字段为 null。
  */
 abstract class AbstractMetaHandler implements HttpHandler {
-    private static final String CACHE_KEY = "cache_key";
+    protected static final String CACHE_KEY = "cache_key";
 
     protected Registry registry;
     protected Json json;
@@ -24,7 +24,7 @@ abstract class AbstractMetaHandler implements HttpHandler {
 
     @Override
     public final void handle(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
-        if (isCacheHit(httpRequest, httpResponse)) return; // 是否已缓存
+        if (isCacheHit(httpRequest) && onCacheHit(httpRequest, httpResponse)) return; // 是否已缓存
 
         Map<String, Object> responseBody = new HashMap<>();
         responseBody.put("data", handleRequest(httpRequest, httpResponse));
@@ -42,15 +42,22 @@ abstract class AbstractMetaHandler implements HttpHandler {
     }
 
     // cache_key 为客户端上次收到的数据版本，与当前版本一致即数据未变更
-    private boolean isCacheHit(HttpRequest httpRequest, HttpResponse httpResponse) {
+    protected boolean isCacheHit(HttpRequest httpRequest) {
         String cacheKey = httpRequest.getParameter(CACHE_KEY);
         if (cacheKey == null) return false;
         try {
-            if (Long.parseLong(cacheKey) != registry.getRegistryDataVersion()) return false;
-            httpResponse.send("{\"success\":true}");
-            return true;
+            return Long.parseLong(cacheKey) == registry.getRegistryDataVersion();
         } catch (NumberFormatException ignored) {
             return false;
         }
+    }
+
+    /**
+     * 缓存命中的应答。默认只回复「未变更」；带实时字段的查询可覆写，改为只下发实时字段。
+     * 返回 false 表示放弃这次命中，按未命中继续取数。
+     */
+    protected boolean onCacheHit(HttpRequest httpRequest, HttpResponse httpResponse) throws Exception {
+        httpResponse.send("{\"success\":true}");
+        return true;
     }
 }

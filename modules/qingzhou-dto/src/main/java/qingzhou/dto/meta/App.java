@@ -19,7 +19,7 @@ public class App extends Base {
     public String detectedPath;
     public Long detectedPid;
 
-    // 固定顺序：qingzhou.agent.AgentInstanceManager.fingerprints 计算指纹
+    // 固定顺序：qingzhou.agent.AgentInstanceManager.fingerprintOf 计算指纹
     public final LinkedHashSet<Model> models = new LinkedHashSet<>();
     public final LinkedHashSet<Menu> menus = new LinkedHashSet<>();
     public final LinkedHashSet<I18n> i18ns = new LinkedHashSet<>();

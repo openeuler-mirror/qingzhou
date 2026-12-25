@@ -9,7 +9,6 @@ import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.annotations.*;
 import qingzhou.api.AppContext;
 import qingzhou.crypto.Crypto;
-import qingzhou.crypto.MessageDigest;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.server.HttpServer;
@@ -39,6 +38,8 @@ public class AgentInstanceManager {
     private boolean serverSslEnabled;
 
     private volatile CachedInstanceInfo cachedInstanceInfo;
+    // 本进程的系统信息（系统、CPU、内存、JVM、实例目录）：进程内不变，只读取一次
+    private volatile InstanceInfo systemInfo;
 
     @Activate
     public void start(Map<String, String> config) throws IOException {
@@ -62,14 +63,21 @@ public class AgentInstanceManager {
     }
 
     void reCacheInstanceInfo() throws Exception {
+        InstanceInfo instanceInfo = buildInstanceInfo();
+        String fingerprint = fingerprintOf(instanceInfo);
+        // 每实例独立密钥：与实例同生命周期，仅存内存并随首次注册上报；用于派生每实例密钥
+        // （registry→agent 报文加密 + 心跳续期认证），仅真实实例可凭它刷新自身。每次重新注册随机生成，不参与变更检测
+        instanceInfo.setInstanceSecret(UUID.randomUUID().toString());
+        cachedInstanceInfo = new CachedInstanceInfo(instanceInfo, fingerprint);
+    }
+
+    // 按当前配置、本地应用与系统信息组装实例信息：不含每实例密钥，注册报文与变更检测都用它
+    private InstanceInfo buildInstanceInfo() throws Exception {
         String contextPath = httpServer.getContextPath();
         InstanceInfo instanceInfo = new InstanceInfo();
         // 实例编号取自 SelfInstanceId（进程内自生成、稳定），中心以它作注册表键与 AAD 上下文；
         // 每实例密钥仍随重注册轮换，仅真实实例可凭新密钥刷新自身
         instanceInfo.setId(SelfInstanceId.id());
-        // 每实例独立密钥：与实例同生命周期，仅存内存并随首次注册上报；用于派生每实例密钥
-        // （registry→agent 报文加密 + 心跳续期认证），仅真实实例可凭它刷新自身
-        instanceInfo.setInstanceSecret(UUID.randomUUID().toString());
         instanceInfo.setHost(advertisedHost != null && !advertisedHost.trim().isEmpty() ? advertisedHost : fallbackHost);
         // 实例版本
         instanceInfo.setPlatformVersion(qzVersion);
@@ -78,12 +86,15 @@ public class AgentInstanceManager {
         instanceInfo.setSslEnabled(serverSslEnabled);
         instanceInfo.setContextPath(contextPath);
         // 实例部署的应用（按 appCode 排序，保证注册报文与指纹比对的稳定性）
-        List<AppMeta> appMetas = currentAppMetas();
-        instanceInfo.getAppMetas().addAll(appMetas);
-        // 初始化系统信息
-        instanceInfo.fillSystemInfo();
-
-        cachedInstanceInfo = new CachedInstanceInfo(instanceInfo, fingerprints(appMetas), contextPath);
+        instanceInfo.getAppMetas().addAll(currentAppMetas());
+        // 系统信息只读取一次，之后直接复用
+        if (systemInfo == null) {
+            InstanceInfo info = new InstanceInfo();
+            info.fillSystemInfo();
+            systemInfo = info;
+        }
+        instanceInfo.copySystemInfo(systemInfo);
+        return instanceInfo;
     }
 
     // 按解析后的地址属性判定而非字符串枚举："0"、hosts 别名等通配/回环变体枚举覆盖不全（实测 "0" 解析为通配）。
@@ -101,10 +112,10 @@ public class AgentInstanceManager {
     boolean instanceChanged() throws Exception {
         if (cachedInstanceInfo == null) return true;
 
-        // 按内容比较而非引用：AppMeta 的默认值等字段可能被就地修改而引用不变
-        // 前缀变更也须重注册：续期报文只带 id，中心无从得知新的回连路径
-        return !fingerprints(currentAppMetas()).equals(cachedInstanceInfo.fingerprints)
-                || !httpServer.getContextPath().equals(cachedInstanceInfo.contextPath);
+        // 按内容比较而非引用：AppMeta 的默认值等字段可能被就地修改而引用不变。
+        // 指纹覆盖整份实例信息：应用、地址、端口、访问前缀等任何一项变化都会触发重新注册，
+        // 中心随之拿到新的回连路径与元数据
+        return !fingerprintOf(buildInstanceInfo()).equals(cachedInstanceInfo.fingerprint);
     }
 
     // 以 appCode 排序收集本地应用：注册报文、实例 ID 与指纹的稳定性由此保证
@@ -126,24 +137,17 @@ public class AgentInstanceManager {
     // 并发请求（如 /icon）会读到被清空的值。
     // 序列化仍逐次执行，但只保留定长摘要：整份元数据（含 base64 图标）不再随缓存常驻两份。
     // 用 MD5 而非 SHA-256：此处只做变更检测、不做信任判定，JDK 8 上 SHA-256 无指令加速，实测比序列化本身还慢
-    private List<String> fingerprints(List<AppMeta> appMetas) throws Exception {
-        MessageDigest digest = crypto.getMessageDigest();
-        List<String> fingerprints = new ArrayList<>(appMetas.size());
-        for (AppMeta appMeta : appMetas) {
-            fingerprints.add(digest.md5(json.toJson(appMeta)));
-        }
-        return fingerprints;
+    private String fingerprintOf(InstanceInfo instanceInfo) throws Exception {
+        return crypto.getMessageDigest().md5(json.toJson(instanceInfo));
     }
 
     private static class CachedInstanceInfo {
         final InstanceInfo instanceInfo;
-        final List<String> fingerprints;
-        final String contextPath;
+        final String fingerprint;
 
-        CachedInstanceInfo(InstanceInfo instanceInfo, List<String> fingerprints, String contextPath) {
+        CachedInstanceInfo(InstanceInfo instanceInfo, String fingerprint) {
             this.instanceInfo = instanceInfo;
-            this.fingerprints = fingerprints;
-            this.contextPath = contextPath;
+            this.fingerprint = fingerprint;
         }
     }
 }

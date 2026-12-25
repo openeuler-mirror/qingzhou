@@ -10,6 +10,7 @@ import qingzhou.logger.Logger;
  * <p>
  * 上次巡检时间取历史索引第一条的 at，不额外存键，重启后不会重复执行；周期改动后最多一分钟内生效。
  * 还没有任何留存数据时不写空记录；失败只记日志，下个周期再试。
+ * 记录被全部删除后，从清空的时刻起等满一个周期再巡检（见 InspectionService#lastRecordAt），不会马上补上一条。
  */
 @Component
 public class InspectionScheduler {
