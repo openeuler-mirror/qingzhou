@@ -49,6 +49,8 @@ public class AssetLedgerSkill implements SkillService {
                 // 示例强化“一次取全量”的行为，避免模型逐实例/逐应用多次查询
                 + "【示例】\n"
                 + "- “平台一共有多少实例和应用？”→ 调一次 " + AssetLedgerTool.NAME + "，按返回的 instances/apps 计数作答，并注明是否含离线实例。\n"
-                + "- “导出全部应用清单”→ 同样只调一次 " + AssetLedgerTool.NAME + " 取全量，不要逐实例查询。";
+                + "- “导出全部应用清单”→ 同样只调一次 " + AssetLedgerTool.NAME + " 取全量，不要逐实例查询。\n"
+                // 底线管“无数据时不造数”，与【口径】互补，不重复
+                + "【底线】实例与应用的数量、地址、状态等必须取自台账返回；返回为空或调用失败时如实说明，不编造清单或凭常识补全。";
     }
 }

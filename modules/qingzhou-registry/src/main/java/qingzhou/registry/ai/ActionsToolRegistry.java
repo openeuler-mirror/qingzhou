@@ -124,9 +124,9 @@ public class ActionsToolRegistry {
                     String[] roles = c.getRoles();
                     AppStub appStub = retrieveAppStub(toolArgs);
                     String modelCode = (String) toolArgs.get(WebParameters.MODEL_CODE);
-                    // 参数缺失/应用不存在时 fail-closed：拒绝执行而非放行，防止绕过权限模型
+                    // 参数缺失/应用不存在时 fail-closed：拒绝执行而非放行，防止绕过权限模型；并给出可执行下一步供模型自纠
                     if (appStub == null || modelCode == null) {
-                        return "操作执行失败：无法定位目标应用或模型，请确认参数后重试。";
+                        return locateFailureHint(toolArgs);
                     }
 
                     boolean allowed = permissionChecker.isAllowed(appStub.getAppMeta().getApp(), modelCode, actionCode, roles);
@@ -136,7 +136,8 @@ public class ActionsToolRegistry {
                     } else {
                         audit(c.getPrincipal(), actionCode, modelCode, (String) toolArgs.get(WebParameters.DATA_ID),
                                 false, c.getClientIp(), c.getTraceId(), "forbidden", c.getUserAgent());
-                        return "操作执行失败：当前身份缺少对应工具执行权限，请检查权限配置后重试。";
+                        // 权限边界不可绕过：明确告知停止，避免模型反复换实例/换参数空试
+                        return "操作执行失败：当前身份无权执行该操作（权限不足）。这是权限边界，重试或更换实例、应用、参数都无法绕过，请向用户说明缺少权限并停止。";
                     }
                 }
             }
@@ -152,6 +153,28 @@ public class ActionsToolRegistry {
         if (instanceId == null || appCode == null || modelCode == null) return null;
 
         return registry.getAppStub(instanceId, appCode);
+    }
+
+    // 定位失败时按缺失项给出可执行的下一步，让模型自纠而非反复空试；调用方仍 fail-closed，不因此放行
+    private String locateFailureHint(Map<String, Object> toolArgs) {
+        String instanceId = (String) toolArgs.get(WebParameters.INSTANCE_ID);
+        String appCode = (String) toolArgs.get(WebParameters.APP_CODE);
+        String modelCode = (String) toolArgs.get(WebParameters.MODEL_CODE);
+        if (instanceId == null) {
+            return "操作执行失败：缺少 instanceId。请先用 " + InstanceListTool.NAME
+                    + " 按用户给出的 IP/host 查出 instanceId（本机实例 ID 固定为 -），再重试。";
+        }
+        if (appCode == null) {
+            return "操作执行失败：缺少 appCode。请先用 " + AppListTool.NAME
+                    + " 按应用名称查出 appCode 及其所属实例，再重试。";
+        }
+        if (modelCode == null) {
+            return "操作执行失败：缺少 modelCode。请先用 " + AppInfoTool.NAME
+                    + " 查看该应用的模型清单取得 modelCode，再重试。";
+        }
+        // 参数齐全却定位不到：实例不存在，或该应用未在此实例登记
+        return "操作执行失败：在实例 " + instanceId + " 上未找到应用 " + appCode + "。请用 " + InstanceListTool.NAME
+                + " 核对 instanceId（或 IP），并用 " + InstanceAppsTool.NAME + " 核对该实例上登记的应用，确认归属后再重试。";
     }
 
     private String invokeActionTool(String actionCode, Map<String, Object> toolArgs) {
