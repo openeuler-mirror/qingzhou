@@ -42,7 +42,6 @@
                     <instructions>
                         <Export-Package/>
                         <Import-Package>
-                            org.osgi.service.cm,
                             qingzhou.api,
                             qingzhou.registry,
                             qingzhou.shell,

@@ -26,10 +26,10 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @Component(immediate = true)
-public class ModelActionToolsRegistry {
+public class ActionsToolRegistry {
     // 业务字段集合：写操作的字段清单依模型而定，无法静态声明，故收敛为一个 JSON 对象字符串参数
     private static final String DATA = "data";
-    private static final String TOOL_NAME_PREFIX = "qingzhou_action_";
+    static final String TOOL_NAME_PREFIX = "qingzhou_action_";
     private static final String AI_REQUEST_PARAMETER_PAGE_NUM = "pageNum";
 
     @Reference
@@ -56,13 +56,17 @@ public class ModelActionToolsRegistry {
         AtomicInteger p = new AtomicInteger();
         Hashtable<String, String> sharedProperties = new Hashtable<>();
         sharedProperties.put(ToolService.PARAMETER_NAME + "." + p.incrementAndGet(), WebParameters.INSTANCE_ID);
-        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "应用所在的轻舟实例的 ID，每个应用都有所属的轻舟实例，只有先确定实例，才能确定应用。");
+        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "应用所在的轻舟实例的 ID。每个应用都归属于一个轻舟实例，执行任何操作前必须先确定实例："
+                + "用户给出 IP 或服务器时，先调用 " + InstanceListTool.NAME + " 按 host 匹配出 instanceId（本机实例的 ID 固定为 -）；"
+                + "同一应用可能部署在多个实例上，用户未指明实例且存在多个候选时，先向用户确认，不得擅自挑选实例。");
 
         sharedProperties.put(ToolService.PARAMETER_NAME + "." + p.incrementAndGet(), WebParameters.APP_CODE);
-        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "应用的唯一编码，该编码在同一个轻舟实例下不会重复。");
+        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "应用的唯一编码，该编码仅在同一个轻舟实例下不会重复。"
+                + "用户只给出应用名称时，先调用 " + AppListTool.NAME + " 查出 appCode 及其所属实例。");
 
         sharedProperties.put(ToolService.PARAMETER_NAME + "." + p.incrementAndGet(), WebParameters.MODEL_CODE);
-        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "模型的唯一编码，该编码在同一个应用内不会重复。");
+        sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "模型的唯一编码，该编码在同一个应用内不会重复。"
+                + "不确定编码时，先调用 " + AppInfoTool.NAME + " 查看应用的模型清单。");
 
         sharedProperties.put(ToolService.PARAMETER_NAME + "." + p.incrementAndGet(), WebParameters.DATA_ID);
         sharedProperties.put(ToolService.PARAMETER_DESCRIPTION + "." + p.get(), "模型内某条业务数据的唯一ID。如果当前调用的模型同时支持 list 和 show 两种动作，并且用户当前调用的动作不是 list（即为 show 或其他动作），那么此参数为必需参数；否则（即模型不同时具备这两种动作，或当前动作是 list），此参数为非必需参数。");
@@ -76,8 +80,11 @@ public class ModelActionToolsRegistry {
                 + "3. 如果返回内容被截断，如实说明本页有部分数据未能显示，不要推测被截断的内容，也不要为补全而重复调用工具。"
                 + "4. 回复末尾注明“第 X/Y 页”（最后一页注明“已是最后一页”），并提示用户可回复页码（如“第 2 页”或“下一页”）查看其他页；页码超出范围时，告知用户有效的页码范围。"
                 + "5. 用户指定页码后，使用相同的参数并传入 " + AI_REQUEST_PARAMETER_PAGE_NUM + " 再次调用本工具。");
-        tools.put(Constants.ACTION_CODE_SHOW, "该接口返回某模型或模型内某业务数据或资源的详细信息。");
-        tools.put(Constants.ACTION_CODE_MONITOR, "该接口用于获取某模型或模型内某业务数据或资源的实时状态，用来反映资源用量、检查系统健康、告警安全阈值等。");
+        tools.put(Constants.ACTION_CODE_SHOW, "该接口返回指定实例上指定应用的某模型或模型内某条业务数据/资源的详细信息。");
+        tools.put(Constants.ACTION_CODE_MONITOR, "该接口返回指定实例上指定应用的某模型或模型内某条业务数据/资源的实时状态，"
+                + "用于查看资源用量、检查系统健康、校验告警安全阈值等监控类问题。"
+                + "调用前必须先限定实例，再确定应用与支持 monitor 动作的模型（可用 " + IfActionExistsTool.NAME + " 检查）；"
+                + "用户要查看多个实例或多个应用的监控状态时，须按实例逐个调用后汇总回答，并说明各结果分别属于哪个实例（IP）。");
 
         tools.put(Constants.ACTION_CODE_NAMESPACE, "该接口将应用的模型切换到指定的业务域上。");
         tools.put(Constants.ACTION_CODE_CURRENT, "该接口返回应用当前使用的模型业务域。");
@@ -95,7 +102,7 @@ public class ModelActionToolsRegistry {
             properties.put(ToolService.TOOL_LABEL, InvokeActionSkill.TOOL_LABEL);
             properties.put(ToolService.TOOL_NAME, TOOL_NAME_PREFIX + actionCode);
             properties.put(ToolService.TOOL_DESCRIPTION, toolDescription);
-            ToolService systemToolService = toolArgs -> ModelActionToolsRegistry.this.invokeActionTool(actionCode, toolArgs);
+            ToolService systemToolService = toolArgs -> ActionsToolRegistry.this.invokeActionTool(actionCode, toolArgs);
             registrations.add(bundleContext.registerService(ToolService.class, systemToolService, properties));
         });
 
@@ -117,9 +124,9 @@ public class ModelActionToolsRegistry {
                     String[] roles = c.getRoles();
                     AppStub appStub = retrieveAppStub(toolArgs);
                     String modelCode = (String) toolArgs.get(WebParameters.MODEL_CODE);
-                    // 参数缺失/应用不存在时 fail-closed：拒绝执行而非放行，防止绕过权限模型
+                    // 参数缺失/应用不存在时 fail-closed：拒绝执行而非放行，防止绕过权限模型；并给出可执行下一步供模型自纠
                     if (appStub == null || modelCode == null) {
-                        return "操作执行失败：无法定位目标应用或模型，请确认参数后重试。";
+                        return locateFailureHint(toolArgs);
                     }
 
                     boolean allowed = permissionChecker.isAllowed(appStub.getAppMeta().getApp(), modelCode, actionCode, roles);
@@ -129,7 +136,8 @@ public class ModelActionToolsRegistry {
                     } else {
                         audit(c.getPrincipal(), actionCode, modelCode, (String) toolArgs.get(WebParameters.DATA_ID),
                                 false, c.getClientIp(), c.getTraceId(), "forbidden", c.getUserAgent());
-                        return "操作执行失败：当前身份缺少对应工具执行权限，请检查权限配置后重试。";
+                        // 权限边界不可绕过：明确告知停止，避免模型反复换实例/换参数空试
+                        return "操作执行失败：当前身份无权执行该操作（权限不足）。这是权限边界，重试或更换实例、应用、参数都无法绕过，请向用户说明缺少权限并停止。";
                     }
                 }
             }
@@ -145,6 +153,28 @@ public class ModelActionToolsRegistry {
         if (instanceId == null || appCode == null || modelCode == null) return null;
 
         return registry.getAppStub(instanceId, appCode);
+    }
+
+    // 定位失败时按缺失项给出可执行的下一步，让模型自纠而非反复空试；调用方仍 fail-closed，不因此放行
+    private String locateFailureHint(Map<String, Object> toolArgs) {
+        String instanceId = (String) toolArgs.get(WebParameters.INSTANCE_ID);
+        String appCode = (String) toolArgs.get(WebParameters.APP_CODE);
+        String modelCode = (String) toolArgs.get(WebParameters.MODEL_CODE);
+        if (instanceId == null) {
+            return "操作执行失败：缺少 instanceId。请先用 " + InstanceListTool.NAME
+                    + " 按用户给出的 IP/host 查出 instanceId（本机实例 ID 固定为 -），再重试。";
+        }
+        if (appCode == null) {
+            return "操作执行失败：缺少 appCode。请先用 " + AppListTool.NAME
+                    + " 按应用名称查出 appCode 及其所属实例，再重试。";
+        }
+        if (modelCode == null) {
+            return "操作执行失败：缺少 modelCode。请先用 " + AppInfoTool.NAME
+                    + " 查看该应用的模型清单取得 modelCode，再重试。";
+        }
+        // 参数齐全却定位不到：实例不存在，或该应用未在此实例登记
+        return "操作执行失败：在实例 " + instanceId + " 上未找到应用 " + appCode + "。请用 " + InstanceListTool.NAME
+                + " 核对 instanceId（或 IP），并用 " + InstanceAppsTool.NAME + " 核对该实例上登记的应用，确认归属后再重试。";
     }
 
     private String invokeActionTool(String actionCode, Map<String, Object> toolArgs) {

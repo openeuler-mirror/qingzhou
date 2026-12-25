@@ -67,6 +67,7 @@ public class AppDriver implements BundleActivator {
         if (!appContext.isPlaceholder) {
             appContext.qingzhouApp = (QingzhouApp) Class.forName(appMeta.getApp().className).getDeclaredConstructor().newInstance();
             initAppModels();
+            validateOverviewFields();
         }
 
         appContext.start();
@@ -260,8 +261,6 @@ public class AppDriver implements BundleActivator {
                 throw new RuntimeException(e);
             }
         });
-
-        validateOverviewFields();
     }
 
     static String resolveActionKey(Model model, ModelAction action) {
@@ -269,7 +268,7 @@ public class AppDriver implements BundleActivator {
     }
 
     // 概览标注只影响展示：标注错误只记录，不剔除也不阻断应用启动；
-    // 指向不存在或不是概览的模型时，该字段不会出现在任何概览页上
+    // 错误标注不会出现在任何概览页上——兜底在中心侧 fail-closed 闸门：目标模型不存在或没有 overview 动作时请求一律被拒
     private void validateOverviewFields() {
         Set<String> overviewModels = new HashSet<>();
         appContext.modelInstances.forEach((model, instance) -> {
@@ -278,14 +277,16 @@ public class AppDriver implements BundleActivator {
         for (Model model : appMeta.getApp().models) {
             for (ModelField field : model.fields) {
                 for (String code : field.overview) {
-                    if (code == null || code.isEmpty()) continue;
+                    if (code == null || code.trim().isEmpty()) continue;
                     if (field.field_type != FieldType.monitor) {
-                        logOverviewIssue("overview requires monitor field, field: " + model.code + "." + field.code, null);
+                        logOverviewIssue("overview requires monitor field, field: " + model.code + "." + field.code);
                         break;
                     }
                     if (!overviewModels.contains(code)) {
-                        logOverviewIssue("overview references unknown overview model: " + model.code + "." + field.code
-                                + " -> " + code, null);
+                        // 区分两类错误：模型不存在多为拼写错误；模型存在但不是概览多为忘了实现 Overview 接口
+                        boolean exists = appMeta.getApp().models.stream().anyMatch(m -> m.code.equals(code));
+                        logOverviewIssue("overview references " + (exists ? "non-overview model: " : "unknown model: ")
+                                + model.code + "." + field.code + " -> " + code);
                     }
                 }
             }
@@ -293,16 +294,14 @@ public class AppDriver implements BundleActivator {
     }
 
     // 概览只用于展示：日志能力缺失时放弃记录，不得反过来阻断应用启动
-    private void logOverviewIssue(String message, Throwable error) {
+    private void logOverviewIssue(String message) {
         try {
             Logger logger = getService(Logger.class, null);
             if (logger == null) {
-                if (error != null) error.printStackTrace();
-                else System.err.println(message);
+                System.err.println(message);
                 return;
             }
-            if (error == null) logger.warn(message);
-            else logger.warn(message, error);
+            logger.warn(message);
         } catch (Exception ignored) {
             // 记录失败不影响主流程
         }

@@ -1,18 +1,17 @@
 package qingzhou.registry.impl;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
-import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.annotations.*;
 import qingzhou.common.Logs;
 import qingzhou.dto.meta.AppMeta;
 import qingzhou.dto.meta.InstanceInfo;
 import qingzhou.http.client.HttpClient;
+import qingzhou.http.server.HttpServer;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.api.Metric;
@@ -24,7 +23,7 @@ import qingzhou.registry.web.Invoke;
         property = MetricProvider.PROVIDER_ID + "=" + Constants.METRIC_PROVIDER_ID)
 public class RegistryImpl implements Registry, MetricProvider {
     @Reference
-    private ConfigurationAdmin configAdmin;
+    private HttpServer httpServer;
     @Reference
     Logger logger;
     @Reference
@@ -127,26 +126,7 @@ public class RegistryImpl implements Registry, MetricProvider {
                 localInstanceInfo.setPlatformVersion(qzVersion);
                 localInstanceInfo.fillSystemInfo();
                 localInstanceInfo.setHost("localhost");
-
-                // 实例端口
-                try {
-                    Dictionary<String, Object> httpServerConfig = configAdmin.getConfiguration("qingzhou-http-server", null).getProperties();
-                    if (httpServerConfig == null) { // 配置缺失不阻断实例列表：端口留空由调用方按未就绪处理
-                        logger.warn("missing configuration: qingzhou-http-server");
-                    } else {
-                        Object port = httpServerConfig.get("port");
-                        if (port != null) {
-                            try {
-                                localInstanceInfo.setPort(Integer.parseInt(String.valueOf(port)));
-                            } catch (NumberFormatException e) {
-                                // 端口缺失/非法不阻断实例列表：端口留默认值由调用方按未就绪处理
-                                logger.warn("illegal qingzhou-http-server port: " + port);
-                            }
-                        }
-                    }
-                } catch (IOException e) {
-                    throw new RuntimeException(e);
-                }
+                localInstanceInfo.setPort(httpServer.getPort()); // 实例端口
             }
             return localInstanceInfo;
         }

@@ -9,7 +9,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
-import org.osgi.service.component.annotations.*;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Reference;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.monitor.MetricTextRegistry;
@@ -388,7 +389,9 @@ public class InspectionService {
     /**
      * 删除一条记录（正文与索引一起删）；记录不存在时返回 false
      */
-    /** 删除一条记录；记录不存在时返回 false */
+    /**
+     * 删除一条记录；记录不存在时返回 false
+     */
     boolean delete(String id) throws Exception {
         return delete(Collections.singletonList(id)) > 0;
     }
@@ -437,7 +440,7 @@ public class InspectionService {
     // ------------------------------------------------------------------ 内部
 
     private Map<String, Object> recordHead(String trigger, long from, long to, long intervalMillis,
-                                     Map<String, Object> data, List<Map<String, Object>> items) {
+                                           Map<String, Object> data, List<Map<String, Object>> items) {
         int critical = 0;
         int warn = 0;
         int stale = 0;

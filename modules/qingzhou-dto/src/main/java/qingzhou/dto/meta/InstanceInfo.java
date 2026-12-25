@@ -1,10 +1,10 @@
 package qingzhou.dto.meta;
 
-import qingzhou.common.OsMemory;
-
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.List;
+
+import qingzhou.common.OsMemory;
 
 public class InstanceInfo {
     // 续期写入与健康检查读取跨线程，须保证可见性；仅 registry 写入，不参与 JSON 收发
@@ -63,20 +63,6 @@ public class InstanceInfo {
         jvmVersion = System.getProperty("java.version");
         javaHome = System.getProperty("java.home");
         home = System.getProperty("qingzhou.instance");
-    }
-
-    /**
-     * 系统信息在一个进程内不会变化，agent 只读取一次；之后重新组装实例信息时从上次读取的结果复制，不再重复读取。
-     */
-    public void copySystemInfo(InstanceInfo source) {
-        os = source.os;
-        cpuCores = source.cpuCores;
-        totalMemoryBytes = source.totalMemoryBytes;
-        pid = source.pid;
-        jvmVendor = source.jvmVendor;
-        jvmVersion = source.jvmVersion;
-        javaHome = source.javaHome;
-        home = source.home;
     }
 
     public String getId() {

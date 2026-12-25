@@ -48,7 +48,7 @@ public class McpSkillRegistry {
             Hashtable<String, Object> properties = new Hashtable<>();
             properties.put(SkillService.SKILL_NAME, server.id);
             properties.put(SkillService.SKILL_DESCRIPTION, description(server));
-            properties.put(Constants.IS_MCP_SKILL, Boolean.TRUE);
+            properties.put(Constants.IS_MCP_CONNECTOR, Boolean.TRUE);
             registrations.add(bundleContext.registerService(SkillService.class, skill, properties));
         }
     }

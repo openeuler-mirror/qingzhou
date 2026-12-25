@@ -9,7 +9,6 @@ import qingzhou.common.Configs;
 import qingzhou.http.server.*;
 import qingzhou.json.Json;
 import qingzhou.logger.Logger;
-import qingzhou.monitor.history.HistoryMetricsCollector;
 
 /**
  * 系统巡检接口。同一个 handler 按请求路径与方法分发——注册路径只能有一个：父子路径重叠会在注册期冲突。
@@ -36,8 +35,6 @@ public class InspectionHandler implements HttpHandler {
     // 写操作（改设置/触发巡检/删记录）的角色闸门：未声明即拒绝，与 audit_roles/shell_roles 同口径；读接口保持开放
     private Set<String> inspectionRoles;
 
-    @Reference
-    private HistoryMetricsCollector collector;
     @Reference
     private InspectionService service;
     @Reference
@@ -141,14 +138,14 @@ public class InspectionHandler implements HttpHandler {
     }
 
     /**
-     * 按响应里实际生效的窗口（不超过留存时长）做判定
+     * 按响应里实际生效的窗口（不超过留存时长）做判定；采集口径直接取响应里的 intervalMillis
      */
     private void evaluate(Map<String, Object> body) {
         List<Map<String, Object>> items = InspectionService.itemsOf(body.get("items"));
         InspectionEvaluator.evaluate(items, new InspectionEvaluator.Context(
                 number(body.get("from"), 0),
                 number(body.get("to"), System.currentTimeMillis()),
-                collector.intervalMillis(),
+                number(body.get("intervalMillis"), 0),
                 number(body.get("collectedAt"), 0)));
     }
 
@@ -284,10 +281,6 @@ public class InspectionHandler implements HttpHandler {
         return "";
     }
 
-    private static long number(Object value, long defaultValue) {
-        return value instanceof Number ? ((Number) value).longValue() : defaultValue;
-    }
-
     private static long parse(String raw, long defaultValue) {
         if (raw == null || raw.trim().isEmpty()) return defaultValue;
         try {
@@ -295,5 +288,9 @@ public class InspectionHandler implements HttpHandler {
         } catch (NumberFormatException e) {
             return defaultValue;
         }
+    }
+
+    private static long number(Object value, long defaultValue) {
+        return value instanceof Number ? ((Number) value).longValue() : defaultValue;
     }
 }
