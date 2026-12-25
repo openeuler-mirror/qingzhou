@@ -63,6 +63,8 @@ public class InspectionService {
     // 巡检与读写共用一把锁：定时与手动不会并发执行，索引与正文不会被写花
     private final Object lock = new Object();
     private volatile Settings settings;
+    // 记录被全部删除的时刻（0 表示没有删过）：调度据此等满一个周期再巡检，不会因为没有记录就立刻补上一条
+    private volatile long clearedAt;
 
     /**
      * 周期巡检设置：默认开启、默认周期 6 小时（等于默认留存时长）、默认保留 200 条
@@ -386,31 +388,45 @@ public class InspectionService {
     /**
      * 删除一条记录（正文与索引一起删）；记录不存在时返回 false
      */
+    /** 删除一条记录；记录不存在时返回 false */
     boolean delete(String id) throws Exception {
+        return delete(Collections.singletonList(id)) > 0;
+    }
+
+    /**
+     * 批量删除记录，返回实际删掉的条数（不存在的编号不计）。
+     * 删完一条记录都不剩时记下时刻：定时巡检从这个时刻起等满一个周期，不会因为「没有记录」马上补一条。
+     */
+    int delete(Collection<String> ids) throws Exception {
+        Set<String> targets = new HashSet<>(ids);
         synchronized (lock) {
             List<Map<String, Object>> index = index();
-            boolean removed = false;
+            int removed = 0;
             for (int i = index.size() - 1; i >= 0; i--) {
-                if (id.equals(String.valueOf(index.get(i).get("id")))) {
+                if (targets.remove(String.valueOf(index.get(i).get("id")))) {
                     index.remove(i);
-                    removed = true;
+                    removed++;
                 }
             }
-            if (!removed) return false;
+            if (removed == 0) return 0;
             store().put(KEY_INDEX, json.toJson(index));
-            store().delete(BODY_PREFIX + id);
-            return true;
+            for (String id : ids) {
+                store().delete(BODY_PREFIX + id);
+            }
+            if (index.isEmpty()) clearedAt = System.currentTimeMillis();
+            return removed;
         }
     }
 
     /**
-     * 上次巡检时间（索引第一条的 at）；没有记录或读取失败时为 0，调度据此判断是否到点
+     * 上次巡检时间（索引第一条的 at）；没有记录时取记录被全部删除的时刻，
+     * 调度据此判断是否到点：刚清空的历史要等满一个周期，不会立刻补一条
      */
     long lastRecordAt() {
         try {
             synchronized (lock) {
                 List<Map<String, Object>> index = index();
-                return index.isEmpty() ? 0 : number(index.get(0).get("at"));
+                return index.isEmpty() ? clearedAt : number(index.get(0).get("at"));
             }
         } catch (Exception e) {
             logger.warn("读取巡检历史索引失败: " + e);

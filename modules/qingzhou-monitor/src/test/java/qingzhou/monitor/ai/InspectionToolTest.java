@@ -5,6 +5,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -33,6 +35,8 @@ public class InspectionToolTest {
     private static final Method RESET;
     private static final Method APPEND;
     private static final Method RECORD;
+    private static final Method DELETE;
+    private static final Method LAST_RECORD_AT;
 
     static {
         try {
@@ -42,9 +46,48 @@ public class InspectionToolTest {
             APPEND.setAccessible(true);
             RECORD = InspectionService.class.getDeclaredMethod("record", String.class, String.class);
             RECORD.setAccessible(true);
+            DELETE = InspectionService.class.getDeclaredMethod("delete", Collection.class);
+            DELETE.setAccessible(true);
+            LAST_RECORD_AT = InspectionService.class.getDeclaredMethod("lastRecordAt");
+            LAST_RECORD_AT.setAccessible(true);
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
+    }
+
+    private static String idOf(Map<String, Object> recorded) {
+        return String.valueOf(map(recorded.get("record")).get("id"));
+    }
+
+    private static long lastRecordAt(InspectionService service) throws Exception {
+        try {
+            return (Long) LAST_RECORD_AT.invoke(service);
+        } catch (InvocationTargetException e) {
+            if (e.getCause() instanceof Exception) throw (Exception) e.getCause();
+            throw e;
+        }
+    }
+
+    @Test
+    public void deleteBatch_countsExistingIdsOnly_andClearingAllPausesSchedule() throws Exception {
+        Fixture f = new Fixture();
+        f.appendLabeled("appA", "m1", 10);
+        String first = idOf(record(f.service));
+        f.appendLabeled("appA", "m1", 10);
+        String second = idOf(record(f.service));
+        long before = System.currentTimeMillis();
+
+        int deleted = (Integer) DELETE.invoke(f.service, Arrays.asList(first, "not-exist"));
+        Assert.assertEquals(deleted, 1);
+        Assert.assertEquals(listOf(f.service.listRecords().get("records")).size(), 1);
+        Assert.assertEquals(listOf(f.service.listRecords().get("records")).get(0).get("id"), second);
+        Assert.assertTrue(lastRecordAt(f.service) > 0, "还有记录时按最近一条的巡检时间算");
+
+        // 全部删除：调度起点改为清空时刻，不会因为「没有记录」被当成从未巡检过而立刻补一条
+        Assert.assertEquals((Integer) DELETE.invoke(f.service, Collections.singletonList(second)), Integer.valueOf(1));
+        long clearedAt = lastRecordAt(f.service);
+        Assert.assertTrue(clearedAt >= before && clearedAt <= System.currentTimeMillis());
+        Assert.assertEquals((Integer) DELETE.invoke(f.service, Collections.singletonList(second)), Integer.valueOf(0));
     }
 
     // record 为包级写操作，跨包经反射调用，不为测试开放写 API

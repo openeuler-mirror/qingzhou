@@ -102,12 +102,12 @@ public class AppInfo extends AbstractMetaHandler {
     }
 
     /**
-     * 应用基础字段的唯一拼装处：应用列表、应用详情与资产台账共用，
+     * 应用基础字段的唯一拼装处：应用列表、应用详情与 AI「资产台账」工具共用，
      * 避免各自翻译、各自拆标签导致字段口径漂移（如详情缺少标签与运行状态）。
      * 输出：实例编号、应用编码、图标名或路径、名称、描述、标签（逗号分隔）、探测路径、运行状态；
      * 图标内容不在这里，客户端另行请求 /-/icon。
      */
-    static Map<String, Object> appInfo(String instanceId, App app, I18nService i18nService, String lang, AppStubLocal localStub, boolean online) {
+    public static Map<String, Object> appInfo(String instanceId, App app, I18nService i18nService, String lang, AppStubLocal localStub, boolean online) {
         Map<String, Object> info = new HashMap<>();
         info.put(WebParameters.INSTANCE_ID, instanceId);
         info.put(WebParameters.APP_CODE, app.code);
