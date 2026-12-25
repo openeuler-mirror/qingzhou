@@ -10,6 +10,7 @@ import org.osgi.framework.*;
 import org.osgi.service.cm.Configuration;
 import org.osgi.service.cm.ConfigurationAdmin;
 import qingzhou.api.*;
+import qingzhou.api.action.Overview;
 import qingzhou.common.FileUtil;
 import qingzhou.crypto.Crypto;
 import qingzhou.dto.meta.*;
@@ -259,9 +260,51 @@ public class AppDriver implements BundleActivator {
                 throw new RuntimeException(e);
             }
         });
+
+        validateOverviewFields();
     }
 
     static String resolveActionKey(Model model, ModelAction action) {
         return model.code + "->" + action.code;
+    }
+
+    // 概览标注只影响展示：标注错误只记录，不剔除也不阻断应用启动；
+    // 指向不存在或不是概览的模型时，该字段不会出现在任何概览页上
+    private void validateOverviewFields() {
+        Set<String> overviewModels = new HashSet<>();
+        appContext.modelInstances.forEach((model, instance) -> {
+            if (instance instanceof Overview) overviewModels.add(model.code);
+        });
+        for (Model model : appMeta.getApp().models) {
+            for (ModelField field : model.fields) {
+                for (String code : field.overview) {
+                    if (code == null || code.isEmpty()) continue;
+                    if (field.field_type != FieldType.monitor) {
+                        logOverviewIssue("overview requires monitor field, field: " + model.code + "." + field.code, null);
+                        break;
+                    }
+                    if (!overviewModels.contains(code)) {
+                        logOverviewIssue("overview references unknown overview model: " + model.code + "." + field.code
+                                + " -> " + code, null);
+                    }
+                }
+            }
+        }
+    }
+
+    // 概览只用于展示：日志能力缺失时放弃记录，不得反过来阻断应用启动
+    private void logOverviewIssue(String message, Throwable error) {
+        try {
+            Logger logger = getService(Logger.class, null);
+            if (logger == null) {
+                if (error != null) error.printStackTrace();
+                else System.err.println(message);
+                return;
+            }
+            if (error == null) logger.warn(message);
+            else logger.warn(message, error);
+        } catch (Exception ignored) {
+            // 记录失败不影响主流程
+        }
     }
 }

@@ -64,6 +64,17 @@ public class ConversationStoreImplTest {
     }
 
     @Test
+    public void renameBeyondPerUserLimit_archivesOldest() throws Exception {
+        ConversationStoreImpl store = MemoryTestSupport.newStore(MemoryTestSupport.config(1));
+        Assert.assertTrue(store.rename("alice", "conv-1", "标题一"));
+        Assert.assertTrue(store.rename("alice", "conv-2", "标题二"));
+
+        Assert.assertEquals(store.catalog().activeOf("alice"), 1, "rename 创建的会话须计入每用户配额");
+        Assert.assertTrue(store.catalog().get("conv-1").archived, "超限时最旧会话应被归档而非放任超限");
+        Assert.assertFalse(store.catalog().get("conv-2").archived);
+    }
+
+    @Test
     public void persistFailure_storeUserMessage_throws() throws Exception {
         StoreFactory failing = new StoreFactory() {
             @Override

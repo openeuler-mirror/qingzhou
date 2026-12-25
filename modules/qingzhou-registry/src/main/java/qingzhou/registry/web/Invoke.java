@@ -1,35 +1,29 @@
 package qingzhou.registry.web;
 
-import org.osgi.service.component.annotations.*;
-import qingzhou.api.InputType;
-import qingzhou.common.ExpiredFileCleaner;
-import qingzhou.common.Logs;
-import qingzhou.dto.RequestImpl;
-import qingzhou.dto.ResponseImpl;
-import qingzhou.dto.meta.App;
-import qingzhou.dto.meta.Model;
-import qingzhou.dto.meta.ModelField;
-import qingzhou.http.server.HttpHandler;
-import qingzhou.http.server.HttpRequest;
-import qingzhou.http.server.HttpResponse;
-import qingzhou.json.Json;
-import qingzhou.logger.Logger;
-import qingzhou.logger.audit.AuditEvent;
-import qingzhou.logger.audit.AuditLogger;
-import qingzhou.monitor.api.Metric;
-import qingzhou.monitor.api.MetricProvider;
-import qingzhou.registry.AppStub;
-import qingzhou.registry.Constants;
-import qingzhou.registry.PermissionChecker;
-import qingzhou.registry.Registry;
-import qingzhou.registry.impl.builtin.BuiltinAppHandler;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+
+import org.osgi.service.component.annotations.*;
+import qingzhou.api.FieldType;
+import qingzhou.api.InputType;
+import qingzhou.common.ExpiredFileCleaner;
+import qingzhou.common.Logs;
+import qingzhou.dto.RequestImpl;
+import qingzhou.dto.ResponseImpl;
+import qingzhou.dto.meta.*;
+import qingzhou.http.server.*;
+import qingzhou.json.Json;
+import qingzhou.logger.Logger;
+import qingzhou.logger.audit.AuditEvent;
+import qingzhou.logger.audit.AuditLogger;
+import qingzhou.monitor.api.Metric;
+import qingzhou.monitor.api.MetricProvider;
+import qingzhou.registry.*;
+import qingzhou.registry.impl.builtin.BuiltinAppHandler;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=/invoke", HttpHandler.HANDLE_METHODS + "=POST",
@@ -43,6 +37,9 @@ public class Invoke implements HttpHandler, MetricProvider {
     // 参数表上限：单个请求体可解析出百万级小参数（每条目数十字节开销），须限数量与单值长度
     private static final int MAX_PARAMETERS = 1000;
     private static final int MAX_PARAMETER_CHARS = 1024 * 1024;
+    // 概览组合取多条记录模型的清单：单页条数与内置列表动作的单页上限一致，总页数设上限防止异常数据下无限翻页
+    private static final int OVERVIEW_PAGE_SIZE = 100;
+    private static final int MAX_OVERVIEW_PAGES = 1000;
 
     @Reference
     private Registry registry;
@@ -112,6 +109,10 @@ public class Invoke implements HttpHandler, MetricProvider {
             sendResponse(prepared.request, httpResponse);
             return;
         }
+        if (composeOverview(prepared.app, prepared.request)) { // 概览由注册中心组合各模型数据，各模型权限已逐个校验
+            sendResponse(prepared.request, httpResponse);
+            return;
+        }
 
         boolean audited = isAuditable(prepared.request);
         try {
@@ -156,6 +157,149 @@ public class Invoke implements HttpHandler, MetricProvider {
     // 只审计非只读动作：自定义动作无法判定读写，按写操作保守处理。系统内置请求在 handle 中已提前返回
     private static boolean isAuditable(RequestImpl request) {
         return !Constants.READ_ONLY_ACTIONS.contains(request.getAction());
+    }
+
+    // 概览不进应用侧分发：按字段标注找出进入这个概览的模型，逐个按该模型自己的 monitor / page 角色校验后取数，
+    // 一次返回「模型 → 记录 → 字段值」。无权的模型与取数失败的模型不返回，不影响其他模型
+    private boolean composeOverview(AppStub appStub, RequestImpl request) {
+        if (!Constants.ACTION_CODE_OVERVIEW.equals(request.getAction())) return false;
+
+        App app = appStub.getAppMeta().getApp();
+        String overviewCode = request.getModel();
+        String[] roles = request.getRoles();
+        Map<String, Object> models = new LinkedHashMap<>();
+        List<String> denied = new ArrayList<>();
+        for (Model model : app.models) {
+            Set<String> fieldCodes = overviewFieldCodes(model, overviewCode);
+            // 没有监视动作的模型没有数据来源，标注了也取不到数
+            if (fieldCodes.isEmpty() || !hasAction(model, Constants.ACTION_CODE_MONITOR)) continue;
+            if (!permissionChecker.isAllowed(app, model.code, Constants.ACTION_CODE_MONITOR, roles)) {
+                denied.add(model.code);
+                continue;
+            }
+            // 多条记录模型要先能列出清单才能逐条取监视
+            boolean pageable = hasAction(model, Constants.ACTION_CODE_PAGE);
+            if (pageable && !permissionChecker.isAllowed(app, model.code, Constants.ACTION_CODE_PAGE, roles)) {
+                denied.add(model.code);
+                continue;
+            }
+
+            // 概览模型自己的监视沿用概览请求的行 id（路径或参数），统计窗口之类的参数才能传到它自己的监视
+            String ownId = model.code.equals(overviewCode) ? request.getId() : null;
+            if (model.code.equals(overviewCode) && ownId == null) ownId = request.getParameter("id");
+            List<Map<String, Object>> records = new ArrayList<>();
+            try {
+                if (pageable) {
+                    String idCode = idFieldCode(model);
+                    for (Map<String, String> row : listAll(appStub, request, model)) {
+                        String id = idCode == null ? null : row.get(idCode);
+                        if (id == null) continue;
+                        Map<String, String> data = invokeMonitor(appStub, request, model.code, id);
+                        if (data != null) records.add(overviewRecord(model, row, id, data, fieldCodes));
+                    }
+                } else {
+                    Map<String, String> data = invokeMonitor(appStub, request, model.code, ownId);
+                    if (data != null) records.add(overviewRecord(model, null, null, data, fieldCodes));
+                }
+            } catch (Throwable e) {
+                logger.warn("overview model failed, model: " + model.code, e);
+                continue;
+            }
+            models.put(model.code, Collections.singletonMap("records", records));
+        }
+        // denied：当前用户无权访问的模型，前端据此不显示也不提示加载失败；取数失败的模型两边都不在
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("models", models);
+        result.put("denied", denied);
+        request.getResponse().data(result);
+        return true;
+    }
+
+    // 概览模型自己的监视字段始终显示在自己的概览页；其他模型只取标注了该概览的监视字段
+    private static Set<String> overviewFieldCodes(Model model, String overviewCode) {
+        Set<String> codes = new LinkedHashSet<>();
+        model.fields.forEach(field -> {
+            if (field.field_type != FieldType.monitor) return;
+            if (model.code.equals(overviewCode) || Arrays.asList(field.overview).contains(overviewCode))
+                codes.add(field.code);
+        });
+        return codes;
+    }
+
+    private static boolean hasAction(Model model, String actionCode) {
+        for (ModelAction action : model.actions) {
+            if (action.code.equals(actionCode)) return true;
+        }
+        return false;
+    }
+
+    private static String idFieldCode(Model model) {
+        for (ModelField field : model.fields) {
+            if (field.id) return field.code;
+        }
+        return null;
+    }
+
+    // 多条记录模型按页取到不满一页为止；单页上限与应用内置列表动作一致
+    private List<Map<String, String>> listAll(AppStub appStub, RequestImpl source, Model model) throws Throwable {
+        List<Map<String, String>> rows = new ArrayList<>();
+        for (int pageNum = 1; pageNum <= MAX_OVERVIEW_PAGES; pageNum++) {
+            RequestImpl request = subRequest(source, model.code, Constants.ACTION_CODE_PAGE, null);
+            request.setParameter(Constants.WEB_REQUEST_PARAMETER_PAGE_NUM, String.valueOf(pageNum));
+            request.setParameter(Constants.WEB_REQUEST_PARAMETER_PAGE_SIZE, String.valueOf(OVERVIEW_PAGE_SIZE));
+            appStub.invokeApp(request);
+            Object data = request.getResponse().getData();
+            List<Map<String, String>> page = data instanceof Map ? (List<Map<String, String>>) ((Map<?, ?>) data).get("data") : null;
+            if (page == null || page.isEmpty()) break;
+            rows.addAll(page);
+            if (page.size() < OVERVIEW_PAGE_SIZE) break;
+        }
+        return rows;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, String> invokeMonitor(AppStub appStub, RequestImpl source, String modelCode, String id) throws Throwable {
+        RequestImpl request = subRequest(source, modelCode, Constants.ACTION_CODE_MONITOR, id);
+        appStub.invokeApp(request);
+        Object data = request.getResponse().getData();
+        return data instanceof Map ? (Map<String, String>) data : null;
+    }
+
+    // 子请求沿用当前用户与实例：应用侧据此按与单独请求相同的方式返回数据
+    private static RequestImpl subRequest(RequestImpl source, String modelCode, String actionCode, String id) {
+        RequestImpl request = new RequestImpl();
+        request.setPrincipal(source.getPrincipal());
+        request.setRoles(source.getRoles());
+        request.setInstance(source.getInstance());
+        request.setApp(source.getApp());
+        request.setModel(modelCode);
+        request.setAction(actionCode);
+        request.setId(id);
+        return request;
+    }
+
+    // 记录名取清单里的 name 字段，没有则取第一个非主键的列表字段，再没有则用主键
+    private static Map<String, Object> overviewRecord(Model model, Map<String, String> row, String id,
+                                                      Map<String, String> data, Set<String> fieldCodes) {
+        Map<String, Object> record = new LinkedHashMap<>();
+        Map<String, String> values = new LinkedHashMap<>();
+        fieldCodes.forEach(code -> {
+            String value = data.get(code);
+            if (value != null) values.put(code, value);
+        });
+        if (row != null) {
+            record.put("id", id);
+            record.put("name", recordName(model, row, id));
+        }
+        record.put("data", values);
+        return record;
+    }
+
+    private static String recordName(Model model, Map<String, String> row, String id) {
+        for (ModelField field : model.fields) {
+            if (field.list && !field.id && row.get(field.code) != null) return row.get(field.code);
+        }
+        return id;
     }
 
     private void audit(RequestImpl request, boolean success, String detail, HttpRequest httpRequest) {

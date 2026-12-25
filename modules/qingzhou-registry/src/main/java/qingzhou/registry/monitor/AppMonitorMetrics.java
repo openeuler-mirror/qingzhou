@@ -36,7 +36,7 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
 
     // 采集失败按阶段计数：抓取是只读观测面，单目标失败不得打断整次抓取，失败以 counter 暴露而非静默
     private final Map<String, AtomicLong> errors = new ConcurrentHashMap<>();
-    // 仅保留失败目标：key -> 上次失败的 stub 与连续次数，仅轮询线程读写；未出现的目标随每轮重建丢弃
+    // 仅保留失败目标：key -> 上次失败的目标与连续次数，仅轮询线程读写；未出现的目标随每轮重建丢弃
     private Map<String, Failure> failuresByTarget = Collections.emptyMap();
 
     @Activate
@@ -72,12 +72,12 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
                 // TODO 分页模式（记录型）的模型暂不采集，直接跳过：记录型需按 id 逐条取数，分页实现评估后再开启
                 boolean isPageable = model.actions.stream().anyMatch(action -> Constants.ACTION_CODE_PAGE.equals(action.code));
                 if (isMonitorable && !isPageable) {
-                    String key = targetKey(app, model);
-                    Failure failure = failuresByTarget.get(key);
-                    if (failure != null && failure.stub == stub) {
-                        currentFailures.put(key, failure);
+                    Target target = new Target(app, model, stub);
+                    Failure failure = failuresByTarget.get(target.key);
+                    if (failure != null && target.equals(failure.target)) {
+                        currentFailures.put(target.key, failure);
                     }
-                    targets.add(new Target(app, model, stub));
+                    targets.add(target);
                 }
             }
         }
@@ -129,14 +129,13 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
             return;
         }
         Failure previous = failuresByTarget.get(target.key);
-        long count = previous != null && previous.stub == target.stub ? previous.count + 1 : 1;
-        failuresByTarget.put(target.key, new Failure(target.stub, count));
+        long count = previous != null && target.equals(previous.target) ? previous.count + 1 : 1;
+        failuresByTarget.put(target.key, new Failure(target, count));
     }
 
     @Override
-    protected Set<Metric> additionalMetrics(int targetCount) {
+    protected Set<Metric> additionalMetrics() {
         Set<Metric> metrics = new HashSet<>();
-        metrics.add(Metric.of("monitor_targets", targetCount, Metric.Type.GAUGE));
         errors.forEach((stage, count) -> metrics.add(Metric.of("monitor_errors_total", count.get(),
                 Metric.Type.COUNTER, Collections.singletonMap("stage", stage))));
         failuresByTarget.forEach((key, failure) -> metrics.add(Metric.of("monitor_target_failures", failure.count,
@@ -184,32 +183,40 @@ public class AppMonitorMetrics extends SnapshotPoller<AppMonitorMetrics.Target> 
         target.isFailed = true;
     }
 
-    private static String targetKey(String app, Model model) {
-        return app + "/" + model.code;
-    }
-
     private static final class Failure {
-        final AppStub stub;
+        final Target target;
         final long count;
 
-        private Failure(AppStub stub, long count) {
-            this.stub = stub;
+        Failure(Target target, long count) {
+            this.target = target;
             this.count = count;
         }
     }
 
-    static final class Target {
+    public static final class Target {
         final String app;
         final Model model;
         final String key;
-        final AppStub stub;
+        final AppStubLocal stub;
         boolean isFailed;
 
-        Target(String app, Model model, AppStub stub) {
+        Target(String app, Model model, AppStubLocal stub) {
             this.app = app;
             this.model = model;
-            this.key = targetKey(app, model);
+            this.key = app + "/" + model.code;
             this.stub = stub;
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (!(obj instanceof Target)) return false;
+            Target other = (Target) obj;
+            return stub == other.stub && key.equals(other.key);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(System.identityHashCode(stub), key);
         }
 
         @Override

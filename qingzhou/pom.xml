@@ -75,9 +75,9 @@
                             <arguments>
                                 <argument>-encoding</argument>
                                 <argument>UTF-8</argument>
-                                <argument>${project.basedir}/script/src/qingzhou/Package.java</argument>
+                                <argument>script/src/qingzhou/Package.java</argument>
                                 <argument>-d</argument>
-                                <argument>${project.basedir}/target/archive-tmp</argument>
+                                <argument>target/archive-tmp</argument>
                             </arguments>
                         </configuration>
                     </execution>
@@ -91,7 +91,7 @@
                             <executable>java</executable>
                             <arguments>
                                 <argument>-classpath</argument>
-                                <argument>${project.basedir}/target/archive-tmp</argument>
+                                <argument>target/archive-tmp</argument>
                                 <argument>-DDevMode=${DevMode}</argument>
                                 <argument>-DBuildVersion=${project.version}</argument>
                                 <argument>-Dqz.apps=${qz.apps}</argument>
@@ -242,12 +242,7 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <artifactId>qingzhou-ai-skill-mcp-connector</artifactId>
-            <groupId>${project.groupId}</groupId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <artifactId>qingzhou-ai-skill-health-check</artifactId>
+            <artifactId>qingzhou-ai-mcp-connector</artifactId>
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>

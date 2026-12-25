@@ -193,6 +193,12 @@
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
+
+        <dependency>
+            <artifactId>qingzhou-ai</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
     </dependencies>
 
     <build>
@@ -213,6 +219,7 @@
                             qingzhou.store,
                             qingzhou.http.client,
                             qingzhou.monitor.api,
+                            qingzhou.ai,
                             javax.net.ssl,javax.security.cert
                         </Import-Package>
                         <Embed-Dependency>

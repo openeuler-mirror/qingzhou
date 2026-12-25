@@ -25,8 +25,6 @@ public class HttpServerMetricProvider implements MetricProvider {
     @Reference
     private HttpServerImpl httpServer;
     @Reference
-    private HandlerManager handlerManager;
-    @Reference
     private AuthManager authManager;
     @Reference
     private volatile AuthHandler authHandler;
@@ -41,7 +39,6 @@ public class HttpServerMetricProvider implements MetricProvider {
         metrics.add(Metric.of("inflight_streams", dispatcherHandler.inFlightStreams(), Metric.Type.GAUGE));
         metrics.add(Metric.of("reserved_bytes", dispatcherHandler.reservedBytes(), Metric.Type.GAUGE));
         metrics.add(Metric.of("tracked_sources", dispatcherHandler.trackedSources(), Metric.Type.GAUGE));
-        metrics.add(Metric.of("routes", handlerManager.routeCount(), Metric.Type.GAUGE));
         metrics.add(Metric.of("revoked_tokens", tokenService.revokedTokenCount(), Metric.Type.GAUGE));
         metrics.add(Metric.of("locked_sources", authManager.lockedSourceCount(), Metric.Type.GAUGE));
         metrics.add(Metric.of("locked_login_keys", authHandler.lockedLoginCount(), Metric.Type.GAUGE));

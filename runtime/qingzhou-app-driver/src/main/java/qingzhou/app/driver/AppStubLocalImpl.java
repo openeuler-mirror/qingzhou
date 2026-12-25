@@ -13,15 +13,15 @@ import qingzhou.registry.AppStubLocal;
 import qingzhou.registry.I18nService;
 
 class AppStubLocalImpl implements AppStubLocal {
-    private final AppContextImpl appContext;
-    private final List<ActionFilter> systemFilters;
-    // 持有实时列表而非构造期快照：应用在启动之后新增的拦截器不应静默失效
-    private final List<ActionFilter> appFilters;
-
     // 默认 action 由转换器按 DefaultAction 方法名生成，按名索引一次即可
     private static final Map<String, Method> DEFAULT_ACTION_METHODS = Arrays.stream(DefaultAction.class.getMethods())
             .filter(m -> m.getParameterCount() == 2 && m.getParameterTypes()[1] == Request.class)
             .collect(Collectors.toMap(Method::getName, m -> m));
+
+    private final AppContextImpl appContext;
+    private final List<ActionFilter> systemFilters;
+    // 持有实时列表而非构造期快照：应用在启动之后新增的拦截器不应静默失效
+    private final List<ActionFilter> appFilters;
 
     AppStubLocalImpl(AppContextImpl appContext) {
         this.appContext = appContext;

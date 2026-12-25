@@ -1,14 +1,11 @@
 package qingzhou.monitor.history;
 
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import qingzhou.monitor.api.Metric;
-
-import java.util.Collections;
-import java.util.LinkedHashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 留存层的窗口截取与抽稀：只经 append/report 两个入口验证，不触碰包级字段与私有方法。

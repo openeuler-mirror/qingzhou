@@ -1,5 +1,8 @@
 package qingzhou.monitor.history;
 
+import java.util.*;
+import java.util.concurrent.*;
+
 import org.osgi.service.component.annotations.*;
 import qingzhou.common.Configs;
 import qingzhou.logger.Logger;
@@ -7,9 +10,6 @@ import qingzhou.monitor.MetricTextRegistry;
 import qingzhou.monitor.MonitorHandler;
 import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
-
-import java.util.*;
-import java.util.concurrent.*;
 
 /**
  * 后台定时采集，结果交给 HistorySeriesStore 留存历史，供监视中心页面（/history）读取。
@@ -29,11 +29,15 @@ public class HistoryMetricsCollector {
     private final Set<MetricProvider> running =
             Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
 
-    // 最近一次采集的状态快照：与 store 留存同锁发布/读取（见 collect/history/stop），读侧不会看到跨轮混搭
-    private Snapshot snapshot = Snapshot.EMPTY;
+    // 最近一次采集的状态快照：与 store 留存同锁发布/读取（见 collect/history/read/stop），读侧不会看到跨轮混搭
+    private StateSnapshot stateSnapshot = StateSnapshot.EMPTY;
 
     private ScheduledExecutorService scheduler;
     private ExecutorService workers;
+
+    // 留存口径（start() 里定界后的值）：巡检等消费方回显给页面，说明统计覆盖的时间范围
+    private long intervalMillis;
+    private long retentionMillis;
 
     @Reference(policy = ReferencePolicy.DYNAMIC, cardinality = ReferenceCardinality.MULTIPLE)
     protected void bindMetricProvider(MetricProvider provider, Map<String, Object> properties) {
@@ -48,8 +52,8 @@ public class HistoryMetricsCollector {
     public void start(Map<String, String> config) {
         Configs configs = new Configs(config);
 
-        long intervalMillis = TimeUnit.SECONDS.toMillis(configs.between("collect_interval_seconds", 5, 300, 30));
-        long retentionMillis = TimeUnit.HOURS.toMillis(configs.between("retention_hours", 1, 72, 6));
+        this.intervalMillis = TimeUnit.SECONDS.toMillis(configs.between("collect_interval_seconds", 5, 300, 30));
+        this.retentionMillis = TimeUnit.HOURS.toMillis(configs.between("retention_hours", 1, 72, 6));
         store.reset(retentionMillis, intervalMillis);
 
         workers = Executors.newCachedThreadPool(r -> daemonThread(r, "qz-metrics-provider"));
@@ -72,7 +76,7 @@ public class HistoryMetricsCollector {
         workers = null;
         synchronized (store) {
             store.clear();
-            snapshot = Snapshot.EMPTY;
+            stateSnapshot = StateSnapshot.EMPTY;
         }
     }
 
@@ -81,11 +85,11 @@ public class HistoryMetricsCollector {
      * withHistory 为 false 时不取历史，series 为空：页面先用当前值渲染，再补取历史。
      */
     Map<String, Object> history(long from, long to, String lang, boolean withHistory) {
-        Snapshot latest;
+        StateSnapshot latest;
         HistorySeriesStore.Report report;
         // 与采集侧的同锁发布配对：状态与留存要么整轮旧、要么整轮新
         synchronized (store) {
-            latest = snapshot;
+            latest = stateSnapshot;
             report = store.report(from, to, lang, withHistory);
         }
         Map<String, Object> body = new LinkedHashMap<>();
@@ -96,6 +100,32 @@ public class HistoryMetricsCollector {
         body.put("current", report.current);
         body.put("series", report.history);
         return body;
+    }
+
+    /**
+     * 与采集发布同锁读取状态快照与留存数据：要么整轮旧、要么整轮新（与 history 同一约束）。
+     * reader 在留存锁内执行，只做内存读取与统计，不做耗时 IO；统计口径由消费方自定，本层不感知。
+     */
+    public <R> R read(StateReader<R> reader) {
+        synchronized (store) {
+            return reader.read(stateSnapshot, store);
+        }
+    }
+
+    /**
+     * 一致性读回调：快照与留存同锁配对，见 {@link #read}
+     */
+    @FunctionalInterface
+    public interface StateReader<R> {
+        R read(StateSnapshot stateSnapshot, HistorySeriesStore store);
+    }
+
+    public long intervalMillis() {
+        return intervalMillis;
+    }
+
+    public long retentionMillis() {
+        return retentionMillis;
     }
 
     private void collect() {
@@ -119,7 +149,7 @@ public class HistoryMetricsCollector {
         // 留存与状态快照同锁发布：消除"collectedAt 已更新、append 未完成"导致 current 短暂为空的窗口
         synchronized (store) {
             store.append(startedAt, byProvider);
-            snapshot = new Snapshot(startedAt, duration, Collections.unmodifiableMap(failed));
+            stateSnapshot = new StateSnapshot(startedAt, duration, Collections.unmodifiableMap(failed));
         }
     }
 
@@ -168,14 +198,14 @@ public class HistoryMetricsCollector {
     }
 
     // 不可变状态快照：整体替换，避免多字段先后写被读侧看到混搭
-    private static final class Snapshot {
-        static final Snapshot EMPTY = new Snapshot(0, 0, Collections.emptyMap());
+    public static final class StateSnapshot {
+        private static final StateSnapshot EMPTY = new StateSnapshot(0, 0, Collections.emptyMap());
 
-        final long collectedAt;
-        final long durationMillis;
-        final Map<String, String> failedProviders;
+        public final long collectedAt;
+        public final long durationMillis;
+        public final Map<String, String> failedProviders;
 
-        Snapshot(long collectedAt, long durationMillis, Map<String, String> failedProviders) {
+        StateSnapshot(long collectedAt, long durationMillis, Map<String, String> failedProviders) {
             this.collectedAt = collectedAt;
             this.durationMillis = durationMillis;
             this.failedProviders = failedProviders;

@@ -28,47 +28,47 @@ public class OsMonitor extends qingzhou.api.ModelBase implements Monitor {
     public String statsTime;
 
     @ModelField(name = {"进程CPU使用率(%)", "en:Process CPU Usage (%)"}, info = {"当前进程CPU使用率", "en:Current process CPU usage"},
-            field_type = FieldType.monitor, numeric = true, chart_type = ChartType.gauge, group = "cpu")
+            field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.gauge, group = "cpu")
     public String cpuProcessUsage;
 
     @ModelField(name = {"系统CPU使用率(%)", "en:System CPU Usage (%)"}, info = {"系统整体CPU使用率", "en:System overall CPU usage"},
-            field_type = FieldType.monitor, numeric = true, chart_type = ChartType.gauge, group = "cpu")
+            field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.gauge, group = "cpu")
     public String cpuSystemUsage;
 
     @ModelField(name = {"总物理内存(MB)", "en:Total Physical Memory (MB)"}, info = {"系统总物理内存", "en:Total physical memory"},
-            field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line, group = "memory")
+            field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.line, group = "memory", overview_group = "memory")
     public String totalPhysicalMemory;
 
     @ModelField(name = {"空闲物理内存(MB)", "en:Free Physical Memory (MB)"}, info = {"系统空闲物理内存", "en:Free physical memory"},
-            field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line, group = "memory")
+            field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.line, group = "memory", overview_group = "memory")
     public String freePhysicalMemory;
 
     @ModelField(name = {"已用物理内存(MB)", "en:Used Physical Memory (MB)"}, info = {"系统已用物理内存", "en:Used physical memory"},
-            field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line, group = "memory")
+            field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.line, group = "memory", overview_group = "memory")
     public String usedPhysicalMemory;
 
     @ModelField(name = {"总交换空间(MB)", "en:Total Swap Space (MB)"}, info = {"系统总交换空间", "en:Total swap space"},
-            field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line, group = "swap")
+            field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.line, group = "swap")
     public String totalSwapSpace;
 
     @ModelField(name = {"空闲交换空间(MB)", "en:Free Swap Space (MB)"}, info = {"系统空闲交换空间", "en:Free swap space"},
-            field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line, group = "swap")
+            field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.line, group = "swap")
     public String freeSwapSpace;
 
     @ModelField(name = {"打开文件描述符数", "en:Open File Descriptors"}, info = {"当前打开的文件描述符数量", "en:Open file descriptor count"},
-            field_type = FieldType.monitor, numeric = true, chart_type = ChartType.bar, group = "file")
+            field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.bar, group = "file")
     public String openFileDescriptorCount;
 
     @ModelField(name = {"最大文件描述符数", "en:Max File Descriptors"}, info = {"文件描述符上限", "en:Max file descriptor count"},
-            field_type = FieldType.monitor, numeric = true, chart_type = ChartType.bar, group = "file")
+            field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.bar, group = "file")
     public String maxFileDescriptorCount;
 
     @ModelField(name = {"可用处理器数", "en:Available Processors"}, info = {"可用CPU核心数", "en:Available CPU cores"},
-            field_type = FieldType.monitor, numeric = true, chart_type = ChartType.stat)
+            field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.stat)
     public String availableProcessors;
 
     @ModelField(name = {"系统负载均值", "en:System Load Average"}, info = {"系统1分钟负载均值", "en:System 1-minute load average"},
-            field_type = FieldType.monitor, numeric = true, chart_type = ChartType.line)
+            field_type = FieldType.monitor, overview = "dashboard", numeric = true, chart_type = ChartType.line)
     public String systemLoadAverage;
 
     private static final int MB = 1024 * 1024;

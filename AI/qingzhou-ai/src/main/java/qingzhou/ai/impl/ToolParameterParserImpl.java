@@ -47,6 +47,12 @@ public class ToolParameterParserImpl implements ToolParameterParser {
             binder.accept(params.computeIfAbsent(key.substring(dot), k -> new ToolParameter()),
                     Objects.toString(value, null));
         });
+        // NAME 键整体缺失时 binder 不会触发，null 名会穿透到 JSON Schema / LLM 参数；收尾统一拦截并带后缀定位
+        for (Map.Entry<String, ToolParameter> entry : params.entrySet()) {
+            if (entry.getValue().name == null) {
+                throw new IllegalArgumentException("missing " + ToolService.PARAMETER_NAME + entry.getKey());
+            }
+        }
         return params.values();
     }
 }

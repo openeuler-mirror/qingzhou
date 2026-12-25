@@ -178,17 +178,32 @@ public class AuthHandler implements HttpHandler {
             response.status(401);
             return;
         }
-        String[] roles = (String[]) userRoles[1];
-        if (!onlineRoles.contains("*") && Collections.disjoint(onlineRoles, Arrays.asList(roles))) {
+        if (!isOnlineAllowed((String) userRoles[0], (String[]) userRoles[1])) {
             response.status(403).send("Forbidden");
             return;
         }
+        response.contentTypeJsonUtf8().send(json.toJson(Collections.singletonMap("data", onlineSessions())));
+    }
 
+    /**
+     * 在线用户含账号与来源地址，只允许配置的角色查看；* 表示所有已登录用户。
+     * HTTP 与 AI 工具共用此闸门，避免任一通道绕过 online_roles。
+     */
+    public boolean isOnlineAllowed(String principal, String[] roles) {
+        return onlineRoles.contains("*")
+                ? principal != null
+                : roles != null && !Collections.disjoint(onlineRoles, Arrays.asList(roles));
+    }
+
+    /**
+     * 未过期在线会话（按最近活动倒序），返回 total/items；HTTP 与 AI 工具共用同一出口。
+     */
+    public Map<String, Object> onlineSessions() throws Exception {
         List<Map<String, Object>> items = tokenService.listOnlineSessions();
         Map<String, Object> data = new HashMap<>();
         data.put("total", items.size());
         data.put("items", items);
-        response.contentTypeJsonUtf8().send(json.toJson(Collections.singletonMap("data", data)));
+        return data;
     }
 
     /**

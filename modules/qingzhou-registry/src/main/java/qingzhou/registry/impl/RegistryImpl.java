@@ -1,5 +1,12 @@
 package qingzhou.registry.impl;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
+
 import org.osgi.service.cm.ConfigurationAdmin;
 import org.osgi.service.component.annotations.*;
 import qingzhou.common.Logs;
@@ -12,13 +19,6 @@ import qingzhou.monitor.api.Metric;
 import qingzhou.monitor.api.MetricProvider;
 import qingzhou.registry.*;
 import qingzhou.registry.web.Invoke;
-
-import java.io.IOException;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.*;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Collectors;
 
 @Component(configurationPid = "qingzhou-registry", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = MetricProvider.PROVIDER_ID + "=" + Constants.METRIC_PROVIDER_ID)
@@ -46,7 +46,7 @@ public class RegistryImpl implements Registry, MetricProvider {
 
     private final Map<String, InstanceInfo> remoteInstances = Collections.synchronizedMap(new LinkedHashMap<>());
 
-    // 最近下线的实例：键为主机:端口。只存基本字段，不保留应用元数据；访问须对该对象加锁
+    // 最近下线的实例：键为主机:端口。只存基本字段，不保留应用元数据与密钥；访问须对该对象加锁
     private final LinkedHashMap<String, InstanceInfo> offlineInstances = new LinkedHashMap<>();
 
     @Activate
@@ -214,9 +214,17 @@ public class RegistryImpl implements Registry, MetricProvider {
         if (removed == null) return;
         logInstanceChange("unbind", removed);
 
-        // 被移除的实例留一条离线记录供实例中心展示；下线时间取移除的时刻
+        // 被移除的实例留一条离线记录供实例中心展示：只存基本字段，不保留应用元数据与密钥；下线时间取移除的时刻
+        InstanceInfo offline = new InstanceInfo();
+        offline.setId(removed.getId());
+        offline.setDomain(removed.getDomain());
+        offline.setHost(removed.getHost());
+        offline.setPort(removed.getPort());
+        offline.setPlatformVersion(removed.getPlatformVersion());
+        offline.setOs(removed.getOs());
+        offline.refreshTime();
         synchronized (offlineInstances) {
-            offlineInstances.put(removed.getHost() + ":" + removed.getPort(), removed);
+            offlineInstances.put(removed.getHost() + ":" + removed.getPort(), offline);
             while (offlineInstances.size() > 100) { // 只保留最近 100 个
                 offlineInstances.remove(offlineInstances.keySet().iterator().next());
             }
@@ -251,7 +259,6 @@ public class RegistryImpl implements Registry, MetricProvider {
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
         metrics.add(Metric.of("remote_instances", getAllRemoteInstances().size(), Metric.Type.GAUGE));
-        metrics.add(Metric.of("local_apps", getAllLocalApps().size(), Metric.Type.GAUGE));
         return metrics;
     }
 }

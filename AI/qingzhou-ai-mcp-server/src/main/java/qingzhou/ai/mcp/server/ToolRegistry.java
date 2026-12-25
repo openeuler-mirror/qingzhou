@@ -2,6 +2,7 @@ package qingzhou.ai.mcp.server;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,13 +39,12 @@ class ToolRegistry {
         return toolSchemas;
     }
 
-    int size() {
-        return tools.size();
-    }
-
     private void rebuild() {
-        List<Map<String, Object>> schemas = new ArrayList<>(tools.size());
-        for (ToolCache toolCache : tools.values()) {
+        // 按工具名排序：ConcurrentHashMap 遍历顺序随哈希桶/注册顺序变化，客户端按清单 diff 判断工具变更，顺序须可复现
+        List<ToolCache> sorted = new ArrayList<>(tools.values());
+        sorted.sort(Comparator.comparing(t -> t.toolName));
+        List<Map<String, Object>> schemas = new ArrayList<>(sorted.size());
+        for (ToolCache toolCache : sorted) {
             schemas.add(toolCache.toolSchema);
         }
         toolSchemas = Collections.unmodifiableList(schemas);

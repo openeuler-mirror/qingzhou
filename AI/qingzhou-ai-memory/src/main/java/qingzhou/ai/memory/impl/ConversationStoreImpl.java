@@ -98,7 +98,12 @@ public class ConversationStoreImpl implements ConversationStore {
     }
 
     boolean rename(String userId, String conversationId, String title) {
-        return admin.rename(userId, conversationId, title);
+        // rename 可能创建活跃记录，须与写入同锁触发配额，避免绕过每用户上限（见 ConversationQuota 契约）
+        synchronized (repository) {
+            boolean renamed = admin.rename(userId, conversationId, title);
+            if (renamed) quota.enforce(userId);
+            return renamed;
+        }
     }
 
     boolean remove(String userId, String conversationId) {

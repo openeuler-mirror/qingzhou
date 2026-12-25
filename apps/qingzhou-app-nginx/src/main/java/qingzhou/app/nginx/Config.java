@@ -11,10 +11,6 @@ import qingzhou.api.annotations.*;
         name = {"配置管理", "en:Configuration"},
         info = {"查看和编辑 nginx 配置文件，保存时执行完整 nginx -t，失败回滚",
                 "en:View and edit nginx configuration; full nginx -t runs on save with rollback"})
-@OverrideDefaultActions(@ModelAction(code = "update", icon = "Check", order = 1, update = true,
-        name = {"保存", "en:Save"},
-        info = {"保存前对完整主配置执行 nginx -t，校验失败自动回滚。",
-                "en:Full nginx -t runs before saving; invalid content is rolled back."}))
 public class Config extends NginxModelBase implements Page, Show, Update {
 
     @ModelField(id = true, list = true, search = true, readonly = true,
@@ -129,18 +125,25 @@ public class Config extends NginxModelBase implements Page, Show, Update {
         return files;
     }
 
-    @Override
-    public void update(String id, Map<String, String> data) throws Exception {
-        Request request = getCurrentRequest();
+    @ModelAction(code = "update", icon = "Check", order = 1, update = true,
+            name = {"保存", "en:Save"},
+            info = {"保存前对完整主配置执行 nginx -t，校验失败自动回滚。",
+                    "en:Full nginx -t runs before saving; invalid content is rolled back."})
+    public void save(Request request) {
         execute(request, () -> {
-            NginxInstall install = install();
-            NginxFiles.Entry entry = NginxFiles.find(NginxFiles.listConfigs(install), request.getId());
-            if (entry == null) throw new IllegalArgumentException("配置文件不存在: " + request.getId());
-
-            String newContent = request.getParameter("content");
-            if (newContent == null) throw new IllegalArgumentException("缺少配置内容");
-            NginxFiles.updateConfig(new NginxService(install), entry, newContent, backupDir().toPath());
+            update(request.getId(), request.getParameters());
             request.getResponse().success(true).message("配置已保存，重载 nginx 后生效");
         });
+    }
+
+    @Override
+    public void update(String id, Map<String, String> fields) {
+        NginxInstall install = install();
+        NginxFiles.Entry entry = NginxFiles.find(NginxFiles.listConfigs(install), id);
+        if (entry == null) throw new IllegalArgumentException("配置文件不存在: " + id);
+
+        String content = fields.get("content");
+        if (content == null) throw new IllegalArgumentException("缺少配置内容");
+        NginxFiles.updateConfig(new NginxService(install), entry, content, backupDir().toPath());
     }
 }

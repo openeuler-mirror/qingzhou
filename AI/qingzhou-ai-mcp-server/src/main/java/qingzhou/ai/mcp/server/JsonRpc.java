@@ -14,6 +14,7 @@ import qingzhou.logger.Logger;
  */
 class JsonRpc {
     private static final String VERSION = "2.0";
+    private static final int MAX_BATCH = 100; // 批大小封顶：单请求逐条执行是廉价的放大攻击面，外部输入不可信
 
     private final Json json;
     private final Logger logger;
@@ -36,6 +37,9 @@ class JsonRpc {
         boolean isBatch = message instanceof List;
         List<?> envelopes = isBatch ? (List<?>) message : Collections.singletonList(message);
         if (envelopes.isEmpty()) return new Reply(400, error(null, RpcException.INVALID_REQUEST, "Invalid Request"));
+        if (envelopes.size() > MAX_BATCH) {
+            return new Reply(400, error(null, RpcException.INVALID_REQUEST, "Batch too large, max " + MAX_BATCH));
+        }
 
         List<Object> replies = new ArrayList<>(envelopes.size());
         int status = 200;

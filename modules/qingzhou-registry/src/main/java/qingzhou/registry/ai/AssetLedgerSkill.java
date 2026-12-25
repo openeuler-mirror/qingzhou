@@ -7,11 +7,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.osgi.service.component.annotations.*;
 import qingzhou.ai.SkillService;
 import qingzhou.ai.ToolService;
-import qingzhou.registry.web.AssetLedgerHandler;
 
 /**
  * 「资产台账」技能：与控制台「资产台账」页同名，回答平台的实例和应用部署情况。
- * 页面接口与技能工具取同一份数据，见 {@link AssetLedgerHandler}。
  */
 @Component(property = {
         SkillService.SKILL_NAME + "=资产台账",

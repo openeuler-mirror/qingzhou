@@ -39,10 +39,13 @@ public class SkillCatalogImpl implements SkillCatalog {
 
     @Override
     public Map<Skill, Properties> skills() {
-        // 保序：技能/工具列表顺序影响模型筛选结果，须可复现
+        // 保序：技能/工具列表顺序影响模型筛选结果，须可复现。
+        // 源头 ConcurrentHashMap 的遍历顺序由哈希桶决定，按技能名显式排序才能跨 JVM/注册顺序可复现
+        List<Map.Entry<SkillService, Properties>> ordered = new ArrayList<>(skillServices.entrySet());
+        ordered.sort(Comparator.comparing(e -> String.valueOf(e.getValue().get(SkillService.SKILL_NAME))));
         Map<Skill, Properties> skills = new LinkedHashMap<>();
         Map<String, String> toolOwners = new HashMap<>(); // 工具名 -> 声明它的类，用于跨模块重名检测
-        for (Map.Entry<SkillService, Properties> entry : skillServices.entrySet()) {
+        for (Map.Entry<SkillService, Properties> entry : ordered) {
             try {
                 Skill skill = convertSkill(entry.getKey(), entry.getValue(), toolOwners);
                 // 属性随技能一起返回：调用方据此识别来源（如 Constants.SKILL_MCP）

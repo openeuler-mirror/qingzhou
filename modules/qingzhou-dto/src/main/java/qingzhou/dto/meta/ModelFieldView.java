@@ -63,6 +63,11 @@ public class ModelFieldView extends Base {
 
     public String chart_title = "";
 
+    // 该字段进入哪些概览（概览模型 code）；与 @ModelField 的属性同名，由转换器按名写入
+    public String[] overview = new String[0];
+
+    public String overview_group = "";
+
     public String[] color = new String[0];
 
     public int width_percent = -1;

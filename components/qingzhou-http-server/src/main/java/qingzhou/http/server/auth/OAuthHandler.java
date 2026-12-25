@@ -55,6 +55,8 @@ public class OAuthHandler implements HttpHandler {
     private String roleField;
     private List<String> grantedRoles;
     private boolean rolesFallback;
+    // 本地管理员账号名：OAuth 主体与之重名时拒绝登录，避免身份混淆与会话存储串用
+    private String localUsername;
 
     private Cipher tokenCipher;
 
@@ -75,6 +77,7 @@ public class OAuthHandler implements HttpHandler {
         scope = config.get("auth_oauth_scope");
         // 角色 fail-closed：默认不授予任何角色，须由管理员显式配置 auth_oauth_roles 后 OAuth 用户才有权限，防止"能通过外部 IdP 认证即获得平台管理权限"
         grantedRoles = configs.splitList("auth_oauth_roles");
+        localUsername = configs.getOrDefault("auth_username", "");
         // 兼容开关：默认 fail-closed，IdP 未断言角色时不授予；既有部署确需全量授予时显式开启
         rolesFallback = configs.getOrDefault("auth_oauth_roles_fallback", false);
         // 配置项为对外基址（不含挂载前缀），前缀按当前 context_path 补齐，否则 IdP 回调将落到无前缀路径
@@ -152,6 +155,13 @@ public class OAuthHandler implements HttpHandler {
         if (user == null) {
             audit("", false, "oauth userinfo invalid", request);
             response.status(500);
+            return;
+        }
+        // 与本地管理员账号隔离：重名会混淆审计/在线会话，且 ConversationApi 以 principal 为 userId，
+        // 重名将共享本地管理员的 AI 会话存储。本地登录按精确比对认用户名，此处同口径拒绝重名
+        if (!localUsername.isEmpty() && localUsername.equals(user)) {
+            audit(user, false, "oauth username conflicts with local account", request);
+            response.status(403).send("oauth username conflicts with local account");
             return;
         }
 

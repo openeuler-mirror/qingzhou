@@ -36,6 +36,16 @@
             <groupId>${project.groupId}</groupId>
             <version>${project.version}</version>
         </dependency>
+        <dependency>
+            <artifactId>qingzhou-store</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <artifactId>qingzhou-ai</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <version>${project.version}</version>
+        </dependency>
     </dependencies>
 
     <build>
@@ -48,7 +58,8 @@
                         <Export-Package/>
                         <Import-Package>
                             qingzhou.monitor.api,qingzhou.http.server,
-                            qingzhou.common,qingzhou.json,qingzhou.logger,
+                            qingzhou.common,qingzhou.json,qingzhou.logger,qingzhou.store,
+                            qingzhou.ai,
                             com.sun.management
                         </Import-Package>
                     </instructions>

@@ -178,22 +178,23 @@ public class RegistryImplTest {
             Assert.assertEquals(first.get(APP_CODE_1 + "/steady"), Double.valueOf(1));
             Assert.assertEquals(first.get(APP_CODE_1 + "/recovery"), Double.valueOf(1));
 
-            // 等第二轮快照发布后再放开第一轮的三个超时调用。
-            Map<String, Double> second = targetFailures(awaitSnapshot(monitor, "monitor_errors_total", 4));
-            Assert.assertEquals(second.size(), 2, second.toString());
+            // 第一轮的三个超时调用尚未退出，第二轮只有 steady 新增失败响应。
+            Map<String, Double> second = targetFailures(awaitSnapshot(monitor, "monitor_errors_total", 3));
+            Assert.assertEquals(second.size(), 4, second.toString());
             Assert.assertEquals(second.get(APP_CODE_1 + "/steady"), Double.valueOf(2));
-            Assert.assertEquals(second.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(2));
+            for (String model : Arrays.asList("lateSuccess", "lateException", "lateResponse")) {
+                Assert.assertEquals(calls.get(model), Integer.valueOf(1), model);
+                Assert.assertEquals(second.get(APP_CODE_1 + "/" + model), Double.valueOf(1), model);
+            }
             release.complete(null);
             Assert.assertTrue(lateValue.await(10, TimeUnit.SECONDS), "旧调用尚未生成样本");
 
-            // 第三轮新增五个失败响应，另一个来自第一轮迟到的 lateResponse。
-            Set<Metric> third = awaitSnapshot(monitor, "monitor_errors_total", 10);
+            // 第三轮新增三个失败响应，另一个来自第一轮迟到的 lateResponse。
+            Set<Metric> third = awaitSnapshot(monitor, "monitor_errors_total", 7);
             Map<String, Double> failures = targetFailures(third);
-            Assert.assertEquals(failures.size(), 5, failures.toString());
+            Assert.assertEquals(failures.size(), 3, failures.toString());
             Assert.assertEquals(failures.get(APP_CODE_1 + "/steady"), Double.valueOf(3), failures.toString());
-            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(3), failures.toString());
-            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateException"), Double.valueOf(1), failures.toString());
-            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateResponse"), Double.valueOf(1), failures.toString());
+            Assert.assertEquals(failures.get(APP_CODE_1 + "/lateSuccess"), Double.valueOf(2), failures.toString());
             Assert.assertEquals(failures.get(APP_CODE_1 + "/recovery"), Double.valueOf(1), failures.toString());
             Assert.assertTrue(third.stream().anyMatch(m -> "monitor_collect_timeouts_total".equals(m.getName())
                     && m.getValue() == 3));
@@ -201,7 +202,7 @@ public class RegistryImplTest {
             Map<String, Double> errors = metricValuesByLabel(third, "monitor_errors_total", "stage");
             Assert.assertEquals(errors.size(), 2, errors.toString());
             Assert.assertEquals(errors.get("invoke"), Double.valueOf(1));
-            Assert.assertEquals(errors.get("response"), Double.valueOf(10));
+            Assert.assertEquals(errors.get("response"), Double.valueOf(7));
         } finally {
             release.complete(null);
             monitor.deactivate();
@@ -369,18 +370,32 @@ public class RegistryImplTest {
     @Test
     public void removeRemoteInstance_recordedAsOffline_untilSameHostAndPortRegistersAgain() {
         RegistryImpl registry = newRegistry();
-        registry.addRemoteInstance(newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1));
+        InstanceInfo remote = newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1);
+        remote.setOs("Linux 5.10 x86_64");
+        remote.setInstanceSecret("instance-secret");
+        remote.setPid(1234);
+        remote.setJvmVersion("1.8.0");
+        remote.setHome("/opt/qingzhou");
+        registry.addRemoteInstance(remote);
 
         registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
 
-        // 被移除的实例留一条离线记录：保留注册时的基本字段、应用清单与最后一次续期时间
+        // 被移除的实例留一条离线记录：只保留基本字段与下线时间，应用元数据、密钥和其余系统信息都不留
         Assert.assertEquals(registry.getOfflineInstances().size(), 1);
         InstanceInfo offline = registry.getOfflineInstances().get(0);
+        Assert.assertNotSame(offline, remote);
+        Assert.assertEquals(offline.getId(), REMOTE_INSTANCE_ID);
         Assert.assertEquals(offline.getHost(), "remote-host");
+        Assert.assertEquals(offline.getPort(), 7900);
+        Assert.assertEquals(offline.getDomain(), "remote-domain");
         Assert.assertEquals(offline.getPlatformVersion(), "version1.0");
+        Assert.assertEquals(offline.getOs(), "Linux 5.10 x86_64");
         Assert.assertTrue(offline.getRefreshTime() > 0);
-        Assert.assertEquals(offline.getAppMetas().size(), 1);
-        Assert.assertEquals(offline.getAppMetas().get(0).getApp().code, APP_CODE_1);
+        Assert.assertTrue(offline.getAppMetas().isEmpty());
+        Assert.assertNull(offline.getInstanceSecret());
+        Assert.assertEquals(offline.getPid(), 0);
+        Assert.assertNull(offline.getJvmVersion());
+        Assert.assertNull(offline.getHome());
 
         // 同一主机和端口的实例重新上线后，离线记录清除
         registry.addRemoteInstance(newRemoteInstance("another-instance", APP_CODE_1));
@@ -464,6 +479,16 @@ public class RegistryImplTest {
     public void getRemoteApp_unknownInstanceId_returnNull() {
         RegistryImpl registry = newRegistry();
 
+        Assert.assertNull(registry.getRemoteApp(REMOTE_INSTANCE_ID, APP_CODE_1));
+    }
+
+    @Test
+    public void getRemoteApp_offlineInstance_returnNull() {
+        RegistryImpl registry = newRegistry();
+        registry.addRemoteInstance(newRemoteInstance(REMOTE_INSTANCE_ID, APP_CODE_1));
+        registry.removeRemoteInstance(REMOTE_INSTANCE_ID);
+
+        // 离线记录只存基本字段：离线实例不再提供应用桩
         Assert.assertNull(registry.getRemoteApp(REMOTE_INSTANCE_ID, APP_CODE_1));
     }
 

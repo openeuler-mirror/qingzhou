@@ -12,9 +12,10 @@
     <packaging>pom</packaging>
     <modules>
         <module>qingzhou-ai</module>
-        <module>qingzhou-ai-skills</module>
         <module>qingzhou-ai-mcp-server</module>
         <module>qingzhou-ai-chat</module>
         <module>qingzhou-ai-memory</module>
+        <module>qingzhou-ai-mcp-connector</module>
+        <module>qingzhou-ai-skill-registry</module>
     </modules>
 </project>

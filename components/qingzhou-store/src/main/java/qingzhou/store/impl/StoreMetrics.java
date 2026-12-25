@@ -56,10 +56,6 @@ public final class StoreMetrics {
         return SWEEP_FAILURES.get();
     }
 
-    static int fileStores() {
-        return FILE_STORES.size();
-    }
-
     /**
      * 文件存储键数与残留临时文件数：一次目录列举同时得到两者，崩溃残留只有在此处才可见。
      */

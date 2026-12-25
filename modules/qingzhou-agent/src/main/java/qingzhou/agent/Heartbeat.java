@@ -99,7 +99,6 @@ public class Heartbeat implements MetricProvider {
     public Set<Metric> collectMetrics() {
         Set<Metric> metrics = new HashSet<>();
         metrics.add(Metric.of("registered", registered ? 1 : 0, Metric.Type.GAUGE));
-        metrics.add(Metric.of("centers", registerUrls == null ? 0 : registerUrls.size(), Metric.Type.GAUGE));
         metrics.add(Metric.of("heartbeat_total", renewed.get(), Metric.Type.COUNTER,
                 Collections.singletonMap("result", "renew")));
         metrics.add(Metric.of("heartbeat_total", registeredCount.get(), Metric.Type.COUNTER,

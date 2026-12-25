@@ -1,16 +1,18 @@
 package qingzhou.monitor.history;
 
+import java.util.*;
+import java.util.function.Consumer;
+
 import qingzhou.monitor.MetricTextRegistry;
 import qingzhou.monitor.SeriesNaming;
 import qingzhou.monitor.api.Metric;
 
-import java.util.*;
-
 /**
  * 采集结果的内存留存：每个序列一段定长环形缓冲，按保留时长与序列数上限淘汰。
  * 采集线程写入、接口线程读取，两者在实例锁上互斥。
+ * 包外消费方经 {@link #forEachSeries} 在锁内共享 {@link Series} 读取；写入与重置仍限包内。
  */
-final class HistorySeriesStore {
+public final class HistorySeriesStore {
     // 序列数上限：达到后移除最久没有更新的序列，给新序列腾出位置，避免内存被撑爆
     private static final int MAX_SERIES = 5000;
     // 单个序列一次返回的最大点数：不足时全量返回，超过时按下标均分抽稀，末点总是保留。
@@ -90,13 +92,24 @@ final class HistorySeriesStore {
         Report report = new Report();
         for (Series item : series.values()) {
             if (item.lastAt == lastAppendAt) {
-                report.current.add(describe(item, "value", item.valueAt(item.size - 1), lang));
+                report.current.add(describe(item, "value", item.valueAt(item.size - 1), lang, true));
             }
             if (!withHistory) continue;
             Map<String, Object> range = range(item, from, to, lang);
             if (range != null) report.history.add(range);
         }
         return report;
+    }
+
+    /**
+     * 锁内逐条共享序列：与写入在实例锁上互斥，回调期间序列不会被并发改写。
+     * 序列引用不得逃逸出回调（锁外读取会看到被覆盖的撕裂数据）；回调只做内存读取与统计，不做耗时 IO。
+     * 窗口截取与统计口径由消费方自定，本层不感知。
+     */
+    public synchronized void forEachSeries(Consumer<Series> consumer) {
+        for (Series item : series.values()) {
+            consumer.accept(item);
+        }
     }
 
     private void appendPoint(String key, String providerId, Metric metric, long at) {
@@ -151,17 +164,19 @@ final class HistorySeriesStore {
         times[pointCount - 1] = item.timeAt(last);
         values[pointCount - 1] = item.valueAt(last);
         // 数组已按精确点数填满，无需再拷贝裁剪
-        Map<String, Object> entry = describe(item, "times", times, lang);
+        Map<String, Object> entry = describe(item, "times", times, lang, true);
         entry.put("values", values);
         return entry;
     }
 
-    private static Map<String, Object> describe(Series item, String field, Object value, String lang) {
+    public static Map<String, Object> describe(Series item, String field, Object value, String lang, boolean withText) {
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("name", item.name);
         entry.put("type", item.type);
-        entry.put("title", MetricTextRegistry.findTitle(item.providerId, item.metricName, lang));
-        entry.put("help", MetricTextRegistry.findHelp(item.providerId, item.metricName, lang));
+        if (withText) {
+            entry.put("title", MetricTextRegistry.findTitle(item.providerId, item.metricName, lang));
+            entry.put("help", MetricTextRegistry.findHelp(item.providerId, item.metricName, lang));
+        }
         entry.put("labels", item.labels);
         entry.put(field, value);
         return entry;
@@ -178,21 +193,22 @@ final class HistorySeriesStore {
     /**
      * 单条序列。times 与 values 按同一逻辑顺序配对：逻辑下标 index 对应的物理槽位为
      * (head + index) % times.length，因此逻辑顺序与物理顺序只在未写满时一致。
+     * 包外只读：读取须在 forEachSeries 回调（留存锁）内完成，不得改写任何字段。
      */
-    private static final class Series {
+    public static final class Series {
         final String name;
-        final String providerId;
-        final String metricName;
-        final String type;
+        public final String providerId;
+        public final String metricName;
+        public final String type;
         final Map<String, String> labels;
         // 定长环形缓冲：写满后覆盖最旧的点，不产生中间对象
-        final long[] times;
-        final double[] values;
+        public final long[] times;
+        public final double[] values;
 
         // 有效点数，也就是逻辑下标的取值范围上界 [0, size)
         int size;
         // 最旧的点所在的物理槽位：写满后每写一个点前移一格，越过末尾回绕到 0
-        int head;
+        public int head;
         long lastAt;
 
         Series(String providerId, Metric metric, int capacity) {
@@ -223,12 +239,12 @@ final class HistorySeriesStore {
          * 取模用 times.length 而非 size：写满后槽位数恒为数组长度，未写满时 head 为 0 且 index < size <= length。
          * index 须在 [0, size) 内，越界不会报错，会读到被覆盖的旧值或另一个点。
          */
-        long timeAt(int index) {
+        public long timeAt(int index) {
             return times[(head + index) % times.length];
         }
 
         // 与 timeAt 同一映射，保证数值与时间戳一一对应
-        double valueAt(int index) {
+        public double valueAt(int index) {
             return values[(head + index) % times.length];
         }
 
@@ -239,7 +255,7 @@ final class HistorySeriesStore {
          * 全部点都早于 time 时返回 size，此时调用方拿到的窗口为空，无需另外的空判分支。
          * 返回 size 而非 size - 1 也是为了让 lastIndexAtOrBefore 的哨兵 -1 与之配对：first > last 即窗口内无点。
          */
-        int firstIndexAtOrAfter(long time) {
+        public int firstIndexAtOrAfter(long time) {
             int low = 0;
             int high = size;
             while (low < high) {
@@ -255,7 +271,7 @@ final class HistorySeriesStore {
          * 窗口终点的二分：返回最后一个时间戳不大于 time 的逻辑下标，即上界；全部点都晚于 time 时返回 -1。
          * 不写成 firstIndexAtOrAfter(time + 1) - 1：time 来自外部输入，可能已是 Long.MAX_VALUE，加一会溢出成负数。
          */
-        int lastIndexAtOrBefore(long time) {
+        public int lastIndexAtOrBefore(long time) {
             int low = 0;
             int high = size;
             while (low < high) {
