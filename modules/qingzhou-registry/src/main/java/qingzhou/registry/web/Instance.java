@@ -28,6 +28,11 @@ public class Instance extends AbstractMetaHandler {
     public static final String HOST = "host";
     public static final String PORT = "port";
     public static final String ONLINE = "online";
+    // 查询参数：true 时省略系统信息字段（AI 统计实例数/查 IP 用不到），页面不传、行为不变
+    public static final String BRIEF = "brief";
+    // 仅供本类拼装的字段名
+    private static final String LOCAL = "local";
+    private static final String APP_COUNT = "appCount";
 
     @Reference
     private AuditLogger auditLogger;
@@ -72,6 +77,11 @@ public class Instance extends AbstractMetaHandler {
         List<Map<String, Object>> result = new ArrayList<>();
         for (InstanceInfo info : instanceList) result.add(instanceInfo(info, true));
         for (InstanceInfo info : registry.getOfflineInstances()) result.add(instanceInfo(info, false));
+        // brief：AI 统计实例数/查 IP 用不到系统信息，省略以缩减回传；页面不传、行为不变。台账走静态 instanceInfo，不受影响
+        if (context != null && "true".equals(context.getParameter(BRIEF))) {
+            List<String> coreKeys = Arrays.asList(WebParameters.INSTANCE_ID, HOST, PORT, ONLINE, LOCAL, APP_COUNT);
+            for (Map<String, Object> item : result) item.keySet().retainAll(coreKeys);
+        }
         return result;
     };
 

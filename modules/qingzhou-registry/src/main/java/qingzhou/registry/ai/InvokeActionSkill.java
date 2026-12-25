@@ -48,10 +48,10 @@ public class InvokeActionSkill implements SkillService {
         return "【平台层级】实例（一台服务器，有唯一 instanceId 和 IP，本机实例 ID 固定为 -）→ 应用（归属于某个实例，"
                 + "appCode 仅在实例内唯一，同一应用可部署在多个实例上）→ 模型 → 业务数据。\n"
                 + "【铁律】执行任何操作必须先限定实例，再确定应用和模型：用户给出 IP 时，先用 " + InstanceListTool.NAME
-                + " 把 IP（host）换算成 instanceId；给出应用名称时，先用 " + AppListTool.NAME
-                + " 查出 appCode 及其所属实例；存在多个候选实例或应用时，先向用户确认，不得擅自挑选。\n"
+                + " 把 IP（host）换算成 instanceId（传 brief=true）；给出应用名称时，先用 " + AppListTool.NAME
+                + " 查出 appCode 及其所属实例（传 brief=true）；存在多个候选实例或应用时，先向用户确认，不得擅自挑选。\n"
                 + "【问题→工具】\n"
-                + "- 实例总数、各实例 IP 与在线状态：" + InstanceListTool.NAME + "\n"
+                + "- 实例总数、各实例 IP 与在线状态：" + InstanceListTool.NAME + "（传 brief=true 省略系统信息）\n"
                 + "- 某 IP/实例上部署了几个应用、哪些在运行：" + InstanceAppsTool.NAME + "（可直接传 IP）\n"
                 + "- 某应用部署/运行在几个实例、都在哪些 IP：" + AppDeploymentsTool.NAME + "（可传编码或名称）\n"
                 + "- 应用详情与模型清单：" + AppInfoTool.NAME + "（只要模型清单时传 brief=true）；模型字段与动作规则：" + AppModelTool.NAME
