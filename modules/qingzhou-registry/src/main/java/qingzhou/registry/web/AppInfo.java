@@ -15,7 +15,7 @@ import qingzhou.registry.impl.AppStates;
 @Component(property = HttpHandler.HANDLE_PATH + "=/app/info",
         service = {AppInfo.class, HttpHandler.class})
 public class AppInfo extends AbstractMetaHandler {
-    // 应用基础字段名：AI 查询工具（LedgerQueries）跨包消费，由产生方定义
+    // 应用基础字段名：AI 查询工具（AssetLedger）跨包消费，由产生方定义
     public static final String NAME = "name";
     public static final String STATE = "state";
     public static final String DETECTED_PATH = "detectedPath";

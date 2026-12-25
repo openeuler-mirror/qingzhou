@@ -6,11 +6,9 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 import qingzhou.ai.ToolService;
 import qingzhou.json.Json;
-import qingzhou.registry.I18nService;
-import qingzhou.registry.Registry;
 import qingzhou.registry.web.*;
 
-import static qingzhou.registry.ai.LedgerQueries.*;
+import static qingzhou.registry.ai.AssetLedger.*;
 
 @Component(property = {
         ToolService.TOOL_LABEL + "=" + InvokeActionSkill.TOOL_LABEL,
@@ -38,10 +36,6 @@ public class InstanceAppsTool implements ToolService {
     @Reference
     private Json json;
     @Reference
-    private Registry registry;
-    @Reference
-    private I18nService i18nService;
-    @Reference
     private Instance instance;
     @Reference
     private AppList appList;
@@ -49,7 +43,7 @@ public class InstanceAppsTool implements ToolService {
     @Override
     public String invoke(Map<String, Object> toolArgs) throws Exception {
         WebParameters params = WebParameters.of(toolArgs);
-        Map<String, Object> ledger = AssetLedger.build(instance, appList, registry, i18nService, params);
+        Map<String, Object> ledger = AssetLedger.build(instance, appList, params);
         return json.toJson(instanceApps(ledger,
                 params.getParameter(WebParameters.INSTANCE_ID), params.getParameter(IP)));
     }
