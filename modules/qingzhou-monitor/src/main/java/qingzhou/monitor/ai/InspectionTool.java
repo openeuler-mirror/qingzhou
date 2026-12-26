@@ -15,7 +15,7 @@ import qingzhou.monitor.inspection.InspectionService;
  */
 @Component(property = {
         ToolService.TOOL_LABEL + "=" + InspectionSkill.TOOL_LABEL,
-        ToolService.TOOL_NAME + "=InspectionTool",
+        ToolService.TOOL_NAME + "=" + InspectionTool.NAME,
         ToolService.TOOL_DESCRIPTION + "=读取平台周期性巡检的历史报告（已按巡检基线判定，含结论）。返回 records 为命中的报告头，" +
                 "每项含 id 编号、at 生成时间、rangeFrom/rangeTo 覆盖时间范围、trigger 触发方式、level 总体状态、instances 覆盖实例数、" +
                 "items 指标项数、critical/warn/stale 异常/关注/未采集数、rulesVersion 规则版本、source 来源位置、citationStatus 引用状态；" +
@@ -55,6 +55,8 @@ import qingzhou.monitor.inspection.InspectionService;
         ToolService.PARAMETER_REQUIRED + ".8=false",
         ToolService.PARAMETER_TYPE + ".8=integer"})
 public class InspectionTool implements ToolService {
+    static final String NAME = "InspectionTool";
+
     private static final int DEFAULT_LIMIT = 20;
     private static final int MAX_LIMIT = 100;
 
