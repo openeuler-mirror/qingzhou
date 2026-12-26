@@ -5,23 +5,26 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Properties;
 
 import qingzhou.command.ConsoleInput;
 import qingzhou.command.Processor;
-import qingzhou.common.Configs;
 import qingzhou.crypto.Crypto;
-import qingzhou.http.server.auth.AuthHandler;
+import qingzhou.http.server.auth.TokenService;
+import qingzhou.json.impl.JsonImpl;
+import qingzhou.user.UserService;
+import qingzhou.xml.impl.XmlImpl;
 
+/**
+ * 按 conf/users.xml 校验账号口令后签发本地账号令牌，令牌载荷与登录接口一致。
+ */
 public class Token extends Processor {
     private static final int DEFAULT_EXPIRE_DAYS = 30;
     private static final int MAX_EXPIRE_DAYS = 365;
     private static final long MILLIS_PER_DAY = 24L * 60 * 60 * 1000;
     private static final DateTimeFormatter EXPIRE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-
-    private AuthHandler authHandler;
-    private Crypto crypto;
 
     @Override
     public String name() {
@@ -30,7 +33,7 @@ public class Token extends Processor {
 
     @Override
     public String info() {
-        return "Create a token to access the system. Usage: token <instance>";
+        return "Create a token for a conf/users.xml account. Usage: token <instance>";
     }
 
     @Override
@@ -43,64 +46,78 @@ public class Token extends Processor {
         File instanceDir = initInstance(args);
         if (instanceDir == null) return;
 
-        Configs configs = new Configs(parseConfig(instanceDir.toPath().resolve("conf/qingzhou.properties")));
-        crypto = createCrypto(instanceDir, globalCipherKeyName(instanceDir));
-        authHandler = new AuthHandler(crypto, configs.parseConfigAsPrefix("qingzhou-http-server."));
-        if (!verifyPassword()) return;
+        Crypto crypto = createCrypto(instanceDir, globalCipherKeyName(instanceDir));
+        Properties account = verifyUser(instanceDir, crypto);
+        if (account == null) return;
 
-        String[] roles = selectRoles(configs.splitList("qingzhou-http-server.auth_roles").toArray(new String[0]));
         long expireAt = readExpireAt();
-        String user = configs.get("qingzhou-http-server.auth_username");
-        log("Token (user: " + user + ", roles: " + String.join(",", roles) + ") expires at "
+        if (expireAt <= 0) return;
+
+        String fingerprint = UserService.credentialFingerprint(crypto.getMessageDigest(), account);
+        String token = createToken(crypto, account, fingerprint, expireAt);
+        log("Token (user: " + account.getProperty("name") + ", roles: " + String.join(",", UserService.roles(account)) + ") expires at "
                 + EXPIRE_TIME.format(Instant.ofEpochMilli(expireAt).atZone(ZoneId.systemDefault())));
-        log(createToken(user, roles, expireAt) + "\nUse it in the remote client as header [Authorization: Bearer <token>].");
+        log(token + "\nUse it in the remote client as header [Authorization: Bearer <token>].");
     }
 
-    private boolean verifyPassword() {
-        String user = ConsoleInput.readLine("Username: ");
-        char[] pass = ConsoleInput.readPassword("Password: ");
+    private Properties verifyUser(File instanceDir, Crypto crypto) throws Exception {
+        String username = ConsoleInput.readLine("Username: ");
+        if (username == null) return null;
+
+        char[] password = ConsoleInput.readPassword("Password: ");
+        if (password == null) return null;
         try {
-            boolean matched = authHandler.verifyUserPassword(user, pass == null ? null : new String(pass));
-            if (!matched) log("invalid username or password");
-            return matched;
+            Properties account = findUser(new File(instanceDir, "conf/users.xml"), username.trim());
+            if (account == null || !crypto.getMessageDigest().matches(new String(password), account.getProperty("password"))) {
+                log("invalid username or password");
+                return null;
+            }
+            if ("false".equalsIgnoreCase(account.getProperty("enabled"))) {
+                log("account is disabled");
+                return null;
+            }
+            return verifyTotp(crypto, account) ? account : null;
         } finally {
-            if (pass != null) Arrays.fill(pass, '\0');
+            Arrays.fill(password, '\0');
         }
     }
 
-    private String[] selectRoles(String[] roles) {
-        for (int i = 0; i < roles.length; i++) {
-            log((i + 1) + ") " + roles[i]);
+    private Properties findUser(File file, String username) {
+        if (!file.isFile()) {
+            log("users file not found: " + file);
+            return null;
         }
-
-        while (true) {
-            String input = ConsoleInput.readLine("Select roles to grant (numbers, comma separated): ");
-            if (input == null) throw new IllegalStateException("no input, aborted");
-
-            Set<String> selected = new LinkedHashSet<>();
-            for (String item : input.split("[,\\s]+")) {
-                int index;
-                try {
-                    index = Integer.parseInt(item) - 1;
-                } catch (NumberFormatException e) {
-                    index = -1;
-                }
-                if (index < 0 || index >= roles.length) { // 任一编号非法即整次重选，避免静默丢弃而少授或多授角色
-                    selected.clear();
-                    break;
-                }
-                selected.add(roles[index]);
+        try {
+            XmlImpl xml = new XmlImpl();
+            xml.init();
+            for (Properties node : xml.parse(file).getNodes("/users/user")) {
+                String name = UserService.normalize(node);
+                if (name != null && name.equals(username)) return node;
             }
-            if (!selected.isEmpty()) return selected.toArray(new String[0]);
-            log("invalid selection, input the numbers shown above");
+        } catch (Exception e) {
+            log("failed to load users file: " + file + " (" + e.getMessage() + ")");
         }
+        return null;
+    }
+
+    private boolean verifyTotp(Crypto crypto, Properties account) {
+        String totpSecret = account.getProperty("totpSecret");
+        if (totpSecret == null) return true;
+        String code = ConsoleInput.readLine("TOTP code: ");
+        if (code == null) return false;
+        try {
+            String secret = crypto.getGlobalCipher().tryDecrypt(totpSecret, "conf/users.xml totpSecret");
+            if (crypto.getTotp().verifyCodeWithReplayGuard(secret, code.trim())) return true;
+        } catch (Exception ignored) {
+        }
+        log("invalid totp code");
+        return false;
     }
 
     private long readExpireAt() {
         while (true) {
             String input = ConsoleInput.readLine("Expire in days (1-" + MAX_EXPIRE_DAYS + ", default " + DEFAULT_EXPIRE_DAYS + "): ");
-            if (input == null) throw new IllegalStateException("no input, aborted");
-
+            if (input == null) return -1;
             String text = input.trim();
             int days;
             try {
@@ -113,8 +130,15 @@ public class Token extends Processor {
         }
     }
 
-    private String createToken(String user, String[] roles, long expireAt) throws Exception {
-        String roleJson = roles.length == 0 ? "[]" : "[\"" + String.join("\",\"", roles) + "\"]";
-        return crypto.getGlobalCipher().encrypt("{\"u\":\"" + user + "\",\"r\":" + roleJson + ",\"e\":" + expireAt + "}");
+    private String createToken(Crypto crypto, Properties account, String fingerprint, long expireAt) throws Exception {
+        JsonImpl json = new JsonImpl();
+        json.init();
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("u", account.getProperty("name"));
+        payload.put("r", UserService.roles(account));
+        payload.put("s", TokenService.SOURCE_LOCAL);
+        payload.put("v", fingerprint);
+        payload.put("e", expireAt);
+        return crypto.getGlobalCipher().encrypt(json.toJson(payload));
     }
 }

@@ -38,11 +38,7 @@ qingzhou-http-server.coop=Cross-Origin-Opener-Policy 响应头取值，为空则
 qingzhou-http-server.corp=Cross-Origin-Resource-Policy 响应头取值，为空则不下发该头
 qingzhou-http-server.frame_options=X-Frame-Options 响应头取值，仅支持 DENY 或 SAMEORIGIN，为空则不下发该头
 qingzhou-http-server.cors_allowed_origins=跨域来源白名单，逗号分隔，为空表示不开放跨域，星号表示放开全部
-qingzhou-http-server.auth_username=管理员登录用户名，启动前必须配置
-qingzhou-http-server.auth_password=管理员登录密码的摘要值而非明文，由 init 命令或 sh bin/digest.sh 生成
-qingzhou-http-server.auth_roles=管理员角色列表，逗号分隔
-qingzhou-http-server.auth_totp_enabled=是否开启登录双因子校验，默认 false
-qingzhou-http-server.auth_totp_secret=双因子校验使用的 TOTP 密钥，plain: 前缀表示明文，开启双因子时必填
+# 本地登录账号由 conf/users.xml 人工维护（程序只读，启动时加载到内存）；无该文件或无有效 user 节点时不启用本地登录；首个账号可由 bin/init.sh 在 users.xml 为空时引导创建
 qingzhou-http-server.auth_max_failures=同一 IP 加同一用户名的登录失败次数上限，超出锁定并返回 429，默认 5
 qingzhou-http-server.auth_lock_seconds=登录失败锁定时长，单位秒，默认 300
 qingzhou-http-server.auth_ip_max_failures=同一来源 IP 的登录失败次数上限（不区分用户名），超出锁定并返回 429，锁定时长同 auth_lock_seconds，默认 20；NAT 共享出口地址时应放宽

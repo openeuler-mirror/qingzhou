@@ -12,6 +12,7 @@ import qingzhou.json.Json;
 import qingzhou.logger.Logger;
 import qingzhou.logger.audit.AuditEvent;
 import qingzhou.logger.audit.AuditLogger;
+import qingzhou.user.UserService;
 
 @Component(configurationPid = "qingzhou-http-server", configurationPolicy = ConfigurationPolicy.REQUIRE,
         property = {HttpHandler.HANDLE_PATH + "=" + AuthHandler.ROOT_PATH,
@@ -28,6 +29,7 @@ public class AuthHandler implements HttpHandler {
     private static final int MAX_CREDENTIAL_CHARS = 1024;
 
     private final Crypto crypto;
+    private final UserService userService;
     @Reference
     private TokenService tokenService;
     @Reference
@@ -37,37 +39,24 @@ public class AuthHandler implements HttpHandler {
     @Reference
     private AuditLogger auditLogger;
 
-    private String username;
-    private String passwordDigest;
-    private String[] roles;
     private Set<String> onlineRoles;
-
-    private boolean totpEnabled;
-    private String totpSecret;
 
     private CounterLockout ipUserLockout;
     // 独立按来源计数：仅按「来源+用户名」计数时，轮换用户名即可重置预算
     private CounterLockout ipLockout;
 
     @Activate
-    public AuthHandler(@Reference Crypto crypto, Map<String, String> config) {
+    public AuthHandler(@Reference Crypto crypto, @Reference UserService userService, Map<String, String> config) {
         this.crypto = crypto;
+        this.userService = userService;
         init(config);
     }
 
     private void init(Map<String, String> config) {
         Configs configs = new Configs(config);
-        username = configs.notBlank("auth_username");
-        passwordDigest = configs.get("auth_password"); // null 表示 agent 进程，拒绝一切登录
-        roles = configs.splitList("auth_roles").toArray(new String[0]);
 
         // 在线用户含账号与来源地址，只允许配置的角色查看；缺省 * 表示所有已登录用户
         this.onlineRoles = new HashSet<>(configs.splitList("online_roles"));
-
-        totpEnabled = configs.getOrDefault("auth_totp_enabled", false);
-        if (totpEnabled) {
-            totpSecret = configs.notBlank("auth_totp_secret"); // 安全考虑：此处不要解密
-        }
 
         int maxFailures = configs.atLeast("auth_max_failures", 1, 5);
         long lockMillis = configs.atLeast("auth_lock_seconds", 1, 300) * 1000L;
@@ -130,9 +119,8 @@ public class AuthHandler implements HttpHandler {
             return;
         }
 
-        String reqPass = request.getParameter("password");
-        boolean verified = verifyUserPassword(reqUser, reqPass);
-        if (!verified) {
+        Properties account = verifyCredentials(reqUser, request.getParameter("password"));
+        if (account == null) {
             HttpMetrics.authFailure("password");
             ipUserLockout.record(lockKey);
             ipLockout.record(ip);
@@ -141,14 +129,15 @@ public class AuthHandler implements HttpHandler {
             return;
         }
 
-        if (totpEnabled) {
+        String totpSecret = account.getProperty("totpSecret");
+        if (totpSecret != null) {
             String code = request.getParameter("code");
             if (code == null || code.isEmpty()) {
                 audit(reqUser, "login", false, "totp code required", request); // 请求不完整，不计入失败
                 response.status(401).send("totp code required");
                 return;
             }
-            if (!verifyCode(code, response)) {
+            if (!verifyCode(totpSecret, code, response)) {
                 HttpMetrics.authFailure("totp");
                 ipUserLockout.record(lockKey);
                 ipLockout.record(ip);
@@ -159,8 +148,9 @@ public class AuthHandler implements HttpHandler {
 
         ipUserLockout.clear(lockKey);
         ipLockout.clear(ip);
-        tokenService.sendToken(reqUser, roles, request, response);
-        audit(reqUser, "login", true, "", request);
+        tokenService.sendToken(account.getProperty("name"), UserService.roles(account), TokenService.SOURCE_LOCAL,
+                userService.credentialFingerprint(account), request, response);
+        audit(account.getProperty("name"), "login", true, "", request);
     }
 
     /**
@@ -216,27 +206,22 @@ public class AuthHandler implements HttpHandler {
         return data;
     }
 
-    public boolean verifyUserPassword(String reqUser, String reqPass) {
-        if (reqPass == null) reqPass = ""; // null 会让 matches 抛 NPE 变 500，泄露「用户名有效」信号；按空凭据处理
-        if (reqPass.length() > MAX_CREDENTIAL_CHARS) return false;
-
-        if (passwordDigest == null || passwordDigest.trim().isEmpty()) {
-            return false; // 拒绝不设置密码登录，防手误
-        }
-
-        return Objects.equals(reqUser, username)
-                & // 用户名错误也执行等价慢哈希：抹平与「密码错误」的响应时序差，防用户名枚举
-                crypto.getMessageDigest().matches(reqPass, passwordDigest);
+    /**
+     * 校验账号口令；账号不存在、已禁用或口令错误均返回 null。
+     */
+    private Properties verifyCredentials(String reqUser, String reqPass) {
+        if (reqPass != null && reqPass.length() > MAX_CREDENTIAL_CHARS) return null;
+        return userService.authenticate(reqUser, reqPass);
     }
 
-    private boolean verifyCode(String code, HttpResponse response) {
+    private boolean verifyCode(String secret, String code, HttpResponse response) {
         try {
             if (crypto.getTotp().verifyCodeWithReplayGuard(
-                    crypto.getGlobalCipher().tryDecrypt(totpSecret, "qingzhou-http-server.auth_totp_secret"), code)) {
+                    crypto.getGlobalCipher().tryDecrypt(secret, "conf/users.xml totpSecret"), code)) {
                 return true;
             }
         } catch (Exception e) {
-            logger.error("TOTP authentication failed. Please verify whether the secret key is configured correctly.");
+            logger.error("TOTP authentication failed. Please verify whether conf/users.xml totpSecret is configured correctly.");
         }
         response.status(401).send("invalid totp code");
         return false;

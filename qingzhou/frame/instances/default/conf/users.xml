@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  本地登录用户，人工维护，程序只读；启动时一次加载到内存，修改后需重启生效。
+  user 属性：
+    name       用户名，必填，同名有效节点只取第一个
+    password   口令摘要，必填，由 bin/digest.sh 或 bin\win\digest.bat 生成，不保存明文
+    roles      角色列表，逗号分隔，可省略
+    enabled    true/false，默认 true，false 时禁止登录且已有会话失效
+    totpSecret 可选，TOTP 密钥；明文须加 plain: 前缀
+-->
+<users>
+    <!--
+    <user name="qingzhou" password="PBKDF2WithHmacSHA256$..." roles="admin" enabled="true"/>
+    -->
+</users>
